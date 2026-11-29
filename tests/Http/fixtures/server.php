@@ -17,7 +17,7 @@ use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Orchestra\Testbench\Foundation\Application;
-use Qiick\HttpBasics\Contracts\IdGenerator;
+use Qiick\HttpBasics\Contracts\IdGeneratorContract;
 use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
 use Qiick\HttpBasics\RequestId\AssignRequestIdMiddleware;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
@@ -43,7 +43,7 @@ $app = Application::create(
 );
 
 // After providers register — override the generator used by RequestIdResolver.
-$app->instance(IdGenerator::class, new FixedIdGenerator('http-server-generated'));
+$app->instance(IdGeneratorContract::class, new FixedIdGenerator('http-server-generated'));
 $app->forgetInstance(RequestIdResolver::class);
 
 $config = $app['config'];
@@ -55,6 +55,7 @@ $config->set(
 );
 
 $proxies = getenv('HTTP_BASICS_TRUST_PROXIES');
+
 if (is_string($proxies) && $proxies !== '') {
     TrustProxies::at($proxies === '*' ? '*' : array_map(trim(...), explode(',', $proxies)));
 }

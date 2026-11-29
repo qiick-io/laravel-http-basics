@@ -14,7 +14,7 @@ use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
  * Receives the Request so renderers can translate `message` for the active
  * locale. The stable `error` code is never translated.
  */
-interface ErrorRenderer
+interface ErrorRendererContract
 {
     public function render(IdempotencyRejection $rejection, Request $request): JsonResponse;
 }

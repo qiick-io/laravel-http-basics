@@ -28,7 +28,7 @@ final readonly class IdempotencyContext
      * @throws \InvalidArgumentException when a value does not fit the record
      */
     public function __construct(
-        public IdempotencyKeyFormat $keyFormat,
+        public IdempotencyKeyFormatEnum $keyFormat,
         public int $fingerprintVersion = Fingerprinter::VERSION,
         public ?string $requestId = null,
         public ?string $traceId = null,

@@ -19,7 +19,7 @@ final readonly class RequestId
 
     public function __construct(
         public string $value,
-        public RequestIdSource $source,
+        public RequestIdSourceEnum $source,
     ) {}
 
     /**
@@ -46,7 +46,7 @@ final readonly class RequestId
             return null;
         }
 
-        return new self($candidates[0], RequestIdSource::Client);
+        return new self($candidates[0], RequestIdSourceEnum::Client);
     }
 
     /**

@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Testing;
 
-use Qiick\HttpBasics\Contracts\DefaultLocaleResolver;
+use Qiick\HttpBasics\Contracts\DefaultLocaleResolverContract;
 
 /** @api */
-final class FixedDefaultLocaleResolver implements DefaultLocaleResolver
+final class FixedDefaultLocaleResolver implements DefaultLocaleResolverContract
 {
     public function __construct(
         private string $locale = 'en',

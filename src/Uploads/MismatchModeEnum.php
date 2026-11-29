@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\Uploads;
 /**
  * @api How declared Content-Type vs sniffed MIME are reconciled.
  */
-enum MismatchMode: string
+enum MismatchModeEnum: string
 {
     case Reject = 'reject';
     case TrustSniffed = 'trust_sniffed';

@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 /**
  * @api Whether the current request arrives via a trusted proxy hop.
  */
-interface TrustedProxyDetector
+interface TrustedProxyDetectorContract
 {
     /** True only when Request::ip() / TrustProxies configuration trusts the connection. */
     public function isTrusted(Request $request): bool;

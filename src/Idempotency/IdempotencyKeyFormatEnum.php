@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\Idempotency;
 /**
  * @api Supported Idempotency-Key wire formats.
  */
-enum IdempotencyKeyFormat: string
+enum IdempotencyKeyFormatEnum: string
 {
     case Uuid = 'uuid';
     case SfString = 'sf-string';

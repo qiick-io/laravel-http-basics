@@ -7,14 +7,14 @@ namespace Qiick\HttpBasics\Locale;
 /**
  * @api Outcome of locale negotiation for one request.
  *
- * `$didReadAcceptLanguage` is true when a machine door saw a string
+ * `$didReadAcceptLanguage` is true when an API route saw a string
  * Accept-Language header (even if it did not win). Middleware uses it for Vary.
  */
 final readonly class LocaleResolution
 {
     public function __construct(
         public string $locale,
-        public LocaleSource $source,
+        public LocaleSourceEnum $source,
         public bool $didReadAcceptLanguage = false,
     ) {}
 }

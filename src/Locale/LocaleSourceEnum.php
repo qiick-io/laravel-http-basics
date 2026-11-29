@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Locale;
 
 /** @api */
-enum LocaleSource: string
+enum LocaleSourceEnum: string
 {
     case Header = 'header';
     case Principal = 'principal';

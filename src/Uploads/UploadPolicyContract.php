@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\Uploads;
 /**
  * @api Per-context upload policy (files, chat, …).
  */
-interface UploadPolicy
+interface UploadPolicyContract
 {
     /**
      * @return list<string>|null Lowercase extensions without a leading dot; null = no allowlist.
@@ -29,7 +29,7 @@ interface UploadPolicy
      */
     public function allowsArchives(): bool;
 
-    public function contentTypeMismatch(): MismatchMode;
+    public function contentTypeMismatch(): MismatchModeEnum;
 
     public function maxUncompressedRatio(): ?int;
 

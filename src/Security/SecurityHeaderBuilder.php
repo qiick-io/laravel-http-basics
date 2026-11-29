@@ -21,7 +21,7 @@ final class SecurityHeaderBuilder
     public const KEEP_RESPONSE_CSP_ATTRIBUTE = 'http_basics.keep_response_csp';
 
     public function __construct(
-        private CspPolicyBuilder $cspPolicyBuilder,
+        private CspPolicyBuilderContract $cspPolicyBuilder,
     ) {}
 
     /**
@@ -32,13 +32,13 @@ final class SecurityHeaderBuilder
         Response $response,
         SecurityHeadersPolicy $policy,
     ): array {
-        if (! $policy->enabled) {
+        if (! $policy->isEnabled) {
             return [];
         }
 
-        // Request::is() with no patterns is false, so an empty list means no machine doors.
-        if ($request->is(...$policy->machineDoorPatterns)) {
-            if (! $policy->baselineOnMachineDoors) {
+        // Request::is() with no patterns is false, so an empty list means no API routes.
+        if ($request->is(...$policy->apiRoutePatterns)) {
+            if (! $policy->shouldApplyBaselineOnApiRoutes) {
                 return [];
             }
 
@@ -78,7 +78,7 @@ final class SecurityHeaderBuilder
         Response $response,
         SecurityHeadersPolicy $policy,
     ): void {
-        // CspMode::Off matches neither branch below, so it adds nothing.
+        // CspModeEnum::Off matches neither branch below, so it adds nothing.
         // Strict profile: a header some other middleware set (a telemetry report-only one,
         // say) must not switch enforcement off, so only an explicit opt-out keeps it.
         $isResponsePolicyKept = ! $policy->isCspStrict
@@ -95,13 +95,13 @@ final class SecurityHeaderBuilder
             return;
         }
 
-        if ($policy->cspMode === CspMode::Enforce || $policy->cspMode === CspMode::Both) {
+        if ($policy->cspMode === CspModeEnum::Enforce || $policy->cspMode === CspModeEnum::Both) {
             $value = $this->resolveCspValue($request, $policy->csp, $policy->cspReportUri);
 
             $headers['Content-Security-Policy'] = $value;
         }
 
-        if ($policy->cspMode === CspMode::ReportOnly || $policy->cspMode === CspMode::Both) {
+        if ($policy->cspMode === CspModeEnum::ReportOnly || $policy->cspMode === CspModeEnum::Both) {
             $reportOnly = $policy->cspReportOnly;
 
             if ($reportOnly === null || trim($reportOnly) === '') {
@@ -141,7 +141,7 @@ final class SecurityHeaderBuilder
         Response $response,
         SecurityHeadersPolicy $policy,
     ): void {
-        if ($policy->hstsMaxAge <= 0) {
+        if ($policy->hstsMaxAgeSeconds <= 0) {
             return;
         }
 
@@ -149,13 +149,13 @@ final class SecurityHeaderBuilder
             return;
         }
 
-        $value = 'max-age='.$policy->hstsMaxAge;
+        $value = 'max-age='.$policy->hstsMaxAgeSeconds;
 
-        if ($policy->hstsIncludeSubdomains) {
+        if ($policy->shouldIncludeHstsSubdomains) {
             $value .= '; includeSubDomains';
         }
 
-        if ($policy->hstsPreload) {
+        if ($policy->shouldPreloadHsts) {
             $value .= '; preload';
         }
 

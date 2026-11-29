@@ -11,7 +11,7 @@ use JsonException;
  * @api Canonical request fingerprint for idempotency claims.
  *
  * SHA-256 over method, raw path + canonical query, media type, credential/anonymous
- * bucket, canonical JSON body, and optional Accept-Language suffix when machine-door
+ * bucket, canonical JSON body, and optional Accept-Language suffix when API route
  * locale negotiation applies.
  *
  * Query strings are taken from the raw QUERY_STRING when present so repeated keys
@@ -146,10 +146,24 @@ final class Fingerprinter
     private function flattenQueryPairs(array $parameters, string $prefix = ''): array
     {
         $pairs = [];
+        $this->appendQueryPairs($pairs, $parameters, $prefix, false);
 
+        return $pairs;
+    }
+
+    /**
+     * A list contributes one pair per scalar at its own key; a list item that is
+     * itself an array keeps its indices, as a map would. Both cases share the
+     * recursion so the key spelling cannot drift between them.
+     *
+     * @param  array<array-key, mixed>  $parameters
+     * @param  list<array{0: string, 1: string}>  $pairs
+     */
+    private function appendQueryPairs(array &$pairs, array $parameters, string $prefix, bool $isScalarList): void
+    {
         foreach ($parameters as $name => $value) {
             // A numeric query key (`?0=a`) arrives as an int array key.
-            $key = $prefix === '' ? (string) $name : $prefix.'['.$name.']';
+            $key = $isScalarList ? $prefix : ($prefix === '' ? (string) $name : $prefix.'['.$name.']');
 
             if (is_array($value)) {
                 if ($value === []) {
@@ -159,33 +173,13 @@ final class Fingerprinter
                     continue;
                 }
 
-                if (array_is_list($value)) {
-                    foreach ($value as $item) {
-                        if (is_array($item)) {
-                            foreach ($this->flattenQueryPairs($item, $key) as $nested) {
-                                $pairs[] = $nested;
-                            }
-
-                            continue;
-                        }
-
-                        $pairs[] = [$key, is_scalar($item) ? (string) $item : ''];
-                    }
-
-                    continue;
-                }
-
-                foreach ($this->flattenQueryPairs($value, $key) as $nested) {
-                    $pairs[] = $nested;
-                }
+                $this->appendQueryPairs($pairs, $value, $key, array_is_list($value));
 
                 continue;
             }
 
             $pairs[] = [$key, is_scalar($value) ? (string) $value : ''];
         }
-
-        return $pairs;
     }
 
     /**

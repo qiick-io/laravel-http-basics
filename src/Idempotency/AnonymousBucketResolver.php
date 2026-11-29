@@ -24,6 +24,7 @@ final class AnonymousBucketResolver
     public function bucket(Request $request): string
     {
         $parts = [];
+
         foreach ($this->components as $component) {
             $parts[] = match ($component) {
                 'ip' => $request->ip() ?? '',

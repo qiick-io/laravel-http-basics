@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
  * @api Default nonce provider: 128 bits from the CSPRNG, base64-encoded, kept on
  * the request so the policy builder, Vite and templates all see the same value.
  */
-final class RequestCspNonceProvider implements CspNonceProvider
+final class RequestCspNonceProvider implements CspNonceProviderContract
 {
     public const string ATTRIBUTE = 'http_basics.csp_nonce';
 

@@ -6,8 +6,8 @@ namespace Qiick\HttpBasics\RequestId;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
-use Qiick\HttpBasics\Contracts\IdGenerator;
-use Qiick\HttpBasics\Contracts\TrustedProxyDetector;
+use Qiick\HttpBasics\Contracts\IdGeneratorContract;
+use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
 use Symfony\Component\HttpFoundation\Response;
 
 /** @api */
@@ -19,9 +19,9 @@ final class RequestIdResolver
      * @param  list<string>  $hiddenContextKeys  Optional dual-write aliases (e.g. externa).
      */
     public function __construct(
-        private IdGenerator $ids,
-        private TrustedProxyDetector $proxies,
-        private RequestIdAcceptFrom $acceptFrom,
+        private IdGeneratorContract $ids,
+        private TrustedProxyDetectorContract $proxies,
+        private RequestIdAcceptFromEnum $acceptFrom,
         private array $hiddenContextKeys = [],
         private string $provenanceContextKey = 'http_basics.request_id_source',
         private string $acceptPattern = RequestId::PATTERN,
@@ -77,23 +77,24 @@ final class RequestIdResolver
 
         $sourceRaw = Context::hasHidden($this->provenanceContextKey)
             ? Context::getHidden($this->provenanceContextKey)
-            : RequestIdSource::Generated->value;
+            : RequestIdSourceEnum::Generated->value;
 
         $source = is_string($sourceRaw)
-            ? (RequestIdSource::tryFrom($sourceRaw) ?? RequestIdSource::Generated)
-            : RequestIdSource::Generated;
+            ? (RequestIdSourceEnum::tryFrom($sourceRaw) ?? RequestIdSourceEnum::Generated)
+            : RequestIdSourceEnum::Generated;
 
         return new RequestId($value, $source);
     }
 
     private function resolve(Request $request): RequestId
     {
-        if ($this->acceptFrom === RequestIdAcceptFrom::Never) {
-            return new RequestId($this->ids->generate(), RequestIdSource::Generated);
+        if ($this->acceptFrom === RequestIdAcceptFromEnum::Never) {
+            return new RequestId($this->ids->generate(), RequestIdSourceEnum::Generated);
         }
 
         /** @var list<string|null> $flat */
         $flat = [];
+
         foreach ($request->headers->all(RequestId::HEADER) as $value) {
             $flat[] = is_string($value) ? $value : null;
         }
@@ -101,17 +102,17 @@ final class RequestIdResolver
         $incoming = RequestId::tryFromHeaderValues($flat, $this->acceptPattern);
 
         if ($incoming === null) {
-            return new RequestId($this->ids->generate(), RequestIdSource::Generated);
+            return new RequestId($this->ids->generate(), RequestIdSourceEnum::Generated);
         }
 
-        if ($this->acceptFrom === RequestIdAcceptFrom::Any) {
-            return new RequestId($incoming->value, RequestIdSource::Client);
+        if ($this->acceptFrom === RequestIdAcceptFromEnum::Any) {
+            return new RequestId($incoming->value, RequestIdSourceEnum::Client);
         }
 
         if ($this->proxies->isTrusted($request)) {
-            return new RequestId($incoming->value, RequestIdSource::TrustedProxy);
+            return new RequestId($incoming->value, RequestIdSourceEnum::TrustedProxy);
         }
 
-        return new RequestId($this->ids->generate(), RequestIdSource::Generated);
+        return new RequestId($this->ids->generate(), RequestIdSourceEnum::Generated);
     }
 }

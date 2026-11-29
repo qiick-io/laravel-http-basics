@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Uploads;
 
 /**
- * @api Resolves UploadPolicy entries from `http-basics.uploads.contexts`.
+ * @api Resolves UploadPolicyContract entries from `http-basics.uploads.contexts`.
  */
-final class ConfigUploadPolicyResolver implements UploadPolicyResolver
+final class ConfigUploadPolicyResolver implements UploadPolicyResolverContract
 {
     /**
      * @param  array<mixed, mixed>  $contexts
@@ -18,7 +18,7 @@ final class ConfigUploadPolicyResolver implements UploadPolicyResolver
         private array $defaultMagic = [],
     ) {}
 
-    public function forContext(string $context): UploadPolicy
+    public function forContext(string $context): UploadPolicyContract
     {
         $config = $this->contexts[$context] ?? null;
 
@@ -31,7 +31,7 @@ final class ConfigUploadPolicyResolver implements UploadPolicyResolver
             $this->stringList($config['allowed_mime_types'] ?? null),
             $this->intOrNull($config['max_bytes'] ?? null),
             (bool) ($config['allows_svg'] ?? false),
-            $this->mismatchMode($config['content_type_mismatch'] ?? MismatchMode::Reject->value),
+            $this->mismatchMode($config['content_type_mismatch'] ?? MismatchModeEnum::Reject->value),
             $this->intOrNull($config['max_uncompressed_ratio'] ?? null),
             $this->stringListMap(is_array($config['magic_signatures'] ?? null) ? $config['magic_signatures'] : $this->defaultMagic),
             $this->intOrNull($config['max_uncompressed_bytes'] ?? null),
@@ -72,13 +72,13 @@ final class ConfigUploadPolicyResolver implements UploadPolicyResolver
         return $value;
     }
 
-    private function mismatchMode(mixed $value): MismatchMode
+    private function mismatchMode(mixed $value): MismatchModeEnum
     {
         if (! is_string($value)) {
-            return MismatchMode::Reject;
+            return MismatchModeEnum::Reject;
         }
 
-        return MismatchMode::tryFrom($value) ?? MismatchMode::Reject;
+        return MismatchModeEnum::tryFrom($value) ?? MismatchModeEnum::Reject;
     }
 
     /**

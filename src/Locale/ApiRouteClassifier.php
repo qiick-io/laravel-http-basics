@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\Locale;
 use Illuminate\Http\Request;
 
 /** @api */
-final readonly class MachineDoorClassifier
+final readonly class ApiRouteClassifier
 {
     /**
      * @param  list<string>  $patterns
@@ -16,7 +16,7 @@ final readonly class MachineDoorClassifier
         private array $patterns,
     ) {}
 
-    public function isMachineDoor(Request $request): bool
+    public function isApiRoute(Request $request): bool
     {
         return $request->is(...$this->patterns);
     }

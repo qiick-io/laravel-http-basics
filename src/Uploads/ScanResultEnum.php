@@ -9,7 +9,7 @@ namespace Qiick\HttpBasics\Uploads;
  *
  * `not_scanned` is the NullMalwareScanner result — never claim a scan that did not run.
  */
-enum ScanResult: string
+enum ScanResultEnum: string
 {
     case NotScanned = 'not_scanned';
     case Clean = 'clean';

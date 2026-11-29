@@ -14,11 +14,11 @@ use Qiick\HttpBasics\Uploads\ArrayUploadPolicy;
 use Qiick\HttpBasics\Uploads\DetectedMimeExtension;
 use Qiick\HttpBasics\Uploads\FileNameSanitizer;
 use Qiick\HttpBasics\Uploads\HardFloor;
-use Qiick\HttpBasics\Uploads\MismatchMode;
+use Qiick\HttpBasics\Uploads\MismatchModeEnum;
 use Qiick\HttpBasics\Uploads\NullMalwareScanner;
-use Qiick\HttpBasics\Uploads\ScanResult;
-use Qiick\HttpBasics\Uploads\UploadPolicy;
-use Qiick\HttpBasics\Uploads\UploadPolicyResolver;
+use Qiick\HttpBasics\Uploads\ScanResultEnum;
+use Qiick\HttpBasics\Uploads\UploadPolicyContract;
+use Qiick\HttpBasics\Uploads\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Uploads\UploadRejectedException;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 use Qiick\HttpBasics\Uploads\ValidatedUpload;
@@ -29,14 +29,14 @@ const FLOOR_JPEG_BYTES = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x
 const FLOOR_GIF_BYTES = "GIF89a\x01\x00\x01\x00\x00\x00\x00;";
 const FLOOR_SVG_BYTES = '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
 
-function floorValidator(UploadPolicy $policy): UploadValidator
+function floorValidator(UploadPolicyContract $policy): UploadValidator
 {
     return new UploadValidator(
-        new readonly class($policy) implements UploadPolicyResolver
+        new readonly class($policy) implements UploadPolicyResolverContract
         {
-            public function __construct(private UploadPolicy $policy) {}
+            public function __construct(private UploadPolicyContract $policy) {}
 
-            public function forContext(string $context): UploadPolicy
+            public function forContext(string $context): UploadPolicyContract
             {
                 return $this->policy;
             }
@@ -82,7 +82,7 @@ function floorZip(array $entries): string
 /**
  * Runs the validator and returns the rejection code, or `accepted`.
  */
-function floorOutcome(UploadPolicy $policy, string $path, string $clientName, ?string $declaredMime = null): string
+function floorOutcome(UploadPolicyContract $policy, string $path, string $clientName, ?string $declaredMime = null): string
 {
     try {
         floorValidator($policy)->validatePath($path, $clientName, 'files', 'file', $declaredMime);
@@ -199,20 +199,20 @@ it('records the sniffed facts of an accepted file', function (): void {
         ->and($validated->mimeDetectorVersion)->toBe(PHP_VERSION)
         ->and($validated->sizeBytes)->toBe(strlen(floorPng()))
         ->and($validated->sha256)->toBe($expectedHash)
-        ->and($validated->scan)->toBe(ScanResult::NotScanned);
+        ->and($validated->scan)->toBe(ScanResultEnum::NotScanned);
 });
 
-it('compares the declared type by its essence and only in reject mode', function (?string $declaredMime, MismatchMode $mode, string $expectedOutcome): void {
+it('compares the declared type by its essence and only in reject mode', function (?string $declaredMime, MismatchModeEnum $mode, string $expectedOutcome): void {
     $policy = new ArrayUploadPolicy(contentTypeMismatch: $mode);
 
     expect(floorOutcome($policy, floorFile(floorPng()), 'shot.png', $declaredMime))->toBe($expectedOutcome);
 })->with([
-    'no declared type' => [null, MismatchMode::Reject, 'accepted'],
-    'empty declared type' => ['', MismatchMode::Reject, 'accepted'],
-    'case and parameters ignored' => [' IMAGE/PNG ; charset=binary', MismatchMode::Reject, 'accepted'],
-    'mismatch rejected' => ['text/plain', MismatchMode::Reject, 'upload_content_mismatch'],
-    'parameter is not the essence' => ['text/plain;image/png', MismatchMode::Reject, 'upload_content_mismatch'],
-    'mismatch trusted when sniffing wins' => ['text/plain', MismatchMode::TrustSniffed, 'accepted'],
+    'no declared type' => [null, MismatchModeEnum::Reject, 'accepted'],
+    'empty declared type' => ['', MismatchModeEnum::Reject, 'accepted'],
+    'case and parameters ignored' => [' IMAGE/PNG ; charset=binary', MismatchModeEnum::Reject, 'accepted'],
+    'mismatch rejected' => ['text/plain', MismatchModeEnum::Reject, 'upload_content_mismatch'],
+    'parameter is not the essence' => ['text/plain;image/png', MismatchModeEnum::Reject, 'upload_content_mismatch'],
+    'mismatch trusted when sniffing wins' => ['text/plain', MismatchModeEnum::TrustSniffed, 'accepted'],
 ]);
 
 it('accepts SVG content and suffix only when the context allows SVG', function (): void {
@@ -656,6 +656,7 @@ it('finds an archive a tolerant reader would open behind leading data', function
     expect(zipTailIsReadable($bytes))->toBeTrue();
 })->with([
     'archive after text' => ["notes\n".craftedZipBytes([['name' => 'a.txt', 'data' => 'hello']])],
+    'archive behind more than the search window' => [craftedZipBytes([['name' => 'a.txt', 'data' => 'hello']], ['leadingBytes' => str_repeat('x', 70_000)])],
     'archive, then a stray signature' => ["notes\n".craftedZipBytes([['name' => 'a.txt', 'data' => 'hello']])."junk PK\x05\x06 junk"],
     'ZIP64 directory size' => ["notes\nPK\x05\x06".pack('vvvvVVv', 0, 0, 0, 0, 0xFFFF_FFFF, 0, 0)],
     'ZIP64 directory offset' => ["notes\nPK\x05\x06".pack('vvvvVVv', 0, 0, 0, 0, 0, 0xFFFF_FFFF, 0)],
@@ -720,7 +721,7 @@ function zipWithStoredDescriptorSplit(): string
     return $body.$directory.zipEndRecord(1, strlen($directory), strlen($body));
 }
 
-it('refuses what a streaming reader would extract but libzip never lists (re-review 4)', function (string $bytes): void {
+it('refuses what a streaming reader would extract but libzip never lists', function (string $bytes): void {
     $policy = new ArrayUploadPolicy(maxUncompressedRatio: 100, maxUncompressedBytes: 1024 * 1024, allowsArchives: true);
 
     expect(floorOutcome($policy, floorFile($bytes), 'a.zip'))->toBe('upload_content_mismatch');

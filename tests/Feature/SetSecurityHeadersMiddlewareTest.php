@@ -6,8 +6,8 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Http\Middleware\PreventRequestsDuringMaintenance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-use Qiick\HttpBasics\Security\CspMode;
-use Qiick\HttpBasics\Security\CspPolicyBuilder;
+use Qiick\HttpBasics\Security\CspModeEnum;
+use Qiick\HttpBasics\Security\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
 use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
@@ -17,7 +17,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use function Qiick\HttpBasics\Testing\assertSecurityHeaders;
 
 beforeEach(function (): void {
-    $this->app->instance(CspPolicyBuilder::class, new class implements CspPolicyBuilder
+    $this->app->instance(CspPolicyBuilderContract::class, new class implements CspPolicyBuilderContract
     {
         public function build(Request $request): string
         {
@@ -26,8 +26,8 @@ beforeEach(function (): void {
     });
 
     $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(
-        cspMode: CspMode::Enforce,
-        machineDoorPatterns: ['api/*', 'mcp', 'mcp/*'],
+        cspMode: CspModeEnum::Enforce,
+        apiRoutePatterns: ['api/*', 'mcp', 'mcp/*'],
     ));
 
     $this->app->forgetInstance(SecurityHeaderBuilder::class);
@@ -53,7 +53,7 @@ it('sets defense headers on web responses', function (): void {
     assertSecurityHeaders($response->baseResponse);
 });
 
-it('sets baseline only on machine doors', function (): void {
+it('sets baseline only on API routes', function (): void {
     $response = $this->get('/api/items');
 
     $response->assertOk();
@@ -66,10 +66,10 @@ it('sets baseline only on machine doors', function (): void {
 
 it('keeps an existing CSP and adds no CSP-RO either', function (): void {
     $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(
-        cspMode: CspMode::Both,
+        cspMode: CspModeEnum::Both,
         csp: "default-src 'self'",
         cspReportOnly: "default-src 'none'",
-        machineDoorPatterns: ['api/*', 'mcp', 'mcp/*'],
+        apiRoutePatterns: ['api/*', 'mcp', 'mcp/*'],
     ));
     $this->app->forgetInstance(SetSecurityHeadersMiddleware::class);
 
@@ -86,10 +86,10 @@ it('keeps an existing CSP and adds no CSP-RO either', function (): void {
 
 it('adds no CSP of either kind when CSP-RO is already present', function (): void {
     $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(
-        cspMode: CspMode::Both,
+        cspMode: CspModeEnum::Both,
         csp: "default-src 'self'",
         cspReportOnly: "default-src 'none'",
-        machineDoorPatterns: ['api/*', 'mcp', 'mcp/*'],
+        apiRoutePatterns: ['api/*', 'mcp', 'mcp/*'],
     ));
     $this->app->forgetInstance(SetSecurityHeadersMiddleware::class);
 
@@ -161,7 +161,7 @@ it('S6 adds headers while preserving binary responses and redirects', function (
 });
 
 it('does nothing when security is disabled', function (): void {
-    $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(enabled: false));
+    $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(isEnabled: false));
     $this->app->forgetInstance(SetSecurityHeadersMiddleware::class);
 
     Route::middleware(SetSecurityHeadersMiddleware::class)->get('/dashboard/off', function () {

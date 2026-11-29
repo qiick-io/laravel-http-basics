@@ -9,7 +9,7 @@ namespace Qiick\HttpBasics\Errors;
  *
  * Products keep their own catalogues by binding a custom implementation.
  */
-interface ErrorCodeResolver
+interface ErrorCodeResolverContract
 {
     public function forException(\Throwable $exception): string;
 }

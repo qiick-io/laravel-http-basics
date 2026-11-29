@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 /**
  * @api Optional URI reference for the RFC 9457 `instance` member.
  */
-interface ProblemInstanceResolver
+interface ProblemInstanceResolverContract
 {
     public function instance(Request $request, string $errorCode): ?string;
 }

@@ -8,6 +8,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Naming, before 1.0 (no behaviour change). Every interface now uses the
+  `Contract` suffix: `CredentialBucketResolver`,
+  `DefaultLocaleResolver`, `ErrorRenderer`, `IdGenerator`,
+  `IdempotencyStore`, `SupportedLocales`, `TrustedProxyDetector`,
+  `AllowedOriginsResolver`, `ErrorCodeResolver`, `ExceptionRespondBinder`,
+  `ProblemInstanceResolver`, `CspNonceProvider`, `CspPolicyBuilder`,
+  `MalwareScanner`, `UploadPolicy` and `UploadPolicyResolver` gain
+  `Contract`. Every enum uses the `Enum` suffix: `ClaimOutcome`, `CspMode`,
+  `ErrorCode`, `IdempotencyKeyFormat`, `LocaleSource`, `MismatchMode`,
+  `RequestIdAcceptFrom`, `RequestIdSource` and `ScanResult`.
+- Plain names: `ErrorCodeAugmentor` → `ErrorCodeAugmenter`,
+  `MachineDoorClassifier` → `ApiRouteClassifier`, `MachineDoorJson` →
+  `ApiRouteJson`, and `FleetErrorRenderer` → `JsonErrorRenderer`. "Machine
+  door" is now called an API route in code and docs.
+- `SecurityHeadersPolicy` properties: `$enabled` → `$isEnabled`,
+  `$cspNonce` → `$shouldIssueCspNonce`, `$hstsIncludeSubdomains` →
+  `$shouldIncludeHstsSubdomains`, `$hstsPreload` → `$shouldPreloadHsts`,
+  `$baselineOnMachineDoors` → `$shouldApplyBaselineOnApiRoutes`,
+  `$hstsMaxAge` → `$hstsMaxAgeSeconds`, and `$machineDoorPatterns` →
+  `$apiRoutePatterns`. Middleware booleans now read as intent:
+  `HandleIdempotencyMiddleware` constructor arguments `$anonymousEnabled` →
+  `$isAnonymousEnabled` and `$requireJson` → `$shouldRequireJson`, and
+  `ConfigTrustedProxyDetector` `$trustWildcardProxies` →
+  `$shouldTrustWildcardProxies`. Private helper arguments also use
+  `should…`, including `$shouldSupportCredentials` and `$shouldCallerWin`.
+- Config keys: `locale.machine_doors` → `locale.api_routes`,
+  `security.baseline_on_machine_doors` → `security.baseline_on_api_routes`,
+  and `security.hsts.max_age` → `security.hsts.max_age_seconds`. A published
+  copy with only the previous key keeps working; the current key wins when both
+  are present. Environment variables: `HTTP_BASICS_BASELINE_ON_API` →
+  `HTTP_BASICS_BASELINE_ON_API_ROUTES`, `HTTP_BASICS_HSTS_MAX_AGE` →
+  `HTTP_BASICS_HSTS_MAX_AGE_SECONDS`, `HTTP_BASICS_IDEMPOTENCY_TTL` →
+  `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS`, `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL` →
+  `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS`,
+  `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER` →
+  `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS`, and
+  `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER` →
+  `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS`; the previous names remain
+  fallbacks. See [UPGRADING.md](./UPGRADING.md).
+- Readability: the service provider's `register()` is split per feature, the
+  long idempotency, upload, fingerprint and erasure methods are split into named
+  helpers, and ZIP record sizes are named constants. `pint.json` now enforces a
+  blank line before control-flow statements.
+
+### Fixed
+
+- Comments that cite private design ids were left unchanged; they are listed in
+  the pull-request description.
+
 ## [1.0.0-beta.2] - 2026-11-29
 
 ### Upgrade notes

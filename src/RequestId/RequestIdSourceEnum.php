@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\RequestId;
 
 /** @api */
-enum RequestIdSource: string
+enum RequestIdSourceEnum: string
 {
     case Generated = 'generated';
     case TrustedProxy = 'trusted_proxy';

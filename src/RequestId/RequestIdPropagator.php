@@ -41,6 +41,7 @@ final class RequestIdPropagator
         }
 
         $current = $this->resolver->current();
+
         if ($current === null) {
             return [];
         }
@@ -66,14 +67,14 @@ final class RequestIdPropagator
                 /** @var callable(RequestInterface, array<string, mixed>): PromiseInterface $nextHandler */
                 $nextHandler = $handler;
 
-                return $nextHandler($this->decorate($request, callerWins: $isFirstHop), $guzzleOptions);
+                return $nextHandler($this->decorate($request, shouldCallerWin: $isFirstHop), $guzzleOptions);
             };
         });
     }
 
-    private function decorate(RequestInterface $request, bool $callerWins): RequestInterface
+    private function decorate(RequestInterface $request, bool $shouldCallerWin): RequestInterface
     {
-        if ($callerWins && $this->psrHasRequestId($request)) {
+        if ($shouldCallerWin && $this->psrHasRequestId($request)) {
             return $request;
         }
 
@@ -82,11 +83,13 @@ final class RequestIdPropagator
         $uri = $request->getUri();
         $host = $uri->getHost();
         $port = $uri->getPort();
+
         if ($port === null) {
             $port = $uri->getScheme() === 'https' ? 443 : 80;
         }
 
         $headers = $this->headersForHost($host, $port);
+
         if ($headers === []) {
             return $request;
         }
@@ -104,6 +107,7 @@ final class RequestIdPropagator
             if (str_contains($allowed, ':')) {
                 $allowedHost = substr($allowed, 0, (int) strrpos($allowed, ':'));
                 $allowedPort = substr($allowed, (int) strrpos($allowed, ':') + 1);
+
                 if (strcasecmp($allowedHost, $host) === 0
                     && is_numeric($allowedPort)
                     && $port !== null

@@ -23,7 +23,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class ConfigureCorsMiddleware
 {
     public function __construct(
-        private AllowedOriginsResolver $origins,
+        private AllowedOriginsResolverContract $origins,
         private OriginNormalizer $originNormalizer = new OriginNormalizer,
     ) {}
 
@@ -52,15 +52,15 @@ final class ConfigureCorsMiddleware
      */
     private function handleWithRequestOrigins(Request $request, Closure $next): Response
     {
-        $supportsCredentials = (bool) config('cors.supports_credentials');
+        $shouldSupportCredentials = (bool) config('cors.supports_credentials');
         $resolvedOrigins = $this->origins->origins($request);
         $didOverride = $resolvedOrigins !== null;
 
         if ($didOverride) {
-            config(['cors.allowed_origins' => $this->normalizeOriginList($resolvedOrigins, $supportsCredentials)]);
+            config(['cors.allowed_origins' => $this->normalizeOriginList($resolvedOrigins, $shouldSupportCredentials)]);
         }
 
-        if ($supportsCredentials) {
+        if ($shouldSupportCredentials) {
             // Defence in depth when boot validation was skipped or config mutated later.
             if (! $didOverride) {
                 $configuredOrigins = config('cors.allowed_origins');
@@ -84,7 +84,7 @@ final class ConfigureCorsMiddleware
      * @param  array<mixed>  $origins
      * @return list<string>
      */
-    private function normalizeOriginList(array $origins, bool $supportsCredentials): array
+    private function normalizeOriginList(array $origins, bool $shouldSupportCredentials): array
     {
         $normalizedOrigins = [];
 
@@ -94,7 +94,7 @@ final class ConfigureCorsMiddleware
             }
 
             if (str_contains($origin, '*')) {
-                if (! $supportsCredentials) {
+                if (! $shouldSupportCredentials) {
                     $normalizedOrigins[] = $origin;
                 }
 

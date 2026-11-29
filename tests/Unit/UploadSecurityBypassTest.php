@@ -12,18 +12,18 @@ use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
 use Qiick\HttpBasics\Uploads\FileNameSanitizer;
 use Qiick\HttpBasics\Uploads\HardFloor;
 use Qiick\HttpBasics\Uploads\NullMalwareScanner;
-use Qiick\HttpBasics\Uploads\UploadPolicy;
-use Qiick\HttpBasics\Uploads\UploadPolicyResolver;
+use Qiick\HttpBasics\Uploads\UploadPolicyContract;
+use Qiick\HttpBasics\Uploads\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Uploads\UploadRejectedException;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 
-function uploadSecurityValidator(UploadPolicy $policy): UploadValidator
+function uploadSecurityValidator(UploadPolicyContract $policy): UploadValidator
 {
-    $resolver = new class($policy) implements UploadPolicyResolver
+    $resolver = new class($policy) implements UploadPolicyResolverContract
     {
-        public function __construct(private UploadPolicy $policy) {}
+        public function __construct(private UploadPolicyContract $policy) {}
 
-        public function forContext(string $context): UploadPolicy
+        public function forContext(string $context): UploadPolicyContract
         {
             return $this->policy;
         }

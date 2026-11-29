@@ -7,8 +7,8 @@ namespace Qiick\HttpBasics\Idempotency;
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Contracts\ErrorRenderer;
-use Qiick\HttpBasics\Errors\ErrorCode;
+use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Errors\ErrorCodeEnum;
 
 /**
  * @api Default fleet JSON shape for idempotency refusals (`message` + `error`).
@@ -16,7 +16,7 @@ use Qiick\HttpBasics\Errors\ErrorCode;
  * `message` is translated through the package lang files; `error` stays a
  * stable snake_case code.
  */
-final class FleetErrorRenderer implements ErrorRenderer
+final class JsonErrorRenderer implements ErrorRendererContract
 {
     public function __construct(
         private ?string $documentationUrl = null,
@@ -41,7 +41,7 @@ final class FleetErrorRenderer implements ErrorRenderer
         );
     }
 
-    private function messageFor(ErrorCode $code, Request $request): string
+    private function messageFor(ErrorCodeEnum $code, Request $request): string
     {
         $key = 'http-basics::idempotency.'.$code->value;
         $locale = $request->getLocale();
@@ -57,17 +57,17 @@ final class FleetErrorRenderer implements ErrorRenderer
         return $this->fallbackMessage($code);
     }
 
-    private function fallbackMessage(ErrorCode $code): string
+    private function fallbackMessage(ErrorCodeEnum $code): string
     {
         return match ($code) {
-            ErrorCode::IdempotencyKeyRequired => 'Idempotency-Key header is required.',
-            ErrorCode::IdempotencyKeyInvalid => 'Idempotency-Key header is invalid.',
-            ErrorCode::IdempotencyPayloadMismatch => 'Request payload does not match the original idempotent request.',
-            ErrorCode::IdempotencyInProgress => 'An idempotent request with this key is already in progress.',
-            ErrorCode::IdempotencyNotReplayable => 'The idempotent request completed but cannot be replayed.',
-            ErrorCode::IdempotencyUnavailable => 'Idempotency store is temporarily unavailable.',
-            ErrorCode::IdempotencyUnsupportedMedia => 'Idempotent routes require Content-Type: application/json or application/*+json.',
-            ErrorCode::ValidationFailed => 'The given data was invalid.',
+            ErrorCodeEnum::IdempotencyKeyRequired => 'Idempotency-Key header is required.',
+            ErrorCodeEnum::IdempotencyKeyInvalid => 'Idempotency-Key header is invalid.',
+            ErrorCodeEnum::IdempotencyPayloadMismatch => 'Request payload does not match the original idempotent request.',
+            ErrorCodeEnum::IdempotencyInProgress => 'An idempotent request with this key is already in progress.',
+            ErrorCodeEnum::IdempotencyNotReplayable => 'The idempotent request completed but cannot be replayed.',
+            ErrorCodeEnum::IdempotencyUnavailable => 'Idempotency store is temporarily unavailable.',
+            ErrorCodeEnum::IdempotencyUnsupportedMedia => 'Idempotent routes require Content-Type: application/json or application/*+json.',
+            ErrorCodeEnum::ValidationFailed => 'The given data was invalid.',
             default => $code->documentation(),
         };
     }

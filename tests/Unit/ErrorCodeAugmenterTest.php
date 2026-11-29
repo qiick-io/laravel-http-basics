@@ -4,20 +4,20 @@ declare(strict_types=1);
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Errors\ErrorCodeAugmentor;
+use Qiick\HttpBasics\Errors\ApiRouteJson;
+use Qiick\HttpBasics\Errors\ErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\FrameworkErrorCodeResolver;
-use Qiick\HttpBasics\Errors\MachineDoorJson;
-use Qiick\HttpBasics\Locale\MachineDoorClassifier;
+use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 
-it('classifies no request as a machine door when the pattern list is empty', function (): void {
-    expect((new MachineDoorClassifier([]))->isMachineDoor(Request::create('/api/items')))->toBeFalse();
+it('classifies no request as an API route when the pattern list is empty', function (): void {
+    expect((new ApiRouteClassifier([]))->isApiRoute(Request::create('/api/items')))->toBeFalse();
 });
 
 it('adds error only on JSON responses with status at least 400', function (): void {
-    $augmentor = new ErrorCodeAugmentor;
+    $augmentor = new ErrorCodeAugmenter;
 
     $ok = $augmentor->augment(new JsonResponse(['message' => 'ok'], 200), 'server_error');
     expect($ok->getData(true))->toBe(['message' => 'ok']);
@@ -33,14 +33,14 @@ it('adds error only on JSON responses with status at least 400', function (): vo
 });
 
 it('leaves non-array JSON payloads untouched', function (): void {
-    $augmentor = new ErrorCodeAugmentor;
+    $augmentor = new ErrorCodeAugmenter;
     $response = new JsonResponse('plain-string-body', 500);
 
     expect($augmentor->augment($response, 'server_error')->getContent())->toBe('"plain-string-body"');
 });
 
 it('never overwrites an existing error member', function (): void {
-    $augmentor = new ErrorCodeAugmentor;
+    $augmentor = new ErrorCodeAugmenter;
     $response = new JsonResponse(['message' => 'no', 'error' => 'product_code'], 403);
 
     expect($augmentor->augment($response, 'forbidden')->getData(true)['error'])->toBe('product_code');
@@ -54,10 +54,10 @@ it('maps common HTTP exceptions through the framework resolver', function (): vo
         ->and($resolver->forException(new RuntimeException('boom')))->toBe('server_error');
 });
 
-it('augments only machine-door JSON through the exception callback', function (): void {
+it('augments only API route JSON through the exception callback', function (): void {
     $callback = ExceptionErrorCodeAugmenter::callback(
         new FrameworkErrorCodeResolver,
-        new MachineDoorClassifier(['api/*']),
+        new ApiRouteClassifier(['api/*']),
     );
 
     $request = Request::create('/api/widgets', 'GET');
@@ -73,7 +73,7 @@ it('augments only machine-door JSON through the exception callback', function ()
 });
 
 it('E3 builds a machine-door JSON gate callback without an Accept header', function (): void {
-    $when = MachineDoorJson::whenCallback(['api/*', 'mcp', 'mcp/*']);
+    $when = ApiRouteJson::whenCallback(['api/*', 'mcp', 'mcp/*']);
     $request = Request::create('/api/items', 'GET');
     $request->headers->remove('Accept');
 

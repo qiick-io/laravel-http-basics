@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 /**
  * @api Builds the default Content-Security-Policy when config does not override it.
  */
-interface CspPolicyBuilder
+interface CspPolicyBuilderContract
 {
     public function build(Request $request): string;
 }

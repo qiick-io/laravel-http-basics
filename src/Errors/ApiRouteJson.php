@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Errors;
 
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Locale\MachineDoorClassifier;
+use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 
 /**
- * @api Builds a shouldRenderJsonWhen-style callback from machine-door path patterns.
+ * @api Builds a shouldRenderJsonWhen-style callback from API route path patterns.
  *
  * Illuminate-only: returns a Closure products pass to their exception JSON gate.
  */
-final class MachineDoorJson
+final class ApiRouteJson
 {
     /**
      * @param  list<string>  $patterns
@@ -20,8 +20,8 @@ final class MachineDoorJson
      */
     public static function whenCallback(array $patterns): \Closure
     {
-        $classifier = new MachineDoorClassifier($patterns);
+        $classifier = new ApiRouteClassifier($patterns);
 
-        return static fn (Request $request): bool => $classifier->isMachineDoor($request);
+        return static fn (Request $request): bool => $classifier->isApiRoute($request);
     }
 }

@@ -11,8 +11,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Vite;
 use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
-use Qiick\HttpBasics\Security\CspNonceProvider;
-use Qiick\HttpBasics\Security\CspPolicyBuilder;
+use Qiick\HttpBasics\Security\CspNonceProviderContract;
+use Qiick\HttpBasics\Security\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Security\RequestCspNonceProvider;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
@@ -37,9 +37,9 @@ final class NonceRecordingVite
 /**
  * A provider that always answers the same nonce, to pin exact policies.
  */
-function fixedNonceProvider(string $nonce): CspNonceProvider
+function fixedNonceProvider(string $nonce): CspNonceProviderContract
 {
-    return new class($nonce) implements CspNonceProvider
+    return new class($nonce) implements CspNonceProviderContract
     {
         public function __construct(private string $nonce) {}
 
@@ -97,7 +97,7 @@ it('hands the request nonce to Vite and sends it in the CSP when nonces are on',
     $nonces = new RequestCspNonceProvider;
     $middleware = new SetSecurityHeadersMiddleware(
         new SecurityHeaderBuilder(new ViteFriendlyCspPolicyBuilder($nonces)),
-        new SecurityHeadersPolicy(cspNonce: true),
+        new SecurityHeadersPolicy(shouldIssueCspNonce: true),
         $nonces,
     );
     $request = Request::create('/dashboard');
@@ -141,7 +141,7 @@ it('still answers when no Vite is bound', function (): void {
     $nonces = new RequestCspNonceProvider;
     $middleware = new SetSecurityHeadersMiddleware(
         new SecurityHeaderBuilder(new ViteFriendlyCspPolicyBuilder($nonces)),
-        new SecurityHeadersPolicy(cspNonce: true),
+        new SecurityHeadersPolicy(shouldIssueCspNonce: true),
         $nonces,
     );
 
@@ -155,9 +155,9 @@ it('wires nonces and script hashes from config', function (): void {
     ]);
     $request = Request::create('/');
 
-    expect(app(SecurityHeadersPolicy::class)->cspNonce)->toBeTrue()
-        ->and(scriptSourceOf(app(CspPolicyBuilder::class)->build($request)))
-        ->toBe("'self' 'nonce-".app(CspNonceProvider::class)->nonceFor($request)."' 'strict-dynamic' 'sha256-AbC+/9=' 'unsafe-inline'");
+    expect(app(SecurityHeadersPolicy::class)->shouldIssueCspNonce)->toBeTrue()
+        ->and(scriptSourceOf(app(CspPolicyBuilderContract::class)->build($request)))
+        ->toBe("'self' 'nonce-".app(CspNonceProviderContract::class)->nonceFor($request)."' 'strict-dynamic' 'sha256-AbC+/9=' 'unsafe-inline'");
 });
 
 it('refuses a script hash that is not a CSP hash source, at boot', function (string $hash): void {

@@ -11,7 +11,7 @@ use Illuminate\Http\JsonResponse;
  *
  * Never overwrites an existing `error` key. Non-JSON and 2xx/3xx bodies are untouched.
  */
-final class ErrorCodeAugmentor
+final class ErrorCodeAugmenter
 {
     public function augment(JsonResponse $response, string $errorCode): JsonResponse
     {

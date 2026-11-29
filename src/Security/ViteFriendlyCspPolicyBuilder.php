@@ -14,17 +14,17 @@ use Illuminate\Support\Facades\Vite;
  * 13+). Laravel 12 has no such method; feature-detect and skip the origin. With a
  * nonce provider, the script-src becomes a strict CSP (S2).
  */
-final class ViteFriendlyCspPolicyBuilder implements CspPolicyBuilder
+final class ViteFriendlyCspPolicyBuilder implements CspPolicyBuilderContract
 {
     /**
-     * @param  CspNonceProvider|null  $nonces  set: a strict script-src around the request nonce
+     * @param  CspNonceProviderContract|null  $nonces  set: a strict script-src around the request nonce
      * @param  list<string>  $scriptHashes  `sha256-…` / `sha384-…` / `sha512-…` sources for inline scripts
      * @param  bool  $isStrict  the ASVS profile: script-src holds only the nonce, `'strict-dynamic'` and the hashes, `base-uri 'none'`
      *
      * @throws \InvalidArgumentException when a hash is not a base64 CSP hash source, or strict has no nonce provider
      */
     public function __construct(
-        private ?CspNonceProvider $nonces = null,
+        private ?CspNonceProviderContract $nonces = null,
         private array $scriptHashes = [],
         private bool $isStrict = false,
     ) {

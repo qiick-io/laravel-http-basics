@@ -15,41 +15,41 @@ use Qiick\HttpBasics\Config\PackageConfig;
 use Qiick\HttpBasics\Config\PackageConfigValidator;
 use Qiick\HttpBasics\Console\CheckHttpBasicsCommand;
 use Qiick\HttpBasics\Console\PruneIdempotencyRecordsCommand;
-use Qiick\HttpBasics\Contracts\CredentialBucketResolver;
-use Qiick\HttpBasics\Contracts\DefaultLocaleResolver;
-use Qiick\HttpBasics\Contracts\ErrorRenderer;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
-use Qiick\HttpBasics\Contracts\IdGenerator;
-use Qiick\HttpBasics\Contracts\SupportedLocales;
-use Qiick\HttpBasics\Contracts\TrustedProxyDetector;
-use Qiick\HttpBasics\Cors\AllowedOriginsResolver;
+use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
+use Qiick\HttpBasics\Contracts\DefaultLocaleResolverContract;
+use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
+use Qiick\HttpBasics\Contracts\IdGeneratorContract;
+use Qiick\HttpBasics\Contracts\SupportedLocalesContract;
+use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
+use Qiick\HttpBasics\Cors\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Cors\NullAllowedOriginsResolver;
 use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
-use Qiick\HttpBasics\Errors\ErrorCodeResolver;
+use Qiick\HttpBasics\Errors\ErrorCodeResolverContract;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\FrameworkErrorCodeResolver;
 use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
-use Qiick\HttpBasics\Errors\ProblemInstanceResolver;
+use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Idempotency\AnonymousBucketResolver;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\Fingerprinter;
-use Qiick\HttpBasics\Idempotency\FleetErrorRenderer;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
-use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormat;
+use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
+use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
 use Qiick\HttpBasics\Idempotency\NullCredentialBucketResolver;
 use Qiick\HttpBasics\Idempotency\ReplayHeaderSanitizer;
+use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Qiick\HttpBasics\Locale\ConfigDefaultLocaleResolver;
 use Qiick\HttpBasics\Locale\ConfigSupportedLocales;
 use Qiick\HttpBasics\Locale\LocaleNegotiator;
-use Qiick\HttpBasics\Locale\MachineDoorClassifier;
 use Qiick\HttpBasics\RequestId\ConfigTrustedProxyDetector;
 use Qiick\HttpBasics\RequestId\RequestIdPropagator;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\RequestId\UuidIdGenerator;
-use Qiick\HttpBasics\Security\CspNonceProvider;
-use Qiick\HttpBasics\Security\CspPolicyBuilder;
+use Qiick\HttpBasics\Security\CspNonceProviderContract;
+use Qiick\HttpBasics\Security\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Security\RequestCspNonceProvider;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
@@ -58,9 +58,9 @@ use Qiick\HttpBasics\Security\ViteFriendlyCspPolicyBuilder;
 use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
 use Qiick\HttpBasics\Uploads\FileNameSanitizer;
 use Qiick\HttpBasics\Uploads\HardFloor;
-use Qiick\HttpBasics\Uploads\MalwareScanner;
+use Qiick\HttpBasics\Uploads\MalwareScannerContract;
 use Qiick\HttpBasics\Uploads\NullMalwareScanner;
-use Qiick\HttpBasics\Uploads\UploadPolicyResolver;
+use Qiick\HttpBasics\Uploads\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 use Symfony\Component\Console\Application as ConsoleApplication;
 use Symfony\Component\Console\Exception\ExceptionInterface as ConsoleException;
@@ -79,9 +79,19 @@ final class HttpBasicsServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(__DIR__.'/../../config/http-basics.php', 'http-basics');
 
-        $this->app->singleton(IdGenerator::class, UuidIdGenerator::class);
+        $this->registerRequestId();
+        $this->registerLocale();
+        $this->registerSecurityHeaders();
+        $this->registerUploads();
+        $this->registerErrors();
+        $this->registerIdempotency();
+    }
 
-        $this->app->singleton(TrustedProxyDetector::class, fn (Application $app): TrustedProxyDetector => new ConfigTrustedProxyDetector(
+    private function registerRequestId(): void
+    {
+        $this->app->singleton(IdGeneratorContract::class, UuidIdGenerator::class);
+
+        $this->app->singleton(TrustedProxyDetectorContract::class, fn (Application $app): TrustedProxyDetectorContract => new ConfigTrustedProxyDetector(
             $this->config($app),
             $this->settings($app)->bool('request_id.trust_wildcard_proxies'),
         ));
@@ -90,8 +100,8 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             $settings = $this->settings($app);
 
             return new RequestIdResolver(
-                $app->make(IdGenerator::class),
-                $app->make(TrustedProxyDetector::class),
+                $app->make(IdGeneratorContract::class),
+                $app->make(TrustedProxyDetectorContract::class),
                 $settings->requestIdAcceptFrom(),
                 $settings->stringList('request_id.hidden_context_keys'),
                 'http_basics.request_id_source',
@@ -103,8 +113,11 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             $this->settings($app)->stringList('request_id.outbound.allowed_hosts'),
             $app->make(RequestIdResolver::class),
         ));
+    }
 
-        $this->app->singleton(SupportedLocales::class, function (Application $app): SupportedLocales {
+    private function registerLocale(): void
+    {
+        $this->app->singleton(SupportedLocalesContract::class, function (Application $app): SupportedLocalesContract {
             $locales = $this->settings($app)->stringList('locale.supported');
 
             // No configured list: the app's own locales, without repeats.
@@ -120,42 +133,45 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             return new ConfigSupportedLocales($locales);
         });
 
-        $this->app->singleton(DefaultLocaleResolver::class, function (Application $app): DefaultLocaleResolver {
+        $this->app->singleton(DefaultLocaleResolverContract::class, function (Application $app): DefaultLocaleResolverContract {
             $locale = $this->config($app)->get('app.locale');
 
             return new ConfigDefaultLocaleResolver(is_string($locale) && $locale !== '' ? $locale : 'en');
         });
 
-        $this->app->singleton(MachineDoorClassifier::class, fn (Application $app): MachineDoorClassifier => new MachineDoorClassifier(
-            $this->settings($app)->stringList('locale.machine_doors'),
+        $this->app->singleton(ApiRouteClassifier::class, fn (Application $app): ApiRouteClassifier => new ApiRouteClassifier(
+            $this->settings($app)->stringList('locale.api_routes'),
         ));
 
         $this->app->singleton(LocaleNegotiator::class, function (Application $app): LocaleNegotiator {
             $settings = $this->settings($app);
 
             return new LocaleNegotiator(
-                $app->make(SupportedLocales::class),
-                $app->make(DefaultLocaleResolver::class),
-                $app->make(MachineDoorClassifier::class),
+                $app->make(SupportedLocalesContract::class),
+                $app->make(DefaultLocaleResolverContract::class),
+                $app->make(ApiRouteClassifier::class),
                 $settings->string('locale.cookie'),
                 $settings->string('locale.fallback'),
                 $settings->int('locale.max_header_bytes'),
                 $settings->int('locale.max_languages'),
             );
         });
+    }
 
-        $this->app->singleton(CspNonceProvider::class, RequestCspNonceProvider::class);
+    private function registerSecurityHeaders(): void
+    {
+        $this->app->singleton(CspNonceProviderContract::class, RequestCspNonceProvider::class);
 
-        $this->app->singleton(CspPolicyBuilder::class, function (Application $app): CspPolicyBuilder {
+        $this->app->singleton(CspPolicyBuilderContract::class, function (Application $app): CspPolicyBuilderContract {
             $settings = $this->settings($app);
             $scriptHashes = $settings->stringList('security.csp.script_hashes');
 
             if ($settings->cspProfile() === 'strict') {
-                return new StrictCspPolicyBuilder($app->make(CspNonceProvider::class), $scriptHashes);
+                return new StrictCspPolicyBuilder($app->make(CspNonceProviderContract::class), $scriptHashes);
             }
 
             return new ViteFriendlyCspPolicyBuilder(
-                $settings->bool('security.csp.nonce') ? $app->make(CspNonceProvider::class) : null,
+                $settings->bool('security.csp.nonce') ? $app->make(CspNonceProviderContract::class) : null,
                 $scriptHashes,
             );
         });
@@ -164,7 +180,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             $settings = $this->settings($app);
 
             return new SecurityHeadersPolicy(
-                enabled: $settings->bool('security.enabled'),
+                isEnabled: $settings->bool('security.enabled'),
                 xFrameOptions: $settings->string('security.x_frame_options'),
                 referrerPolicy: $settings->string('security.referrer_policy'),
                 permissionsPolicy: $settings->string('security.permissions_policy'),
@@ -172,27 +188,82 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 csp: $settings->optionalString('security.csp.policy'),
                 cspReportOnly: $settings->optionalString('security.csp.report_only_policy'),
                 cspReportUri: $settings->optionalString('security.csp.report_uri'),
-                hstsMaxAge: $settings->int('security.hsts.max_age'),
-                hstsIncludeSubdomains: $settings->bool('security.hsts.include_subdomains'),
-                hstsPreload: $settings->bool('security.hsts.preload'),
-                baselineOnMachineDoors: $settings->bool('security.baseline_on_machine_doors'),
-                cspNonce: $settings->shouldUseCspNonce(),
+                hstsMaxAgeSeconds: $settings->int('security.hsts.max_age_seconds'),
+                shouldIncludeHstsSubdomains: $settings->bool('security.hsts.include_subdomains'),
+                shouldPreloadHsts: $settings->bool('security.hsts.preload'),
+                shouldApplyBaselineOnApiRoutes: $settings->bool('security.baseline_on_api_routes'),
+                shouldIssueCspNonce: $settings->shouldUseCspNonce(),
                 isCspStrict: $settings->cspProfile() === 'strict',
-                machineDoorPatterns: $settings->stringList('locale.machine_doors'),
+                apiRoutePatterns: $settings->stringList('locale.api_routes'),
             );
         });
 
         $this->app->singleton(SecurityHeaderBuilder::class, fn (Application $app): SecurityHeaderBuilder => new SecurityHeaderBuilder(
-            $app->make(CspPolicyBuilder::class),
+            $app->make(CspPolicyBuilderContract::class),
+        ));
+    }
+
+    private function registerUploads(): void
+    {
+        $this->app->singleton(MalwareScannerContract::class, NullMalwareScanner::class);
+        $this->app->singleton(HardFloor::class);
+        $this->app->singleton(FileNameSanitizer::class);
+        $this->app->singleton(UploadPolicyResolverContract::class, function (Application $app): UploadPolicyResolverContract {
+            $settings = $this->settings($app);
+            $contexts = $settings->value('uploads.contexts');
+            $magic = $settings->value('uploads.magic_signatures');
+
+            return new ConfigUploadPolicyResolver(
+                is_array($contexts) ? $contexts : [],
+                is_array($magic) ? $magic : [],
+            );
+        });
+        $this->app->singleton(UploadValidator::class, fn (Application $app): UploadValidator => new UploadValidator(
+            $app->make(UploadPolicyResolverContract::class),
+            $app->make(FileNameSanitizer::class),
+            $app->make(HardFloor::class),
+            $app->make(MalwareScannerContract::class),
+            $app->make(IdGeneratorContract::class),
+        ));
+    }
+
+    private function registerErrors(): void
+    {
+        $this->app->singleton(AllowedOriginsResolverContract::class, NullAllowedOriginsResolver::class);
+        $this->app->singleton(ErrorCodeResolverContract::class, FrameworkErrorCodeResolver::class);
+
+        $this->app->singleton(JsonErrorRenderer::class, fn (Application $app): JsonErrorRenderer => new JsonErrorRenderer(
+            $this->settings($app)->optionalString('idempotency.documentation_url'),
+            $app->make('translator'),
         ));
 
-        $this->app->singleton(CredentialBucketResolver::class, NullCredentialBucketResolver::class);
+        $this->app->singleton(ProblemDetailsErrorRenderer::class, fn (Application $app): ProblemDetailsErrorRenderer => new ProblemDetailsErrorRenderer(
+            $app->make(JsonErrorRenderer::class),
+            $this->settings($app)->optionalString('errors.problem_type_base_uri'),
+            $app->bound(ProblemInstanceResolverContract::class) ? $app->make(ProblemInstanceResolverContract::class) : null,
+            $app->make('translator'),
+        ));
 
-        $this->app->singleton(Fingerprinter::class, Fingerprinter::class);
+        $this->app->singleton(ErrorRendererContract::class, fn (Application $app): ErrorRendererContract => $this->usesProblemDetails($app)
+            ? $app->make(ProblemDetailsErrorRenderer::class)
+            : $app->make(JsonErrorRenderer::class));
+
+        $this->app->singleton(ExceptionErrorCodeAugmenter::class, fn (Application $app): ExceptionErrorCodeAugmenter => new ExceptionErrorCodeAugmenter(
+            $app->make(ErrorCodeResolverContract::class),
+            $app->make(ApiRouteClassifier::class),
+            problemDetails: $this->usesProblemDetails($app) ? $app->make(ProblemDetailsErrorRenderer::class) : null,
+        ));
+    }
+
+    private function registerIdempotency(): void
+    {
+        $this->app->singleton(CredentialBucketResolverContract::class, NullCredentialBucketResolver::class);
+
+        $this->app->singleton(Fingerprinter::class);
 
         // An unknown key format fails at boot with a clear message.
         $this->app->singleton(IdempotencyKeyValidator::class, fn (Application $app): IdempotencyKeyValidator => new IdempotencyKeyValidator(
-            IdempotencyKeyFormat::from($this->settings($app)->string('idempotency.key_format')),
+            IdempotencyKeyFormatEnum::from($this->settings($app)->string('idempotency.key_format')),
             $this->settings($app)->int('idempotency.max_key_length'),
         ));
 
@@ -212,52 +283,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             $this->settings($app)->stringList('idempotency.denied_replay_headers'),
         ));
 
-        $this->app->singleton(MalwareScanner::class, NullMalwareScanner::class);
-        $this->app->singleton(HardFloor::class);
-        $this->app->singleton(FileNameSanitizer::class);
-        $this->app->singleton(UploadPolicyResolver::class, function (Application $app): UploadPolicyResolver {
-            $settings = $this->settings($app);
-            $contexts = $settings->value('uploads.contexts');
-            $magic = $settings->value('uploads.magic_signatures');
-
-            return new ConfigUploadPolicyResolver(
-                is_array($contexts) ? $contexts : [],
-                is_array($magic) ? $magic : [],
-            );
-        });
-        $this->app->singleton(UploadValidator::class, fn (Application $app): UploadValidator => new UploadValidator(
-            $app->make(UploadPolicyResolver::class),
-            $app->make(FileNameSanitizer::class),
-            $app->make(HardFloor::class),
-            $app->make(MalwareScanner::class),
-            $app->make(IdGenerator::class),
-        ));
-        $this->app->singleton(AllowedOriginsResolver::class, NullAllowedOriginsResolver::class);
-        $this->app->singleton(ErrorCodeResolver::class, FrameworkErrorCodeResolver::class);
-
-        $this->app->singleton(FleetErrorRenderer::class, fn (Application $app): FleetErrorRenderer => new FleetErrorRenderer(
-            $this->settings($app)->optionalString('idempotency.documentation_url'),
-            $app->make('translator'),
-        ));
-
-        $this->app->singleton(ProblemDetailsErrorRenderer::class, fn (Application $app): ProblemDetailsErrorRenderer => new ProblemDetailsErrorRenderer(
-            $app->make(FleetErrorRenderer::class),
-            $this->settings($app)->optionalString('errors.problem_type_base_uri'),
-            $app->bound(ProblemInstanceResolver::class) ? $app->make(ProblemInstanceResolver::class) : null,
-            $app->make('translator'),
-        ));
-
-        $this->app->singleton(ErrorRenderer::class, fn (Application $app): ErrorRenderer => $this->usesProblemDetails($app)
-            ? $app->make(ProblemDetailsErrorRenderer::class)
-            : $app->make(FleetErrorRenderer::class));
-
-        $this->app->singleton(ExceptionErrorCodeAugmenter::class, fn (Application $app): ExceptionErrorCodeAugmenter => new ExceptionErrorCodeAugmenter(
-            $app->make(ErrorCodeResolver::class),
-            $app->make(MachineDoorClassifier::class),
-            problemDetails: $this->usesProblemDetails($app) ? $app->make(ProblemDetailsErrorRenderer::class) : null,
-        ));
-
-        $this->app->singleton(IdempotencyStore::class, function (Application $app): IdempotencyStore {
+        $this->app->singleton(IdempotencyStoreContract::class, function (Application $app): IdempotencyStoreContract {
             $settings = $this->settings($app);
             $cacheStoreName = $settings->optionalString('idempotency.cache_store');
             $cache = $this->cacheRepository($app->make(CacheFactory::class)->store($cacheStoreName));
@@ -301,16 +327,16 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             $settings = $this->settings($app);
 
             return new HandleIdempotencyMiddleware(
-                $app->make(IdempotencyStore::class),
+                $app->make(IdempotencyStoreContract::class),
                 $app->make(Fingerprinter::class),
                 $app->make(IdempotencyKeyValidator::class),
-                $app->make(CredentialBucketResolver::class),
+                $app->make(CredentialBucketResolverContract::class),
                 $app->make(AnonymousBucketResolver::class),
                 $settings->bool('idempotency.anonymous.enabled'),
-                $app->make(ErrorRenderer::class),
+                $app->make(ErrorRendererContract::class),
                 $app->make(ReplayHeaderSanitizer::class),
                 $app->make(RequestIdResolver::class),
-                $app->make(MachineDoorClassifier::class),
+                $app->make(ApiRouteClassifier::class),
                 $app->make(LocaleNegotiator::class),
                 $settings->stringList('idempotency.methods'),
                 $settings->bool('idempotency.require_json'),

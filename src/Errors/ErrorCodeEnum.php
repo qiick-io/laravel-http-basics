@@ -7,11 +7,11 @@ namespace Qiick\HttpBasics\Errors;
 /**
  * @api Single backed enum of fleet `error` wire codes (framework + package).
  *
- * Products may add their own codes through a custom {@see ErrorCodeResolver};
+ * Products may add their own codes through a custom {@see ErrorCodeResolverContract};
  * every code this package emits is a case here and is listed in
  * `docs/error-codes.md`. A catalogue test fails when either drifts.
  */
-enum ErrorCode: string
+enum ErrorCodeEnum: string
 {
     case ValidationFailed = 'validation_failed';
     case Unauthenticated = 'unauthenticated';

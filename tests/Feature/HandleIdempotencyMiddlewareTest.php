@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
-use Qiick\HttpBasics\Contracts\CredentialBucketResolver;
-use Qiick\HttpBasics\Contracts\ErrorRenderer;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
-use Qiick\HttpBasics\Errors\ErrorCode;
+use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
+use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
+use Qiick\HttpBasics\Errors\ErrorCodeEnum;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
 use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
@@ -19,11 +19,12 @@ use function Qiick\HttpBasics\Testing\assertIdempotentReplay;
 beforeEach(function (): void {
     $this->store = new InMemoryIdempotencyStore(staleAfterSeconds: 1);
 
-    $this->app->forgetInstance(IdempotencyStore::class);
-    $this->app->instance(IdempotencyStore::class, $this->store);
-    $this->app->instance(CredentialBucketResolver::class, new FakeCredentialBucketResolver('tenant:1'));
+    $this->app->forgetInstance(IdempotencyStoreContract::class);
+    $this->app->instance(IdempotencyStoreContract::class, $this->store);
+    $this->app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver('tenant:1'));
 
     static $routesRegistered = false;
+
     if ($routesRegistered) {
         return;
     }
@@ -128,12 +129,12 @@ it('does not store when replayable is false', function (): void {
 
 it('renders in progress refusals with retry-after on the json payload', function (): void {
     $rejection = new IdempotencyRejection(
-        ErrorCode::IdempotencyInProgress,
+        ErrorCodeEnum::IdempotencyInProgress,
         409,
         ['Retry-After' => '30'],
     );
 
-    $response = app(ErrorRenderer::class)->render($rejection, request());
+    $response = app(ErrorRendererContract::class)->render($rejection, request());
 
     expect($response->getStatusCode())->toBe(409)
         ->and($response->headers->get('Retry-After'))->toBe('30')

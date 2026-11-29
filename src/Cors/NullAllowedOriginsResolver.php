@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 /**
  * @api Default resolver that leaves `cors.allowed_origins` unchanged.
  */
-final class NullAllowedOriginsResolver implements AllowedOriginsResolver
+final class NullAllowedOriginsResolver implements AllowedOriginsResolverContract
 {
     public function origins(Request $request): ?array
     {

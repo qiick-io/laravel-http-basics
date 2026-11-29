@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Http;
 use Qiick\HttpBasics\RequestId\RequestId;
-use Qiick\HttpBasics\RequestId\RequestIdAcceptFrom;
+use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\RequestId\RequestIdPropagator;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\Testing\AlwaysTrustedProxyDetector;
@@ -19,7 +19,7 @@ function makePropagator(array $allowedHosts): RequestIdPropagator
     $resolver = new RequestIdResolver(
         new FixedIdGenerator('mesh-request-id'),
         new AlwaysTrustedProxyDetector,
-        RequestIdAcceptFrom::Never,
+        RequestIdAcceptFromEnum::Never,
         ['http_basics.request_id'],
     );
 
@@ -80,7 +80,7 @@ it('sends no header when current() is unbound', function (): void {
     $resolver = new RequestIdResolver(
         new FixedIdGenerator('mesh-request-id'),
         new AlwaysTrustedProxyDetector,
-        RequestIdAcceptFrom::Never,
+        RequestIdAcceptFromEnum::Never,
     );
     Context::flush();
     $propagator = new RequestIdPropagator(['*'], $resolver);

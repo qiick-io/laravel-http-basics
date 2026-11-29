@@ -3,6 +3,89 @@
 The public API and schema remain provisional through the `1.0.0` prereleases.
 Check these notes before upgrading between betas.
 
+## Unreleased
+
+This release only changes names, comments and formatting; it changes no
+behaviour and no schema. Update imports, type hints and published keys.
+
+### Renamed types
+
+Interfaces now carry the `Contract` suffix:
+
+| Previous | Current |
+| --- | --- |
+| `CredentialBucketResolver` | `CredentialBucketResolverContract` |
+| `DefaultLocaleResolver` | `DefaultLocaleResolverContract` |
+| `ErrorRenderer` | `ErrorRendererContract` |
+| `IdGenerator` | `IdGeneratorContract` |
+| `IdempotencyStore` | `IdempotencyStoreContract` |
+| `SupportedLocales` | `SupportedLocalesContract` |
+| `TrustedProxyDetector` | `TrustedProxyDetectorContract` |
+| `AllowedOriginsResolver` | `AllowedOriginsResolverContract` |
+| `ErrorCodeResolver` | `ErrorCodeResolverContract` |
+| `ExceptionRespondBinder` | `ExceptionRespondBinderContract` |
+| `ProblemInstanceResolver` | `ProblemInstanceResolverContract` |
+| `CspNonceProvider` | `CspNonceProviderContract` |
+| `CspPolicyBuilder` | `CspPolicyBuilderContract` |
+| `MalwareScanner` | `MalwareScannerContract` |
+| `UploadPolicy` | `UploadPolicyContract` |
+| `UploadPolicyResolver` | `UploadPolicyResolverContract` |
+
+Enums now carry the `Enum` suffix:
+
+| Previous | Current |
+| --- | --- |
+| `ClaimOutcome` | `ClaimOutcomeEnum` |
+| `CspMode` | `CspModeEnum` |
+| `ErrorCode` | `ErrorCodeEnum` |
+| `IdempotencyKeyFormat` | `IdempotencyKeyFormatEnum` |
+| `LocaleSource` | `LocaleSourceEnum` |
+| `MismatchMode` | `MismatchModeEnum` |
+| `RequestIdAcceptFrom` | `RequestIdAcceptFromEnum` |
+| `RequestIdSource` | `RequestIdSourceEnum` |
+| `ScanResult` | `ScanResultEnum` |
+
+Other renamed classes: `ErrorCodeAugmentor` → `ErrorCodeAugmenter`,
+`MachineDoorClassifier` → `ApiRouteClassifier`, `MachineDoorJson` →
+`ApiRouteJson`, and `FleetErrorRenderer` → `JsonErrorRenderer`. "Machine door"
+is now called an API route everywhere; the route patterns themselves are
+unchanged.
+
+`SecurityHeadersPolicy` public properties: `$enabled` → `$isEnabled`,
+`$cspNonce` → `$shouldIssueCspNonce`, `$hstsIncludeSubdomains` →
+`$shouldIncludeHstsSubdomains`, `$hstsPreload` → `$shouldPreloadHsts`,
+`$baselineOnMachineDoors` → `$shouldApplyBaselineOnApiRoutes`,
+`$hstsMaxAge` → `$hstsMaxAgeSeconds`, and `$machineDoorPatterns` →
+`$apiRoutePatterns`. All seven names changed as constructor arguments too.
+
+Boolean constructor arguments renamed with their properties:
+`HandleIdempotencyMiddleware` `$anonymousEnabled` → `$isAnonymousEnabled` and
+`$requireJson` → `$shouldRequireJson`; `ConfigTrustedProxyDetector`
+`$trustWildcardProxies` → `$shouldTrustWildcardProxies`. Private helper
+arguments now use the same `should…` form (`$shouldSupportCredentials` in
+`ConfigureCorsMiddleware`, `$shouldCallerWin` in `RequestIdPropagator`). Positional
+construction is unchanged; only named arguments need updating.
+
+### Renamed configuration
+
+| Current key or variable | Previous name |
+| --- | --- |
+| `locale.api_routes` | `locale.machine_doors` |
+| `security.baseline_on_api_routes` | `security.baseline_on_machine_doors` |
+| `security.hsts.max_age_seconds` | `security.hsts.max_age` |
+| `HTTP_BASICS_BASELINE_ON_API_ROUTES` | `HTTP_BASICS_BASELINE_ON_API` |
+| `HTTP_BASICS_HSTS_MAX_AGE_SECONDS` | `HTTP_BASICS_HSTS_MAX_AGE` |
+| `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS` | `HTTP_BASICS_IDEMPOTENCY_TTL` |
+| `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS` | `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL` |
+| `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS` | `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER` |
+| `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS` | `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER` |
+
+Rename the keys in a published `config/http-basics.php` and the variables in the
+product's `.env`. Until then, a previous config key works when the current key
+is absent, and a previous env variable works when the current one is unset; a
+current name always wins. The defaults, accepted values and runtime behaviour
+are identical. Clear the config cache after changing either source.
+
 ## 1.0.0-beta.2
 
 Run `composer require qiick/laravel-http-basics:1.0.0-beta.2`. There is no schema change.
@@ -51,9 +134,9 @@ product-owned migrations.
    configuration and select which hops can supply request IDs. Set any hidden
    Context aliases and opt in to outbound propagation only for approved hosts.
 2. Put `SetLocaleMiddleware` after cookies and session in the web group and
-   apply it to machine doors. Bind `SupportedLocales` and
-   `DefaultLocaleResolver` when the product derives them from its own settings.
-   Choose global registration for machine-door errors that occur before routing
+   apply it to API routes. Bind `SupportedLocalesContract` and
+   `DefaultLocaleResolverContract` when the product derives them from its own settings.
+   Choose global registration for API routes errors that occur before routing
    and verify web cookie and session locale behavior in the resulting stack.
 3. Carry the existing CSP, framing, permissions, referrer and HSTS policy into
    `config/http-basics.php`. Keep product CSP directives through `CspPolicyBuilder`
@@ -62,11 +145,11 @@ product-owned migrations.
    `config/cors.php`, list credentialed origins and headers explicitly, and
    put `ConfigureCorsMiddleware` before Laravel's `HandleCors` for dynamic
    origins. Preserve any product API key origin enforcement.
-4. Keep the product's error status and `error` codes. Extend machine-door JSON
+4. Keep the product's error status and `error` codes. Extend API routes JSON
    rendering and register `ExceptionErrorCodeAugmenter` where the fleet envelope
    is the contract. Preserve any product code resolver that maps additional exceptions.
 5. Add `HandleIdempotencyMiddleware` to selected write routes after auth,
-   permission, throttle and cost checks. Bind `CredentialBucketResolver` to
+   permission, throttle and cost checks. Bind `CredentialBucketResolverContract` to
    product-owned identity and tenant scope. Set trusted UUIDs through
    `HandleIdempotencyMiddleware::CREDENTIAL_PUBLIC_ID_ATTRIBUTE` and
    `HandleIdempotencyMiddleware::ORGANISATION_ID_ATTRIBUTE` for database claims.
@@ -92,7 +175,7 @@ product-owned migrations.
 
 - **Excubia.** Replace the product's `SecurityHeadersMiddleware` and
   `SetLocaleMiddleware` registrations in `bootstrap/app.php`. Transfer
-  `EXCUBIA_HSTS_MAX_AGE` to `HTTP_BASICS_HSTS_MAX_AGE` and use
+  `EXCUBIA_HSTS_MAX_AGE` to `HTTP_BASICS_HSTS_MAX_AGE_SECONDS` and use
   `HTTP_BASICS_CSP_MODE=off` to match the existing web baseline. Verify the
   branding route's own CSP, the Vite assets and the inline appearance script
   before enabling a stronger policy.
@@ -129,7 +212,7 @@ Notable configuration changes and requirements:
     forbids wildcard origins (`*`), wildcard origin patterns (`allowed_origins_patterns`),
     and wildcards in `allowed_headers` or `exposed_headers` (e.g. `allowed_headers: ['*']`).
     Every allowed origin and header must be listed explicitly, or resolved dynamically
-    via a bound `AllowedOriginsResolver`.
+    via a bound `AllowedOriginsResolverContract`.
   - Expose fleet headers in `config/cors.php` by merging `CorsHeaderCatalog::exposedHeaders()`
     and `CorsHeaderCatalog::allowedRequestHeaders()`.
 
@@ -148,7 +231,7 @@ Notable configuration changes and requirements:
   - `max_handler_seconds` limits replay eligibility after the handler returns and
     must be strictly less than `lock_ttl_seconds`. Set the product's runtime timeout
     below the lock TTL and keep the write itself idempotent.
-  - On machine doors, request fingerprinting now includes the negotiated response
+  - On API routes, request fingerprinting now includes the negotiated response
     locale (rather than the raw `Accept-Language` header), ensuring equivalent language
     negotiations match the same idempotency claim.
   - Middleware parameter syntax enforces a strict grammar: options must be exact and
@@ -169,7 +252,7 @@ Notable configuration changes and requirements:
   - A key missing from a block you published before it existed takes the package
     default (the publish only merges top-level blocks, so nested keys can be absent).
   - A boolean set to `null` now takes the package default instead of `false`: for
-    example, a `null` `security.enabled`, `security.baseline_on_machine_doors` or
+    example, a `null` `security.enabled`, `security.baseline_on_api_routes` or
     `idempotency.require_json` is now on. An explicit `false` stays off. Any other value
     of the wrong type (a string for a number, a blank string for a header value) also
     takes the default, so a blank `HTTP_BASICS_X_FRAME_OPTIONS` still sends `DENY`.
@@ -179,8 +262,8 @@ Notable configuration changes and requirements:
   - With `idempotency.anonymous.enabled`, a missing `idempotency.anonymous.components`
     takes `ip, user_agent, route` instead of failing at boot; a value that is not a list
     (such as `'ip'`) still fails.
-  - A missing `locale.machine_doors` gives the security headers the same doors as the
-    locale classifier: `api`, `api/*`, `mcp`, `mcp/*`, so `/api` itself is a machine door.
+  - A missing `locale.api_routes` gives the security headers the same API routes as the
+    locale classifier: `api`, `api/*`, `mcp`, `mcp/*`, so `/api` itself is an API route.
 
 - **Idempotency fingerprint version 2:** the raw query uses form semantics (`+` is a
   space, `%2B` a plus), and the fingerprint includes the media type in lower case,
@@ -261,7 +344,7 @@ The package requires specific registration order in `bootstrap/app.php`:
    - Append `SetLocaleMiddleware` to the `web` and `api` groups to enable session/cookie
      or `Accept-Language` negotiation.
    - `ConfigureCorsMiddleware` should be placed ahead of `HandleCors` if using dynamic
-     origin resolution via `AllowedOriginsResolver`.
+     origin resolution via `AllowedOriginsResolverContract`.
 
 3. **Per-route middleware:**
    - Register `HandleIdempotencyMiddleware` on mutating routes (`POST`, `PATCH`) after
@@ -278,10 +361,10 @@ Wire error augmentation into your application's bootstrap:
 
 ```php
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
-use Qiick\HttpBasics\Errors\MachineDoorJson;
+use Qiick\HttpBasics\Errors\ApiRouteJson;
 
-// Target machine-door routes
-$exceptions->shouldRenderJsonWhen(MachineDoorJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
+// Target API routes routes
+$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
 
 // Augment JSON error responses with top-level error codes
 $exceptions->respond(fn ($response, $exception, $request) => app(ExceptionErrorCodeAugmenter::class)

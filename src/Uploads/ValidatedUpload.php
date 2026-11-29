@@ -24,7 +24,7 @@ final readonly class ValidatedUpload
         public string $mimeDetectorVersion,
         public int $sizeBytes,
         public string $sha256,
-        public ScanResult $scan,
+        public ScanResultEnum $scan,
         public array $metadata = [],
     ) {}
 }

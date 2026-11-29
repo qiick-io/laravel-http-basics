@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Contracts;
 
 /** @api */
-interface DefaultLocaleResolver
+interface IdGeneratorContract
 {
-    public function resolve(): string;
+    public function generate(): string;
 }

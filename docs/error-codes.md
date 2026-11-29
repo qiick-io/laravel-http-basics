@@ -1,7 +1,7 @@
 # Fleet `error` codes
 
 Stable `snake_case` values for the top-level JSON `error` member (never translated).
-Source of truth: `Qiick\HttpBasics\Errors\ErrorCode`. A Pest catalogue test fails when
+Source of truth: `Qiick\HttpBasics\Errors\ErrorCodeEnum`. A Pest catalogue test fails when
 this table and the enum diverge.
 
 | Code | Description |

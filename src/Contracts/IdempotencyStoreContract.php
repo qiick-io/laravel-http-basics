@@ -14,7 +14,7 @@ use Qiick\HttpBasics\Idempotency\ReplayableResponse;
 /**
  * @api Persists idempotency markers, leases and completed replay payloads.
  */
-interface IdempotencyStore
+interface IdempotencyStoreContract
 {
     /**
      * Stores may record `$context` (the database store fills its audit columns);

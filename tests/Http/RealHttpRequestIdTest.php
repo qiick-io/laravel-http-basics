@@ -6,7 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Http;
 use Qiick\HttpBasics\RequestId\RequestId;
-use Qiick\HttpBasics\RequestId\RequestIdAcceptFrom;
+use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\RequestId\RequestIdPropagator;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\Testing\AlwaysTrustedProxyDetector;
@@ -105,7 +105,7 @@ it('strips X-Request-Id on a cross-port redirect followed by the propagator', fu
     $resolver = new RequestIdResolver(
         new FixedIdGenerator('mesh-request-id'),
         new AlwaysTrustedProxyDetector,
-        RequestIdAcceptFrom::Never,
+        RequestIdAcceptFromEnum::Never,
     );
     $resolver->bind(Request::create('/', 'GET'));
 
@@ -134,7 +134,7 @@ it('does not forward Authorization or Cookie on a cross-host redirect hop', func
     $resolver = new RequestIdResolver(
         new FixedIdGenerator('mesh-request-id'),
         new AlwaysTrustedProxyDetector,
-        RequestIdAcceptFrom::Never,
+        RequestIdAcceptFromEnum::Never,
     );
     $resolver->bind(Request::create('/', 'GET'));
 
@@ -163,7 +163,7 @@ it('follows a 303 like Guzzle: POST becomes GET without a body', function () use
     $resolver = new RequestIdResolver(
         new FixedIdGenerator('mesh-request-id'),
         new AlwaysTrustedProxyDetector,
-        RequestIdAcceptFrom::Never,
+        RequestIdAcceptFromEnum::Never,
     );
     $resolver->bind(Request::create('/', 'GET'));
 

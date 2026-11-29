@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
 use Qiick\HttpBasics\Idempotency\IdempotencyContext;
-use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormat;
+use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 use Qiick\HttpBasics\Idempotency\ReplayableResponse;
 use Qiick\HttpBasics\Idempotency\SealedKeyMarker;
@@ -104,14 +104,14 @@ return new class implements ErasureFixture
 
     public function seed(ErasurePerson $person, ?string $organisationId): void
     {
-        $store = app(IdempotencyStore::class);
+        $store = app(IdempotencyStoreContract::class);
         $now = new DateTimeImmutable;
         $credentialPublicId = $person->publicIds[1];
 
         if ($this->isCacheOnly) {
             $scope = new IdempotencyScope('session:'.$person->userId, 'POST', '/people/'.$person->userPublicId);
             $key = (string) Str::uuid();
-            $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContext(IdempotencyKeyFormat::Uuid));
+            $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContext(IdempotencyKeyFormatEnum::Uuid));
             $store->complete($claim, new ReplayableResponse(201, ['Location' => $scope->path], $person->identifiers[0]), $now);
             $sealKey = SealedKeyMarker::key($scope->bucket, hash('sha256', $key));
             (new SealedKeyMarker(Cache::store('array'), 86400))->mark($scope, $key);
@@ -125,7 +125,7 @@ return new class implements ErasureFixture
             $scope = new IdempotencyScope("{$ownerType}:{$ownerId}:{$organisationId}", 'POST', '/people/'.$person->userPublicId);
             $key = (string) Str::uuid();
             $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContext(
-                IdempotencyKeyFormat::Uuid,
+                IdempotencyKeyFormatEnum::Uuid,
                 requestId: 'erasure:'.$person->userId,
                 traceId: bin2hex(random_bytes(16)),
                 credentialPublicId: $ownerType === 'key' ? $ownerId : null,

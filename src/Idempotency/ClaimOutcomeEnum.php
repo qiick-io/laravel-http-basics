@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\Idempotency;
 /**
  * @api Result of an idempotency claim attempt.
  */
-enum ClaimOutcome: string
+enum ClaimOutcomeEnum: string
 {
     case New = 'new';
     case Replay = 'replay';

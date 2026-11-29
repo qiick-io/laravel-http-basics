@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
  *
  * @return list<string>|null
  */
-interface AllowedOriginsResolver
+interface AllowedOriginsResolverContract
 {
     /**
      * @return list<string>|null

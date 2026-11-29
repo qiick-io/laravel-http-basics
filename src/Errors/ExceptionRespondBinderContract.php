@@ -13,7 +13,7 @@ use Symfony\Component\HttpFoundation\Response;
  * No Illuminate\Foundation types appear in the package. Products adapt their
  * bootstrap (for example Laravel's Exceptions configuration) to this binder.
  */
-interface ExceptionRespondBinder
+interface ExceptionRespondBinderContract
 {
     /**
      * @param  callable(Response, \Throwable, Request): Response  $callback

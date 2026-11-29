@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
-use Qiick\HttpBasics\Uploads\MismatchMode;
+use Qiick\HttpBasics\Uploads\MismatchModeEnum;
 
 it('resolves the files context with restrictive defaults from config', function (): void {
     /** @var array{uploads: array{contexts: array<string, mixed>, magic_signatures: array<string, mixed>}} $config */
@@ -20,7 +20,7 @@ it('resolves the files context with restrictive defaults from config', function 
         ->and($policy->allowedExtensions())->toContain('pdf', 'png', 'txt')
         ->and($policy->allowedMimeTypes())->toContain('application/pdf', 'image/png', 'text/plain')
         ->and($policy->allowsSvg())->toBeFalse()
-        ->and($policy->contentTypeMismatch())->toBe(MismatchMode::Reject)
+        ->and($policy->contentTypeMismatch())->toBe(MismatchModeEnum::Reject)
         ->and($policy->maxUncompressedRatio())->toBe(100)
         ->and($policy->maxUncompressedBytes())->toBe(256 * 1024 * 1024)
         ->and($policy->magicSignatures()['png'] ?? null)->toBe(['89504E470D0A1A0A']);
@@ -54,7 +54,7 @@ it('normalises partial context entries and falls back to default magic', functio
         ->and($policy->allowedMimeTypes())->toBeNull()
         ->and($policy->maxBytes())->toBeNull()
         ->and($policy->allowsSvg())->toBeTrue()
-        ->and($policy->contentTypeMismatch())->toBe(MismatchMode::TrustSniffed)
+        ->and($policy->contentTypeMismatch())->toBe(MismatchModeEnum::TrustSniffed)
         ->and($policy->maxUncompressedRatio())->toBe(12)
         ->and($policy->magicSignatures())->toBe(['png' => ['89504E470D0A1A0A']]);
 });
@@ -74,7 +74,7 @@ it('rejects unknown mismatch modes and keeps explicit magic maps', function (): 
 
     $policy = $resolver->forContext('files');
 
-    expect($policy->contentTypeMismatch())->toBe(MismatchMode::Reject)
+    expect($policy->contentTypeMismatch())->toBe(MismatchModeEnum::Reject)
         ->and($policy->maxBytes())->toBe(100)
         ->and($policy->allowedMimeTypes())->toBe(['image/png'])
         ->and($policy->magicSignatures())->toBe(['png' => ['AABB']]);
@@ -102,7 +102,7 @@ it('coerces loose config values without failing open', function (): void {
 
     expect($loosePolicy->allowsSvg())->toBeTrue()
         ->and($loosePolicy->allowsArchives())->toBeTrue()
-        ->and($loosePolicy->contentTypeMismatch())->toBe(MismatchMode::Reject)
+        ->and($loosePolicy->contentTypeMismatch())->toBe(MismatchModeEnum::Reject)
         ->and($loosePolicy->maxBytes())->toBe(0)
         ->and($loosePolicy->maxUncompressedBytes())->toBe(4096)
         ->and($loosePolicy->magicSignatures())->toBe(['png' => ['89504E470D0A1A0A']])

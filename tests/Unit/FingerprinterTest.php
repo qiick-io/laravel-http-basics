@@ -201,10 +201,12 @@ it('keeps unicode and slashes unescaped in the canonical json body', function ()
 it('accepts json at depth 511 which fails if the decode limit is decremented', function (): void {
     $fingerprinter = new Fingerprinter;
     $nested = '';
+
     for ($depth = 0; $depth < 511; $depth++) {
         $nested .= '{"a":';
     }
     $nested .= '1';
+
     for ($depth = 0; $depth < 511; $depth++) {
         $nested .= '}';
     }
