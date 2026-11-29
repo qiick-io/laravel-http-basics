@@ -3,8 +3,9 @@
 The public API and schema remain provisional through the `1.0.0` prereleases.
 Check these notes before upgrading between betas.
 
-## Unreleased
+## 1.0.0-beta.2
 
+Run `composer require qiick/laravel-http-basics:1.0.0-beta.2`. There is no schema change.
 `security.csp.profile` is new and defaults to `vite`, which sends the same policy as
 before. A published `config/http-basics.php` without the key keeps working on `vite`.
 

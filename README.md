@@ -12,7 +12,7 @@
 
 PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Actions and JavaScript/TypeScript.
 
-> **The first beta is for product integration and testing.**
+> **The betas are for product integration and testing.**
 
 Shared HTTP runtime for qiick Laravel products: trusted `X-Request-Id`,
 Accept-Language / `Content-Language` negotiation, configurable security headers,
@@ -28,7 +28,7 @@ Part of the qiick fleet. Binding design:
 ## Status
 
 The API and database schema remain provisional until `1.0.0`. Follow the
-installation and upgrade instructions for the first beta in [UPGRADING.md](./UPGRADING.md).
+installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADING.md).
 
 ## Requirements
 
@@ -39,7 +39,7 @@ installation and upgrade instructions for the first beta in [UPGRADING.md](./UPG
 ## Install after the beta tag appears on Packagist
 
 ```bash
-composer require qiick/laravel-http-basics:1.0.0-beta.1
+composer require qiick/laravel-http-basics:1.0.0-beta.2
 php artisan vendor:publish --tag=http-basics-config
 ```
 
