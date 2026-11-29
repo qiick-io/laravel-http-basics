@@ -30,7 +30,7 @@ final readonly class SecurityHeadersPolicy
         public bool $shouldPreloadHsts = false,
         public bool $shouldApplyBaselineOnApiRoutes = true,
         ?array $apiRoutePatterns = null,
-        // A per-request CSP nonce, handed to Vite before the handler renders (S2).
+        // A per-request CSP nonce, handed to Vite before the handler renders.
         public bool $shouldIssueCspNonce = false,
         // The strict (ASVS) profile: the package's CSP replaces one already on the response
         // unless the request opts out with SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE.

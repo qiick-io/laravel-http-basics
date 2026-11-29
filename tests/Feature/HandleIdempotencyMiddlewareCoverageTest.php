@@ -1338,7 +1338,7 @@ function contextCapturingStore(): IdempotencyStoreContract
 }
 
 it('leaves an unstorable request id out of the claim context instead of failing the request', function (string $requestId): void {
-    // Review of #22 (B1): a custom IdGenerator or accept_pattern can produce ids the record cannot hold.
+    // A custom IdGeneratorContract or accept_pattern can produce ids the record cannot hold.
     $store = contextCapturingStore();
     Context::add(RequestIdResolver::VISIBLE_CONTEXT_KEY, $requestId);
 

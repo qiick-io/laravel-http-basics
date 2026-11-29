@@ -310,7 +310,7 @@ function floorPatchZip(string $zipPath, string $signature, int $offset, string $
     file_put_contents($zipPath, substr_replace($bytes, $replacement, (int) $recordOffset + $offset, strlen($replacement)));
 }
 
-it('refuses a corrupt deflate stream instead of failing with a 500 (re-review U-R2)', function (): void {
+it('refuses a corrupt deflate stream instead of failing with a 500', function (): void {
     $zipPath = floorZip(['a.txt' => str_repeat('hello world ', 2000)]);
     $bytes = (string) file_get_contents($zipPath);
     // The compressed data starts after the 30-byte local header and the 5-byte name.
@@ -319,7 +319,7 @@ it('refuses a corrupt deflate stream instead of failing with a 500 (re-review U-
     expect(floorOutcome(new ArrayUploadPolicy(allowsArchives: true, maxUncompressedRatio: 1000), $zipPath, 'a.zip'))->toBe('upload_content_mismatch');
 });
 
-it('refuses an archive whose CRC does not match its data (re-review U-R2)', function (): void {
+it('refuses an archive whose CRC does not match its data', function (): void {
     $zipPath = floorZip(['a.txt' => 'hello world']);
     floorPatchZip($zipPath, "PK\x03\x04", 14, "\0\0\0\0");
     floorPatchZip($zipPath, "PK\x01\x02", 16, "\0\0\0\0");
@@ -327,7 +327,7 @@ it('refuses an archive whose CRC does not match its data (re-review U-R2)', func
     expect(floorOutcome(new ArrayUploadPolicy(allowsArchives: true, maxUncompressedRatio: 1000), $zipPath, 'a.zip'))->toBe('upload_content_mismatch');
 });
 
-it('refuses a PDF+ZIP polyglot libzip cannot open as an archive (re-review U-R3)', function (): void {
+it('refuses a PDF+ZIP polyglot libzip cannot open as an archive', function (): void {
     $zipPath = floorZip(['pad.bin' => str_repeat("\0", 1024 * 1024)]);
     $polyglot = floorFile("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n".file_get_contents($zipPath));
     @unlink($zipPath);
@@ -494,7 +494,7 @@ it('accepts a hand-built archive whose local headers match its central directory
     'sizes in a data descriptor' => [true],
 ]);
 
-it('refuses a bomb hidden in a local header the central directory never lists (re-review B1)', function (): void {
+it('refuses a bomb hidden in a local header the central directory never lists', function (): void {
     // Streaming readers (bsdtar from a pipe, ZipInputStream) walk local headers and inflate b.txt.
     $zipPath = craftedZip([
         ['name' => 'b.txt', 'data' => str_repeat("\0", 5 * 1024 * 1024), 'isListed' => false],
@@ -505,13 +505,13 @@ it('refuses a bomb hidden in a local header the central directory never lists (r
     expect(floorOutcome($policy, $zipPath, 'a.zip'))->toBe('upload_content_mismatch');
 });
 
-it('refuses a local header name that contradicts the central directory (re-review B1)', function (): void {
+it('refuses a local header name that contradicts the central directory', function (): void {
     $zipPath = craftedZip([['name' => 'xx/evil.txt', 'localName' => '../evil.txt', 'data' => 'x']]);
 
     expect(floorOutcome(new ArrayUploadPolicy(maxUncompressedRatio: 10, allowsArchives: true), $zipPath, 'a.zip'))->toBe('upload_content_mismatch');
 });
 
-it('refuses symbolic link entries (re-review N1)', function (): void {
+it('refuses symbolic link entries', function (): void {
     $zipPath = craftedZip([
         ['name' => 'd', 'data' => '/etc', 'unixMode' => 0o120777],
         ['name' => 'd/pwned.txt', 'data' => 'x'],
@@ -529,7 +529,7 @@ it('keeps regular Unix files and directories', function (): void {
     expect(floorOutcome(new ArrayUploadPolicy(maxUncompressedRatio: 10, allowsArchives: true), $zipPath, 'a.zip'))->toBe('accepted');
 });
 
-it('refuses a second end-of-central-directory record (re-review N4)', function (string $layout): void {
+it('refuses a second end-of-central-directory record', function (string $layout): void {
     $honest = (string) file_get_contents(craftedZip([['name' => 'a.txt', 'data' => 'hello']]));
     $endRecord = substr($honest, -22);
     $bytes = $layout === 'appended'
@@ -540,7 +540,7 @@ it('refuses a second end-of-central-directory record (re-review N4)', function (
     expect(floorOutcome(new ArrayUploadPolicy(maxUncompressedRatio: 10, allowsArchives: true), floorFile($bytes), 'a.zip'))->toBe('upload_content_mismatch');
 })->with(['appended', 'inside the comment']);
 
-it('does not mistake a stray end-of-directory signature for a hidden archive (re-review N3)', function (): void {
+it('does not mistake a stray end-of-directory signature for a hidden archive', function (): void {
     // No central directory sits where the record says, so no ZIP reader can open this.
     $blob = floorFile(str_repeat("\xAB", 4096)."PK\x05\x06".str_repeat("\xCD", 4096));
 
@@ -707,7 +707,7 @@ function zipEndRecord(int $entries, int $directoryBytes, int $directoryOffset): 
 }
 
 /**
- * Re-review 4, B1: the listed entry's local header hides inside the extra field of an
+ * The listed entry's local header hides inside the extra field of an
  * unlisted one, so walking header lengths still lands on the central directory.
  */
 function zipWithHeaderInsideExtraField(string $hiddenName): string
@@ -724,7 +724,7 @@ function zipWithHeaderInsideExtraField(string $hiddenName): string
 }
 
 /**
- * Re-review 4, B2: a stored entry with a data descriptor ends, for a streaming reader,
+ * A stored entry with a data descriptor ends, for a streaming reader,
  * at the first descriptor that matches; a full local header hides after it.
  */
 function zipWithStoredDescriptorSplit(): string
@@ -740,13 +740,13 @@ function zipWithStoredDescriptorSplit(): string
     return $body.$directory.zipEndRecord(1, strlen($directory), strlen($body));
 }
 
-it('refuses what a streaming reader would extract but libzip never lists (re-review 4)', function (string $bytes): void {
+it('refuses what a streaming reader would extract but libzip never lists', function (string $bytes): void {
     $policy = new ArrayUploadPolicy(maxUncompressedRatio: 100, maxUncompressedBytes: 1024 * 1024, allowsArchives: true);
 
     expect(floorOutcome($policy, floorFile($bytes), 'a.zip'))->toBe('upload_content_mismatch');
 })->with([
-    'B1: a header inside an extra field' => [fn (): string => zipWithHeaderInsideExtraField('x.bin')],
-    'B1: a traversal name inside an extra field' => [fn (): string => zipWithHeaderInsideExtraField('../evil.txt')],
+    'a header inside an extra field' => [fn (): string => zipWithHeaderInsideExtraField('x.bin')],
+    'a traversal name inside an extra field' => [fn (): string => zipWithHeaderInsideExtraField('../evil.txt')],
     'B2: a stored entry split by a fake descriptor' => [fn (): string => zipWithStoredDescriptorSplit()],
 ]);
 
@@ -759,7 +759,7 @@ it('refuses a data descriptor that disagrees with the central directory', functi
     expect(floorOutcome(new ArrayUploadPolicy(maxUncompressedRatio: 10, allowsArchives: true), floorFile($forged), 'a.zip'))->toBe('upload_content_mismatch');
 });
 
-it('refuses archives even when the context turned archive inspection off (re-review 4 N2)', function (): void {
+it('refuses archives even when the context turned archive inspection off', function (): void {
     $pdfPrefix = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n";
     $adjustedPolyglot = floorFile(craftedZipBytes([['name' => 'payload.html', 'data' => '<script>x</script>']], ['leadingBytes' => $pdfPrefix]));
     $zipPath = floorZip(['payload.html' => '<script>x</script>']);
@@ -770,7 +770,7 @@ it('refuses archives even when the context turned archive inspection off (re-rev
         ->and(floorOutcome(new ArrayUploadPolicy, $appendedPolyglot, 'report.pdf'))->toBe('upload_content_mismatch');
 });
 
-it('refuses other archive formats finfo recognises (re-review 4 N3)', function (string $bytes): void {
+it('refuses other archive formats finfo recognises', function (string $bytes): void {
     expect(floorOutcome(new ArrayUploadPolicy, floorFile($bytes), 'x.dat'))->toBe('upload_forbidden_type');
 })->with([
     'deb' => ["!<arch>\ndebian-binary   1342943816  0     0     100644  4         `\n2.0\n"],

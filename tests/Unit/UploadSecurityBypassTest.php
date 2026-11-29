@@ -47,7 +47,7 @@ function uploadTempFile(string $contents): string
     return $path;
 }
 
-it('rejects dangerous sniffed MIME under a harmless extension (review U1)', function (string $name, string $body, string $declared): void {
+it('rejects dangerous sniffed MIME under a harmless extension', function (string $name, string $body, string $declared): void {
     $path = uploadTempFile($body);
     $validator = uploadSecurityValidator(new ArrayUploadPolicy(
         allowedExtensions: null,
@@ -67,7 +67,7 @@ it('rejects dangerous sniffed MIME under a harmless extension (review U1)', func
     'php-as-phps' => ['a.phps', "<?php system('id');", 'text/x-php'],
 ]);
 
-it('rejects hard-floor gaps and mangled suffixes (review U2)', function (string $name): void {
+it('rejects hard-floor gaps and mangled suffixes', function (string $name): void {
     $floor = new HardFloor;
 
     expect($floor->isBlocked($name))->toBeTrue();
@@ -93,7 +93,7 @@ it('rejects hard-floor gaps and mangled suffixes (review U2)', function (string 
     'disk.iso',
 ]);
 
-it('rejects RTL-override disguised lnk names (review U2/N1)', function (): void {
+it('rejects RTL-override disguised lnk names', function (): void {
     $sanitizer = new FileNameSanitizer;
     // U+202E REV: displays as invoiceknl.pdf while the real suffix is lnk
     $rtlName = "invoice\u{202E}fdp.lnk";
@@ -102,7 +102,7 @@ it('rejects RTL-override disguised lnk names (review U2/N1)', function (): void 
         ->and((new HardFloor)->isBlocked('evil.lnk'))->toBeTrue();
 });
 
-it('builds storageName from the sniffed MIME, never the raw client suffix (review U3)', function (): void {
+it('builds storageName from the sniffed MIME, never the raw client suffix', function (): void {
     $jpeg = hex2bin('FFD8FFE000104A46494600010100000100010000') ?: '';
     $path = uploadTempFile($jpeg);
     $validator = uploadSecurityValidator(new ArrayUploadPolicy(
@@ -121,7 +121,7 @@ it('builds storageName from the sniffed MIME, never the raw client suffix (revie
     @unlink($path);
 });
 
-it('ships restrictive default size and allowlists (review U4)', function (): void {
+it('ships restrictive default size and allowlists', function (): void {
     /** @var array{uploads: array{contexts: array<string, mixed>, magic_signatures: array<string, mixed>}} $config */
     $config = require dirname(__DIR__, 2).'/config/http-basics.php';
     $resolver = new ConfigUploadPolicyResolver(
@@ -143,7 +143,7 @@ it('ships restrictive default size and allowlists (review U4)', function (): voi
     @unlink($path);
 });
 
-it('enforces max_uncompressed_ratio on zip archives (review U5)', function (): void {
+it('enforces max_uncompressed_ratio on zip archives', function (): void {
     if (! class_exists(ZipArchive::class)) {
         $this->markTestSkipped('ZipArchive extension required');
     }
@@ -209,7 +209,7 @@ function uploadZipValidator(int $ratio, ?int $maxUncompressedBytes = null): Uplo
     ));
 }
 
-it('measures the real inflated bytes, not the sizes the zip headers declare (re-review U-R1)', function (): void {
+it('measures the real inflated bytes, not the sizes the zip headers declare', function (): void {
     $zipPath = uploadZipOfZeros(5 * 1024 * 1024, forgedDeclaredSize: 10);
 
     $archive = new ZipArchive;

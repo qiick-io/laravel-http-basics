@@ -5,8 +5,8 @@ declare(strict_types=1);
 /*
  * qiick/laravel-http-basics configuration.
  *
- * Defaults match the binding design (projects/qiick/packages/laravel-http-basics-design.md).
- * Boot-time validation of modes/TTLs lands with the feature PRs that read them.
+ * Every key is validated at boot and by `php artisan http-basics:check`; a key missing
+ * from an older published copy takes the shipped default.
  */
 
 return [

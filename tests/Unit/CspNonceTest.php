@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * Standards review S2: a strict CSP with a per-request nonce, handed to Vite, and
+ * A strict CSP with a per-request nonce, handed to Vite, and
  * optional script hashes; 'strict-dynamic' only alongside a nonce.
  */
 

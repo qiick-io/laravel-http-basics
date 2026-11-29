@@ -9,7 +9,7 @@ use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 
 /**
- * Race coverage for B1: while the first owner still holds the store lock, a
+ * Race coverage: while the first owner still holds the store lock, a
  * concurrent claim must stay Conflict. After the lock is gone and stale_after
  * elapses without a complete, takeover is New (crash recovery). Route
  * max_handler_seconds that meet or exceed lock TTL are refused by the

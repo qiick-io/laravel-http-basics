@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Vite;
  * script/style/connect allowances and `frame-ancestors 'none'`. Adds the Vite
  * hot-server origin when the Vite facade root exposes `devServerUrl()` (Laravel
  * 13+). Laravel 12 has no such method; feature-detect and skip the origin. With a
- * nonce provider, the script-src becomes a strict CSP (S2).
+ * nonce provider, the script-src becomes a strict CSP around the request nonce.
  */
 final class ViteFriendlyCspPolicyBuilder implements CspPolicyBuilderContract
 {

@@ -20,10 +20,7 @@ and `Idempotency-Key` (middleware + store). Thin helpers for fleet `error`
 augmentation and API route JSON classification — without owning product error
 enums.
 
-Part of the qiick fleet. Binding design:
-`projects/qiick/packages/laravel-http-basics-design.md` in the knowledge base
-(overlays: `decisions/2026-11-20-fleet-contracts.md`,
-`decisions/2026-11-20-core-hardening.md`, `conventions/standards-register.md`).
+Part of the qiick fleet.
 
 ## Status
 
@@ -76,7 +73,7 @@ kept), `errors`, `documentation_url`. Status and headers (`Retry-After`,
 `Allow`) are kept. The golden shapes are in `tests/Feature/golden/problem-details/`.
 
 Idempotency refusals already use `ErrorRendererContract` with translated `message` and a
-stable `error` code from the shared `ErrorCodeEnum` enum (see `docs/error-codes.md`).
+stable `error` code from the shared `ErrorCodeEnum` (see `docs/error-codes.md`).
 The augmenter covers framework and product exceptions the same way.
 
 ### Request id (landed)
@@ -123,7 +120,7 @@ use Qiick\HttpBasics\Locale\LocaleNegotiator;
         SetLocaleMiddleware::class,
     ]);
 
-    // API / API routes: Accept-Language negotiation only (no cookie).
+    // API routes: Accept-Language negotiation only (no cookie).
     $middleware->api(append: [
         SetLocaleMiddleware::class,
     ]);
@@ -533,8 +530,8 @@ composer analyse   # PHPStan level max
 ```
 
 No `composer.lock` is committed (library). CI resolves with `--prefer-lowest` and
-stable across PHP 8.3/8.4/8.5 × Laravel 12/13. Mutation targets from the design
-run with `pest --mutate` (per-class MSI ≥ 95%).
+stable across PHP 8.3/8.4/8.5 × Laravel 12/13. Every changed source class
+runs through `pest --mutate` (per-class MSI ≥ 95%).
 
 ## Public API
 

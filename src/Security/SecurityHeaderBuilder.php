@@ -10,7 +10,8 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * @api Computes security headers for a response without clobbering ones already
  * present (CSP, CSP-RO, XFO, Referrer, Permissions, nosniff, HSTS). If either
- * CSP or CSP-RO is already on the response, neither kind is added. See design §5.3.
+ * CSP or CSP-RO is already on the response, neither kind is added: a product that
+ * sets either one owns its CSP.
  */
 final class SecurityHeaderBuilder
 {

@@ -71,7 +71,7 @@ function corsPreflight(array $corsConfig, string $origin, ?AllowedOriginsResolve
     ];
 }
 
-it('rejects credentialed fruitcake wildcards at boot (review B1 table)', function (array $origins, array $patterns): void {
+it('rejects credentialed fruitcake wildcards at boot', function (array $origins, array $patterns): void {
     $validator = new CorsConfigValidator;
 
     expect(fn () => $validator->validate([
@@ -102,7 +102,7 @@ it('does not reflect evil origins through credentialed fruitcake wildcards', fun
     'suffix glue' => [['allowed_origins' => ['https://*example.com']], 'https://evilexample.com'],
 ]);
 
-it('normalises and drops unsafe resolver origins before HandleCors (review B2)', function (): void {
+it('normalises and drops unsafe resolver origins before HandleCors', function (): void {
     $resolver = new class implements AllowedOriginsResolverContract
     {
         public function origins(Request $request): ?array
@@ -129,7 +129,7 @@ it('normalises and drops unsafe resolver origins before HandleCors (review B2)',
     expect($evil['headers']['access-control-allow-origin'] ?? null)->not->toBe('https://evil.com');
 });
 
-it('purges credentialed patterns when the resolver overrides the origins (re-review R1)', function (): void {
+it('purges credentialed patterns when the resolver overrides the origins', function (): void {
     $resolver = new class implements AllowedOriginsResolverContract
     {
         public function origins(Request $request): ?array

@@ -827,7 +827,7 @@ it('marks a fresh claim as in progress in the cache', function (): void {
     expect($repository->get($scope->cacheKey('fresh'))['status'] ?? null)->toBe('in_progress');
 });
 
-it('versions every record it writes (S10)', function (): void {
+it('versions every record it writes', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
     $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');

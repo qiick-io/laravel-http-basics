@@ -89,7 +89,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     private function storeMarker(string $recordKey, string $fingerprint, string $lease, DateTimeImmutable $now): void
     {
         $marker = [
-            // Payload format version (S10), as schema_version is for the database row.
+            // Payload format version, as schema_version is for the database row.
             'v' => self::PAYLOAD_VERSION,
             'fingerprint' => $fingerprint,
             'lease' => $lease,

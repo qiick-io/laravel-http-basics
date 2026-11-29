@@ -28,7 +28,8 @@ final class HttpBasicsEraser
 
     public const string ANONYMISE = 'anonymise';
 
-    // The declaration lines have no branch to cover; the uses are covered by the tests below.
+    // Line coverage never reaches a constant declaration, so Pest reports its mutants
+    // as uncovered; the tests cover the code that uses them.
     private const int CHUNK_SIZE = 250; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     private const int SEAL_FORGET_ATTEMPTS = 2; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
