@@ -31,7 +31,8 @@ final class ZipLayoutVerifier
 
     private const string ZIP64_END_LOCATOR = "PK\x06\x07";
 
-    // Each width is fixed by the ZIP format; the declaration lines have no branch a test can cover.
+    // Each width is fixed by the ZIP format. Line coverage never reaches a constant
+    // declaration, so Pest reports its mutants as uncovered; the tests cover their uses.
     private const int LOCAL_HEADER_BYTES = 30; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     private const int CENTRAL_HEADER_BYTES = 46; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
@@ -84,7 +85,7 @@ final class ZipLayoutVerifier
     {
         $file = new \SplFileObject($absolutePath, 'rb');
         $searchStart = max(0, $fileBytes - self::END_SEARCH_WINDOW_BYTES);
-        $tail = $this->read($file, $searchStart, self::END_SEARCH_WINDOW_BYTES);
+        $tail = $this->read($file, $searchStart, $fileBytes - $searchStart);
         $candidate = strrpos($tail, self::END_RECORD);
 
         while ($candidate !== false) {

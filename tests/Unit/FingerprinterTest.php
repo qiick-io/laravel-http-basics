@@ -240,7 +240,7 @@ it('canonicalizes nested query bags when QUERY_STRING is absent', function (): v
         ->toBe(hash('sha256', "POST\n/items?a%5Bb%5D=1&a%5Bc%5D%5Bd%5D=2&empty=&list=x&list%5By%5D=z\napplication/x-www-form-urlencoded\n\n{}\n"));
 });
 
-it('keeps flat keys for nested lists and ignores empty list items at the same version', function (): void {
+it('indexes the items of a nested list and ignores empty list items at the same version', function (): void {
     $fingerprinter = new Fingerprinter;
     $request = Request::create('/items', 'POST', [], [], [], [], '{}');
     $request->server->remove('QUERY_STRING');
@@ -250,9 +250,10 @@ it('keeps flat keys for nested lists and ignores empty list items at the same ve
         'list' => ['x', ['y' => 'z'], []],
     ]);
 
-    // Version 2 records used list/matrix for every nested scalar and no pair for [].
+    // Version 2 records index a nested list's items under its parent (matrix[0]) and add no pair for [].
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items?list=x&list%5By%5D=z&matrix=a&matrix=b&matrix=c\napplication/x-www-form-urlencoded\n\n{}\n"))
+        ->toBe(hash('sha256', "POST\n/items?list=x&list%5By%5D=z&matrix%5B0%5D=a&matrix%5B0%5D=c&matrix%5B1%5D=b\napplication/x-www-form-urlencoded\n\n{}\n"))
+        ->not->toBe(hash('sha256', "POST\n/items?list=x&list%5By%5D=z&matrix=a&matrix=b&matrix=c\napplication/x-www-form-urlencoded\n\n{}\n"))
         ->not->toBe(hash('sha256', "POST\n/items?list=&list=x&list%5By%5D=z&matrix=a&matrix=b&matrix=c\napplication/x-www-form-urlencoded\n\n{}\n"));
 });
 

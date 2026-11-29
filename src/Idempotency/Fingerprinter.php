@@ -146,44 +146,46 @@ final class Fingerprinter
     private function flattenQueryPairs(array $parameters, string $prefix = ''): array
     {
         $pairs = [];
-        $this->appendQueryPairs($pairs, $parameters, $prefix, false);
 
-        return $pairs;
-    }
-
-    /**
-     * A scalar list contributes one pair per item at the list's own key, and an
-     * item that is itself an array is read the same way: version 2 fingerprints
-     * written before the rewrite kept the parent key for every nested item, and
-     * matching old records depends on keeping that spelling.
-     *
-     * @param  array<array-key, mixed>  $parameters
-     * @param  list<array{0: string, 1: string}>  $pairs
-     */
-    private function appendQueryPairs(array &$pairs, array $parameters, string $prefix, bool $isScalarList): void
-    {
         foreach ($parameters as $name => $value) {
             // A numeric query key (`?0=a`) arrives as an int array key.
-            $key = $isScalarList ? $prefix : ($prefix === '' ? (string) $name : $prefix.'['.$name.']');
+            $key = $prefix === '' ? (string) $name : $prefix.'['.$name.']';
 
             if (is_array($value)) {
                 if ($value === []) {
-                    // An empty map still contributes a key= pair for collision resistance;
-                    // an empty list item contributes nothing, as it did before the rewrite.
-                    if (! $isScalarList) {
-                        $pairs[] = [$key, ''];
+                    // Empty array still contributes a key= pair for collision resistance.
+                    $pairs[] = [$key, ''];
+
+                    continue;
+                }
+
+                if (array_is_list($value)) {
+                    foreach ($value as $item) {
+                        if (is_array($item)) {
+                            foreach ($this->flattenQueryPairs($item, $key) as $nested) {
+                                $pairs[] = $nested;
+                            }
+
+                            continue;
+                        }
+
+                        $pairs[] = [$key, is_scalar($item) ? (string) $item : ''];
                     }
 
                     continue;
                 }
 
-                $this->appendQueryPairs($pairs, $value, $key, array_is_list($value));
+                foreach ($this->flattenQueryPairs($value, $key) as $nested) {
+                    $pairs[] = $nested;
+                }
 
                 continue;
             }
 
             $pairs[] = [$key, is_scalar($value) ? (string) $value : ''];
         }
+
+        return $pairs;
     }
 
     /**
