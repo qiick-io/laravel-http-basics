@@ -23,7 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plain names: `ErrorCodeAugmentor` → `ErrorCodeAugmenter`,
   `MachineDoorClassifier` → `ApiRouteClassifier`, `MachineDoorJson` →
   `ApiRouteJson`, and `FleetErrorRenderer` → `JsonErrorRenderer`. "Machine
-  door" is now called an API route in code and docs.
+  door" is now called an API route in code and docs. The public method
+  `MachineDoorClassifier::isMachineDoor()` → `ApiRouteClassifier::isApiRoute()`,
+  and named classifier arguments `$doors` / `$machineDoors` → `$apiRoutes` on
+  `LocaleNegotiator`, `HandleIdempotencyMiddleware` and
+  `ExceptionErrorCodeAugmenter`. A product that bound the removed
+  `MalwareScanner` interface must rebind `MalwareScannerContract` instead, or its
+  scanner will be skipped; see [UPGRADING.md](./UPGRADING.md).
 - `SecurityHeadersPolicy` properties: `$enabled` → `$isEnabled`,
   `$cspNonce` → `$shouldIssueCspNonce`, `$hstsIncludeSubdomains` →
   `$shouldIncludeHstsSubdomains`, `$hstsPreload` → `$shouldPreloadHsts`,
@@ -39,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `security.baseline_on_machine_doors` → `security.baseline_on_api_routes`,
   and `security.hsts.max_age` → `security.hsts.max_age_seconds`. A published
   copy with only the previous key keeps working; the current key wins when both
-  are present. Environment variables: `HTTP_BASICS_BASELINE_ON_API` →
+  are present, unless the current key still holds the shipped default. Environment variables: `HTTP_BASICS_BASELINE_ON_API` →
   `HTTP_BASICS_BASELINE_ON_API_ROUTES`, `HTTP_BASICS_HSTS_MAX_AGE` →
   `HTTP_BASICS_HSTS_MAX_AGE_SECONDS`, `HTTP_BASICS_IDEMPOTENCY_TTL` →
   `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS`, `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL` →
@@ -56,6 +62,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A runtime override of a previous config key wins over the shipped default of
+  its renamed key, including when the key is written after the provider boots.
+- The parsed-query fingerprint fallback keeps the pre-refactor pairs for nested
+  list items and empty list items, so version 2 idempotency keys still match.
+- A file refused both by the storage-extension allowlist and by a mismatching
+  declared MIME keeps its older `upload_type_not_allowed` error code.
+- Header-only ZIP64 extra fields are covered as descriptor markers, without
+  suppressing mutation of the loop that reads them.
 - Comments that cite private design ids were left unchanged; they are listed in
   the pull-request description.
 

@@ -152,9 +152,10 @@ final class Fingerprinter
     }
 
     /**
-     * A list contributes one pair per scalar at its own key; a list item that is
-     * itself an array keeps its indices, as a map would. Both cases share the
-     * recursion so the key spelling cannot drift between them.
+     * A scalar list contributes one pair per item at the list's own key, and an
+     * item that is itself an array is read the same way: version 2 fingerprints
+     * written before the rewrite kept the parent key for every nested item, and
+     * matching old records depends on keeping that spelling.
      *
      * @param  array<array-key, mixed>  $parameters
      * @param  list<array{0: string, 1: string}>  $pairs
@@ -167,8 +168,11 @@ final class Fingerprinter
 
             if (is_array($value)) {
                 if ($value === []) {
-                    // Empty array still contributes a key= pair for collision resistance.
-                    $pairs[] = [$key, ''];
+                    // An empty map still contributes a key= pair for collision resistance;
+                    // an empty list item contributes nothing, as it did before the rewrite.
+                    if (! $isScalarList) {
+                        $pairs[] = [$key, ''];
+                    }
 
                     continue;
                 }

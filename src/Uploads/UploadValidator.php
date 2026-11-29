@@ -60,13 +60,15 @@ final class UploadValidator
         $allowedExtensions = $this->lowercased($policy->allowedExtensions());
         $clientExtension = $this->assertNameAllowed($safeName, $policy, $allowedExtensions);
         $sizeBytes = $this->assertSizeAllowed($absolutePath, $policy);
-        $detectedMime = $this->assertContentAllowed($absolutePath, $clientExtension, $policy, $declaredMime);
+        $detectedMime = $this->assertContentAllowed($absolutePath, $clientExtension, $policy);
 
         $storageExtension = $this->mimeExtensions->extensionFor($detectedMime);
 
         if ($allowedExtensions !== null && ! in_array($storageExtension, $allowedExtensions, true)) {
             throw UploadRejectedException::typeNotAllowed();
         }
+
+        $this->assertDeclaredMimeMatches($detectedMime, $declaredMime, $policy);
 
         $this->assertArchiveWithinBudget($absolutePath, $sizeBytes, $policy);
 
@@ -155,7 +157,6 @@ final class UploadValidator
         string $absolutePath,
         ?string $clientExtension,
         UploadPolicyContract $policy,
-        ?string $declaredMime,
     ): string {
         $signatures = $clientExtension === null ? [] : $policy->magicSignatures()[$clientExtension] ?? [];
         $this->assertMagic($absolutePath, $signatures);
@@ -180,13 +181,23 @@ final class UploadValidator
             throw UploadRejectedException::typeNotAllowed();
         }
 
-        if ($declaredMime !== null && $declaredMime !== '' && $policy->contentTypeMismatch() === MismatchModeEnum::Reject) {
-            if (strtolower(trim(explode(';', $declaredMime)[0])) !== $detectedMime) {
-                throw UploadRejectedException::contentMismatch();
-            }
+        return $detectedMime;
+    }
+
+    /**
+     * Compares the client-declared MIME only after every sniffed-type refusal, so a
+     * file that breaks both the storage-extension allowlist and the declared type
+     * keeps the older `upload_type_not_allowed` wire code.
+     */
+    private function assertDeclaredMimeMatches(string $detectedMime, ?string $declaredMime, UploadPolicyContract $policy): void
+    {
+        if ($declaredMime === null || $declaredMime === '' || $policy->contentTypeMismatch() !== MismatchModeEnum::Reject) {
+            return;
         }
 
-        return $detectedMime;
+        if (strtolower(trim(explode(';', $declaredMime)[0])) !== $detectedMime) {
+            throw UploadRejectedException::contentMismatch();
+        }
     }
 
     /**

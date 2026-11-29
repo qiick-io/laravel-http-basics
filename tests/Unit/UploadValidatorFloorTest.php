@@ -167,6 +167,13 @@ it('rejects a sniffed type whose storage extension is not allowlisted', function
         ->and(floorOutcome($policy, floorFile(str_repeat("\x00\x01\x02\x03\xFE\xFF\x80\x81", 8)), 'note.txt'))->toBe('upload_type_not_allowed');
 });
 
+it('keeps the storage-extension refusal when the declared MIME also mismatches', function (): void {
+    $policy = new ArrayUploadPolicy(allowedExtensions: ['txt']);
+
+    expect(floorOutcome($policy, floorFile(FLOOR_JPEG_BYTES), 'note.txt', 'image/jpeg'))->toBe('upload_type_not_allowed')
+        ->and(floorOutcome($policy, floorFile(FLOOR_JPEG_BYTES), 'note.txt', 'text/plain'))->toBe('upload_type_not_allowed');
+});
+
 it('rejects a sniffed MIME outside the MIME allowlist', function (): void {
     $policy = new ArrayUploadPolicy(allowedMimeTypes: ['image/png']);
 
@@ -598,6 +605,18 @@ it('accepts local headers that tile the file up to the central directory', funct
     'a ZIP64 record with extensible data' => [[['name' => 'a.txt', 'data' => 'hello']], ['isZip64' => true, 'zip64RecordBytes' => 60]],
 ]);
 
+it('reads a trailing header-only ZIP64 extra as a ZIP64 descriptor marker', function (): void {
+    $bytes = craftedZipBytes([[
+        'name' => 'a.txt',
+        'data' => 'hello',
+        'hasDataDescriptor' => true,
+        'hasZip64Descriptor' => true,
+        'localExtra' => ZIP_TIMESTAMP_EXTRA."\x01\x00\x00\x00",
+    ]]);
+
+    expect(zipLayoutCovers($bytes))->toBeTrue();
+});
+
 it('refuses bytes a streaming reader would see but the central directory skips', function (array $entries, array $layout): void {
     expect(zipLayoutCovers(craftedZipBytes($entries, $layout)))->toBeFalse();
 })->with([
@@ -721,7 +740,7 @@ function zipWithStoredDescriptorSplit(): string
     return $body.$directory.zipEndRecord(1, strlen($directory), strlen($body));
 }
 
-it('refuses what a streaming reader would extract but libzip never lists', function (string $bytes): void {
+it('refuses what a streaming reader would extract but libzip never lists (re-review 4)', function (string $bytes): void {
     $policy = new ArrayUploadPolicy(maxUncompressedRatio: 100, maxUncompressedBytes: 1024 * 1024, allowsArchives: true);
 
     expect(floorOutcome($policy, floorFile($bytes), 'a.zip'))->toBe('upload_content_mismatch');

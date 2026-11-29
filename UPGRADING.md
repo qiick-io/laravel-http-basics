@@ -49,7 +49,28 @@ Other renamed classes: `ErrorCodeAugmentor` → `ErrorCodeAugmenter`,
 `MachineDoorClassifier` → `ApiRouteClassifier`, `MachineDoorJson` →
 `ApiRouteJson`, and `FleetErrorRenderer` → `JsonErrorRenderer`. "Machine door"
 is now called an API route everywhere; the route patterns themselves are
-unchanged.
+unchanged. The classifier method `isMachineDoor()` is now `isApiRoute()`, and
+named classifier arguments changed with their classes:
+`LocaleNegotiator` `$doors` → `$apiRoutes`,
+`HandleIdempotencyMiddleware` `$machineDoors` → `$apiRoutes`, and
+`ExceptionErrorCodeAugmenter` (constructor and `callback()`) `$machineDoors`
+→ `$apiRoutes`.
+
+A product that bound the old `MalwareScanner` interface to its own scanner must update the
+binding: the old interface no longer exists, and the provider only binds
+`MalwareScannerContract` to `NullMalwareScanner`. Leaving a scanner bound under
+the old name would silently skip scanning. Rebind the current contract in the
+product's service provider:
+
+```php
+use Qiick\HttpBasics\Uploads\MalwareScannerContract;
+
+$this->app->singleton(MalwareScannerContract::class, ProductMalwareScanner::class);
+```
+
+`ProductMalwareScanner` must implement `MalwareScannerContract`. The
+`UploadValidator` resolves that contract, so a product binding is used in place
+of the null scanner.
 
 `SecurityHeadersPolicy` public properties: `$enabled` → `$isEnabled`,
 `$cspNonce` → `$shouldIssueCspNonce`, `$hstsIncludeSubdomains` →
@@ -82,9 +103,11 @@ construction is unchanged; only named arguments need updating.
 
 Rename the keys in a published `config/http-basics.php` and the variables in the
 product's `.env`. Until then, a previous config key works when the current key
-is absent, and a previous env variable works when the current one is unset; a
-current name always wins. The defaults, accepted values and runtime behaviour
-are identical. Clear the config cache after changing either source.
+is absent or still holds the shipped default (which the published file writes
+for both names), and a previous env variable works when the current one is
+unset; a current name with a non-default value wins. The defaults, accepted
+values and runtime behaviour are identical. Clear the config cache after
+changing either source.
 
 ## 1.0.0-beta.2
 

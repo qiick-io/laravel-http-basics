@@ -36,7 +36,10 @@ use Qiick\HttpBasics\RequestId\RequestIdPropagator;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\Security\CspModeEnum;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
+use Qiick\HttpBasics\Uploads\MalwareScannerContract;
+use Qiick\HttpBasics\Uploads\ScanResultEnum;
 use Qiick\HttpBasics\Uploads\UploadPolicyResolverContract;
+use Qiick\HttpBasics\Uploads\UploadValidator;
 
 it('wires the request-id services from config', function (): void {
     config([
@@ -360,6 +363,27 @@ it('registers the prune command and publishes the lang files', function (): void
     expect(array_key_exists('http-basics:prune-idempotency', Artisan::all()))->toBeTrue()
         ->and(ServiceProvider::pathsToPublish(HttpBasicsServiceProvider::class, 'http-basics-lang'))
         ->toBe([dirname(__DIR__, 2).'/src/Laravel/../../lang' => app()->langPath('vendor/http-basics')]);
+});
+
+it('uses a product scanner binding instead of the null scanner', function (): void {
+    $scanner = new class implements MalwareScannerContract
+    {
+        public function scanPath(string $absolutePath): ScanResultEnum
+        {
+            return ScanResultEnum::Clean;
+        }
+
+        public function scanBytes(string $bytes): ScanResultEnum
+        {
+            return ScanResultEnum::Clean;
+        }
+    };
+
+    app()->instance(MalwareScannerContract::class, $scanner);
+    app()->forgetInstance(UploadValidator::class);
+
+    expect(app(MalwareScannerContract::class))->toBe($scanner)
+        ->and(wiredProperty(app(UploadValidator::class), 'scanner'))->toBe($scanner);
 });
 
 it('refuses a cache store that is not an Illuminate repository', function (): void {

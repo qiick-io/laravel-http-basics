@@ -97,6 +97,19 @@ it('gives a security block published without its newer keys the shipped defaults
         ->and($policy->shouldApplyBaselineOnApiRoutes)->toBeTrue();
 });
 
+it('lets a runtime override of a previous config key win over the shipped default', function (): void {
+    config([
+        'http-basics.security.hsts.max_age' => 600,
+        'http-basics.security.baseline_on_machine_doors' => false,
+    ]);
+    app()->forgetInstance(SecurityHeadersPolicy::class);
+
+    $policy = app(SecurityHeadersPolicy::class);
+
+    expect($policy->hstsMaxAgeSeconds)->toBe(600)
+        ->and($policy->shouldApplyBaselineOnApiRoutes)->toBeFalse();
+});
+
 it('gives the other blocks published without their newer keys the shipped defaults', function (): void {
     config([
         'http-basics.request_id' => ['hidden_context_keys' => []],

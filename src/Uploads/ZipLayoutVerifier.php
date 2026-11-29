@@ -203,7 +203,9 @@ final class ZipLayoutVerifier
         $skippedBytes = ($fields['uncompressedBytes'] === 0xFFFF_FFFF ? 8 : 0) + ($fields['compressedBytes'] === 0xFFFF_FFFF ? 8 : 0);
         $position = 0;
 
-        // At the last four bytes no ZIP64 value can follow the header, so these two mutants are equivalent.
+        // A header at the last four bytes carries no offset: finding it here returns
+        // PHP_INT_MIN below, the same value as ending the loop, so the bound mutants
+        // cannot change this method's result.
         while ($position + self::EXTRA_FIELD_HEADER_BYTES <= strlen($extra)) { // @pest-mutate-ignore: SmallerOrEqualToSmaller,IncrementInteger
             $field = $this->fields('vid/vsize', $extra, $position);
             $offsetAt = $position + self::EXTRA_FIELD_HEADER_BYTES + $skippedBytes;
@@ -320,8 +322,8 @@ final class ZipLayoutVerifier
     {
         $position = 0;
 
-        // At the last four bytes no ZIP64 value can follow the header, so these two mutants are equivalent.
-        while ($position + self::EXTRA_FIELD_HEADER_BYTES <= strlen($extra)) { // @pest-mutate-ignore: SmallerOrEqualToSmaller,IncrementInteger
+        // A four-byte ZIP64 header with no value still marks a ZIP64 descriptor.
+        while ($position + self::EXTRA_FIELD_HEADER_BYTES <= strlen($extra)) {
             $field = $this->fields('vid/vsize', $extra, $position);
 
             if ($field['id'] === 0x0001) {

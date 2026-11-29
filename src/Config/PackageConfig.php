@@ -23,7 +23,9 @@ final class PackageConfig
 {
     /**
      * Previous names of keys a beta product may already have published. A current
-     * key always wins when both exist; the legacy one only fills its absence.
+     * key wins when it holds a non-default value; a previous name still wins when
+     * the current one carries only the shipped default, which is what a product
+     * overriding the old key at runtime sees after the shipped file is merged.
      *
      * @var array<string, string>
      */
@@ -212,22 +214,26 @@ final class PackageConfig
     /**
      * The value as configured, or the default when the key is missing, for keys with
      * their own validation: a value that is present stays as it is, even null.
+     *
+     * The shipped file always writes the current name with its default, so a product
+     * that overrides a previous name at runtime would otherwise be masked by that
+     * untouched default. A current value equal to the shipped default therefore does
+     * not outrank a present previous name; any other current value still wins.
      */
     public function value(string $key): mixed
     {
         $path = 'http-basics.'.$key;
-
-        if ($this->config->has($path)) {
-            return $this->config->get($path);
-        }
-
         $previousName = self::RENAMED_KEYS[$key] ?? null;
 
         if ($previousName !== null && $this->config->has('http-basics.'.$previousName)) {
-            return $this->config->get('http-basics.'.$previousName);
+            $previousValue = $this->config->get('http-basics.'.$previousName);
+
+            if (! $this->config->has($path) || $this->config->get($path) === (self::defaults()[$key] ?? null)) {
+                return $previousValue;
+            }
         }
 
-        return self::defaults()[$key] ?? null;
+        return $this->config->has($path) ? $this->config->get($path) : self::defaults()[$key] ?? null;
     }
 
     private function defaultString(string $key): string

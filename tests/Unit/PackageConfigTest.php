@@ -111,17 +111,19 @@ it('reads a renamed key from its previous name when the current one is absent', 
 });
 
 it('prefers a renamed key over its previous name when both are published', function (): void {
+    // A current value equal to the shipped default cannot be told apart from the
+    // shipped file, so this case uses values that differ from every default.
     $config = packageConfig([
         'locale' => ['api_routes' => ['api/v3'], 'machine_doors' => ['api/v2']],
         'security' => [
-            'baseline_on_api_routes' => true,
-            'baseline_on_machine_doors' => false,
+            'baseline_on_api_routes' => false,
+            'baseline_on_machine_doors' => true,
             'hsts' => ['max_age_seconds' => 60, 'max_age' => 31536000],
         ],
     ]);
 
     expect($config->stringList('locale.api_routes'))->toBe(['api/v3'])
-        ->and($config->bool('security.baseline_on_api_routes'))->toBeTrue()
+        ->and($config->bool('security.baseline_on_api_routes'))->toBeFalse()
         ->and($config->int('security.hsts.max_age_seconds'))->toBe(60);
 });
 
