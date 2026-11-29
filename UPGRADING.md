@@ -24,8 +24,11 @@ To adopt the ASVS 5.0 Level 2 policy:
 3. Set `HTTP_BASICS_CSP_PROFILE=strict` and `HTTP_BASICS_CSP_MODE=report-only`, rebuild
    the config cache (`php artisan config:cache`), and run `php artisan http-basics:check`.
 4. Check a page's response: `Content-Security-Policy-Report-Only` must hold
-   `'strict-dynamic'` and `base-uri 'none'`. Fix what the reports show, then set
-   `HTTP_BASICS_CSP_MODE=enforce`. Only the enforced policy meets ASVS 3.4.3.
+   `'strict-dynamic'` and `base-uri 'none'`. Fix what the reports show.
+5. Set `HTTP_BASICS_CSP_MODE=enforce`, rebuild the config cache again
+   (`php artisan config:cache`), and check that a page's response now carries
+   `Content-Security-Policy` with `'strict-dynamic'` and `base-uri 'none'`. Only the
+   enforced policy meets ASVS 3.4.3.
 
 The strict profile turns the nonce on by itself. Under it, a CSP header another
 middleware set on the response no longer switches the package's policy off; a route that

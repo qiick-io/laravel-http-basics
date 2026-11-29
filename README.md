@@ -168,8 +168,8 @@ $middleware->prepend(SetSecurityHeadersMiddleware::class);
 | `HTTP_BASICS_CSP` | empty → Vite-friendly default | Full CSP override (verbatim). |
 | `HTTP_BASICS_CSP_REPORT_URI` | empty | Appended to the built/override CSP string before set. |
 | `HTTP_BASICS_CSP_PROFILE` | `vite` | `vite`, or `strict` for the ASVS 5.0 Level 2 policy (below). |
-| `HTTP_BASICS_CSP_NONCE` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. |
-| `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs `HTTP_BASICS_CSP_NONCE=true`, checked at boot. |
+| `HTTP_BASICS_CSP_NONCE` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. The `strict` profile turns it on by itself. |
+| `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs the nonce (`HTTP_BASICS_CSP_NONCE=true` or the `strict` profile), checked at boot. |
 | `HTTP_BASICS_HSTS_MAX_AGE` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
 | `HTTP_BASICS_BASELINE_ON_API` | `true` | Machine doors still get nosniff / Referrer / Permissions. |
 
@@ -224,9 +224,11 @@ Roll it out in two steps. First set `HTTP_BASICS_CSP_MODE=report-only` (with
 `HTTP_BASICS_CSP_REPORT_URI`) and fix what the reports show, then switch to `enforce`.
 
 `HTTP_BASICS_CSP` and `HTTP_BASICS_CSP_REPORT_ONLY` are refused at boot with the strict
-profile, because they would replace the strict policy on every route. Under strict, a CSP
-header that is already on the response (set by the handler or another middleware) is
-replaced too, unless the request opted out. To relax one route (a third-party widget, a
+profile, because they would replace the strict policy on every route. Under strict, the
+header(s) the mode sends (`Content-Security-Policy` for `enforce`, `-Report-Only` for
+`report-only`, both for `both`) replace one already on the response (set by the handler
+or another middleware), unless the request opted out. A header the mode does not send is
+left as it is. To relax one route (a third-party widget, a
 legacy page), set the attribute on that request and send the route's own policy:
 
 ```php
