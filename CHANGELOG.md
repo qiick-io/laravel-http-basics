@@ -8,6 +8,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.2] - 2026-11-29
+
+### Upgrade notes
+
+- Run `composer require qiick/laravel-http-basics:1.0.0-beta.2`. Nothing changes for a
+  product that keeps the default `vite` CSP profile: no schema, config or env change is
+  required.
+- To adopt the strict CSP profile, add `security.csp.profile` to the published
+  `config/http-basics.php` first (Laravel merges package config one level deep), then
+  follow [UPGRADING.md](./UPGRADING.md), which rolls it out in report-only mode before
+  enforcing it.
+
+### Added
+
+- Security: `security.csp.profile` (`HTTP_BASICS_CSP_PROFILE`), `vite` by default. `strict`
+  builds the ASVS 5.0 Level 2 policy through `StrictCspPolicyBuilder`: a `script-src` of
+  only the request nonce, `'strict-dynamic'` and the configured hashes, and `base-uri 'none'`.
+  Under strict, boot refuses `security.csp.policy` / `report_only_policy`, and a CSP header
+  already on the response is replaced unless the request sets
+  `SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE`. The `vite` profile is unchanged.
+  ([#84](https://github.com/qiick-io/laravel-http-basics/pull/84))
+
+### Fixed
+
+- PHPStan at `max` passes with symfony/http-foundation 8.2, whose header and query bags
+  type their keys as `array-key`. ([#84](https://github.com/qiick-io/laravel-http-basics/pull/84))
+
+### Security
+
+- CI: the fleet security check, CodeQL and OpenSSF Scorecard run on every PR, on pushes
+  and weekly, and a published release gets an SBOM ([#79](https://github.com/qiick-io/laravel-http-basics/pull/79)), and
+  `actions/checkout` is pinned to 7.0.1 ([#23](https://github.com/qiick-io/laravel-http-basics/pull/23)).
+
 ## [1.0.0-beta.1] - 2026-11-27
 
 ### Upgrade notes
@@ -237,5 +270,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-beta.1...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-beta.2...HEAD
+[1.0.0-beta.2]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-beta.1...v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/qiick-io/laravel-http-basics/compare/55a3690750baca3d6468a7465d606d8fe8a4e6c0...v1.0.0-beta.1

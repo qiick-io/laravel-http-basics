@@ -32,6 +32,9 @@ final readonly class SecurityHeadersPolicy
         ?array $machineDoorPatterns = null,
         // A per-request CSP nonce, handed to Vite before the handler renders (S2).
         public bool $cspNonce = false,
+        // The strict (ASVS) profile: the package's CSP replaces one already on the response
+        // unless the request opts out with SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE.
+        public bool $isCspStrict = false,
     ) {
         $this->machineDoorPatterns = $machineDoorPatterns ?? ['api/*', 'mcp', 'mcp/*'];
     }

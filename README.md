@@ -8,7 +8,11 @@
 
 # qiick/laravel-http-basics
 
-> **The first beta is for product integration and testing.**
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/qiick-io/laravel-http-basics/badge)](https://scorecard.dev/viewer/?uri=github.com/qiick-io/laravel-http-basics)
+
+PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Actions and JavaScript/TypeScript.
+
+> **The betas are for product integration and testing.**
 
 Shared HTTP runtime for qiick Laravel products: trusted `X-Request-Id`,
 Accept-Language / `Content-Language` negotiation, configurable security headers,
@@ -24,7 +28,7 @@ Part of the qiick fleet. Binding design:
 ## Status
 
 The API and database schema remain provisional until `1.0.0`. Follow the
-installation and upgrade instructions for the first beta in [UPGRADING.md](./UPGRADING.md).
+installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADING.md).
 
 ## Requirements
 
@@ -35,7 +39,7 @@ installation and upgrade instructions for the first beta in [UPGRADING.md](./UPG
 ## Install after the beta tag appears on Packagist
 
 ```bash
-composer require qiick/laravel-http-basics:1.0.0-beta.1
+composer require qiick/laravel-http-basics:1.0.0-beta.2
 php artisan vendor:publish --tag=http-basics-config
 ```
 
@@ -163,8 +167,9 @@ $middleware->prepend(SetSecurityHeadersMiddleware::class);
 | `HTTP_BASICS_CSP_MODE` | `enforce` | `enforce` / `report-only` / `off` / `both`. |
 | `HTTP_BASICS_CSP` | empty → Vite-friendly default | Full CSP override (verbatim). |
 | `HTTP_BASICS_CSP_REPORT_URI` | empty | Appended to the built/override CSP string before set. |
-| `HTTP_BASICS_CSP_NONCE` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. |
-| `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs `HTTP_BASICS_CSP_NONCE=true`, checked at boot. |
+| `HTTP_BASICS_CSP_PROFILE` | `vite` | `vite`, or `strict` for the ASVS 5.0 Level 2 policy (below). |
+| `HTTP_BASICS_CSP_NONCE` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. The `strict` profile turns it on by itself. |
+| `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs the nonce (`HTTP_BASICS_CSP_NONCE=true` or the `strict` profile), checked at boot. |
 | `HTTP_BASICS_HSTS_MAX_AGE` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
 | `HTTP_BASICS_BASELINE_ON_API` | `true` | Machine doors still get nosniff / Referrer / Permissions. |
 
@@ -194,9 +199,66 @@ with a nonce in a shared cache (a full-page response cache, a CDN with
 `Cache-Control: public`): every visitor would get the same nonce, and an injection that
 knows it would run.
 
+#### ASVS Level 2 policy (`HTTP_BASICS_CSP_PROFILE=strict`)
+
+The strict profile (`StrictCspPolicyBuilder`) is the Vite-friendly policy with three
+changes: the nonce is always on (whatever `HTTP_BASICS_CSP_NONCE` says); `script-src`
+holds only `'nonce-…' 'strict-dynamic'` and the configured hashes, with no
+`'unsafe-inline'`, `'unsafe-eval'` or host sources; and `base-uri 'none'` replaces
+`base-uri 'self'`. With `object-src 'none'`, `frame-ancestors 'none'` and
+`form-action 'self'` from the Vite profile, an **enforced** strict policy covers ASVS 5.0
+requirement 3.4.3. Report-only mode only previews it and does not meet the requirement.
+
+What keeps working, and what needs work in the app:
+
+- `@vite` / `@viteReactRefresh` tags carry the nonce, and `'strict-dynamic'` lets the
+  scripts they load import further chunks.
+- Inertia's page data (`<script type="application/json">`) is inert and needs no nonce.
+- Any other executable script needs the nonce (`nonce="{{ Vite::cspNonce() }}"`) or a hash
+  in `security.csp.script_hashes`: the appearance script, analytics snippets, and scripts
+  an SSR head renders. Inline event handlers (`onclick="…"`) and `javascript:` URLs stop
+  working.
+- A page that renders a `<base>` tag needs the `vite` profile.
+
+Roll it out in two steps. First set `HTTP_BASICS_CSP_MODE=report-only` (with
+`HTTP_BASICS_CSP_REPORT_URI`) and fix what the reports show, then switch to `enforce`.
+
+`HTTP_BASICS_CSP` and `HTTP_BASICS_CSP_REPORT_ONLY` are refused at boot with the strict
+profile, because they would replace the strict policy on every route. Under strict, the
+header(s) the mode sends (`Content-Security-Policy` for `enforce`, `-Report-Only` for
+`report-only`, both for `both`) replace one already on the response (set by the handler
+or another middleware), unless the request opted out. A header the mode does not send is
+left as it is. To relax one route (a third-party widget, a
+legacy page), set the attribute on that request and send the route's own policy:
+
+```php
+use Qiick\HttpBasics\Security\CspNonceProvider;
+use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
+
+$request->attributes->set(SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE, true);
+$nonce = app(CspNonceProvider::class)->nonceFor($request);
+
+return response()->view('legacy.widget', ['nonce' => $nonce])
+    ->header('Content-Security-Policy', "script-src 'nonce-{$nonce}' 'strict-dynamic' https://widgets.example; object-src 'none'; base-uri 'none'");
+```
+
+Adding host sources next to `'strict-dynamic'` has no effect in CSP3 browsers. Load a
+trusted third-party script from a tag that carries the nonce instead, and send a different
+policy only where the route really needs one.
+
+A browser applies the CSP of the HTML document it loaded, and Inertia visits replace the
+page without loading a new document. A relaxed route reached through an Inertia visit
+therefore still runs under the strict policy, and a strict page reached from a relaxed one
+still runs under the relaxed policy. Cross the boundary with a full page load in both
+directions: a plain `<a href>` (not `<Link>`), `window.location`, or
+`Inertia::location($url)` on the server, which answers an Inertia visit with
+`409` + `X-Inertia-Location` so the client loads the page as a new document. Check both
+directions in the app.
+
 Existing HSTS / XFO / Referrer / Permissions / nosniff on the response are never
-replaced. If the response already has **either** `Content-Security-Policy` or
-`Content-Security-Policy-Report-Only`, this package adds **neither** CSP header.
+replaced. Under the `vite` profile, if the response already has **either**
+`Content-Security-Policy` or `Content-Security-Policy-Report-Only`, this package adds
+**neither** CSP header.
 
 ### Idempotency (landed)
 

@@ -103,6 +103,7 @@ case names and backing values (backing values are wire values).
 - `SecurityHeaderBuilder` (class)
 - `SecurityHeadersPolicy` (class)
 - `SetSecurityHeadersMiddleware` (class)
+- `StrictCspPolicyBuilder` (class)
 - `ViteFriendlyCspPolicyBuilder` (class)
 
 ### `Qiick\HttpBasics\Testing`
@@ -170,6 +171,7 @@ file documents each one.
 - `security.csp.mode`
 - `security.csp.nonce`
 - `security.csp.policy`
+- `security.csp.profile`
 - `security.csp.report_only_policy`
 - `security.csp.report_uri`
 - `security.csp.script_hashes`
@@ -213,6 +215,7 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 - `HTTP_BASICS_CSP`
 - `HTTP_BASICS_CSP_MODE`
 - `HTTP_BASICS_CSP_NONCE`
+- `HTTP_BASICS_CSP_PROFILE`
 - `HTTP_BASICS_CSP_REPORT_ONLY`
 - `HTTP_BASICS_CSP_REPORT_URI`
 - `HTTP_BASICS_ERROR_FORMAT`

@@ -46,6 +46,7 @@ final class PackageConfig
             'security.referrer_policy' => 'strict-origin-when-cross-origin',
             'security.permissions_policy' => 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
             'security.csp.mode' => 'enforce',
+            'security.csp.profile' => 'vite',
             'security.csp.nonce' => false,
             'security.csp.script_hashes' => [],
             'security.hsts.max_age' => 0,
@@ -111,6 +112,28 @@ final class PackageConfig
 
         return (is_string($cspMode) ? CspMode::tryFrom($cspMode) : null)
             ?? throw new \InvalidArgumentException('http-basics.security.csp.mode must be enforce, report-only, off, or both.');
+    }
+
+    /**
+     * `vite` (the default) or `strict` (ASVS Level 2: nonce always on, `base-uri 'none'`).
+     *
+     * @return 'vite'|'strict'
+     *
+     * @throws \InvalidArgumentException for an unknown CSP profile.
+     */
+    public function cspProfile(): string
+    {
+        return match ($this->value('security.csp.profile')) {
+            'vite' => 'vite',
+            'strict' => 'strict',
+            default => throw new \InvalidArgumentException('http-basics.security.csp.profile must be vite or strict.'),
+        };
+    }
+
+    /** The strict profile needs the nonce, so it turns it on whatever `nonce` says. */
+    public function shouldUseCspNonce(): bool
+    {
+        return $this->bool('security.csp.nonce') || $this->cspProfile() === 'strict';
     }
 
     /**
