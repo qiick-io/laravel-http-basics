@@ -53,6 +53,7 @@ use Qiick\HttpBasics\Security\CspPolicyBuilder;
 use Qiick\HttpBasics\Security\RequestCspNonceProvider;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
+use Qiick\HttpBasics\Security\StrictCspPolicyBuilder;
 use Qiick\HttpBasics\Security\ViteFriendlyCspPolicyBuilder;
 use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
 use Qiick\HttpBasics\Uploads\FileNameSanitizer;
@@ -145,10 +146,19 @@ final class HttpBasicsServiceProvider extends ServiceProvider
 
         $this->app->singleton(CspNonceProvider::class, RequestCspNonceProvider::class);
 
-        $this->app->singleton(CspPolicyBuilder::class, fn (Application $app): CspPolicyBuilder => new ViteFriendlyCspPolicyBuilder(
-            $this->settings($app)->bool('security.csp.nonce') ? $app->make(CspNonceProvider::class) : null,
-            $this->settings($app)->stringList('security.csp.script_hashes'),
-        ));
+        $this->app->singleton(CspPolicyBuilder::class, function (Application $app): CspPolicyBuilder {
+            $settings = $this->settings($app);
+            $scriptHashes = $settings->stringList('security.csp.script_hashes');
+
+            if ($settings->cspProfile() === 'strict') {
+                return new StrictCspPolicyBuilder($app->make(CspNonceProvider::class), $scriptHashes);
+            }
+
+            return new ViteFriendlyCspPolicyBuilder(
+                $settings->bool('security.csp.nonce') ? $app->make(CspNonceProvider::class) : null,
+                $scriptHashes,
+            );
+        });
 
         $this->app->singleton(SecurityHeadersPolicy::class, function (Application $app): SecurityHeadersPolicy {
             $settings = $this->settings($app);
@@ -166,7 +176,8 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 hstsIncludeSubdomains: $settings->bool('security.hsts.include_subdomains'),
                 hstsPreload: $settings->bool('security.hsts.preload'),
                 baselineOnMachineDoors: $settings->bool('security.baseline_on_machine_doors'),
-                cspNonce: $settings->bool('security.csp.nonce'),
+                cspNonce: $settings->shouldUseCspNonce(),
+                isCspStrict: $settings->cspProfile() === 'strict',
                 machineDoorPatterns: $settings->stringList('locale.machine_doors'),
             );
         });

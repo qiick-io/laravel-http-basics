@@ -14,6 +14,12 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class SecurityHeaderBuilder
 {
+    /**
+     * Request attribute (`true`) that lets a response's own CSP headers stand under the
+     * strict profile. Set it only on the route that needs a different policy.
+     */
+    public const KEEP_RESPONSE_CSP_ATTRIBUTE = 'http_basics.keep_response_csp';
+
     public function __construct(
         private CspPolicyBuilder $cspPolicyBuilder,
     ) {}
@@ -73,10 +79,18 @@ final class SecurityHeaderBuilder
         SecurityHeadersPolicy $policy,
     ): void {
         // CspMode::Off matches neither branch below, so it adds nothing.
+        // Strict profile: a header some other middleware set (a telemetry report-only one,
+        // say) must not switch enforcement off, so only an explicit opt-out keeps it.
+        $isResponsePolicyKept = ! $policy->isCspStrict
+            || $request->attributes->get(self::KEEP_RESPONSE_CSP_ATTRIBUTE) === true;
+
         // Product already chose a CSP surface: do not add the other kind either.
         if (
-            $response->headers->has('Content-Security-Policy')
-            || $response->headers->has('Content-Security-Policy-Report-Only')
+            $isResponsePolicyKept
+            && (
+                $response->headers->has('Content-Security-Policy')
+                || $response->headers->has('Content-Security-Policy-Report-Only')
+            )
         ) {
             return;
         }
@@ -84,7 +98,7 @@ final class SecurityHeaderBuilder
         if ($policy->cspMode === CspMode::Enforce || $policy->cspMode === CspMode::Both) {
             $value = $this->resolveCspValue($request, $policy->csp, $policy->cspReportUri);
 
-            $this->putIfAbsent($headers, $response, 'Content-Security-Policy', $value);
+            $headers['Content-Security-Policy'] = $value;
         }
 
         if ($policy->cspMode === CspMode::ReportOnly || $policy->cspMode === CspMode::Both) {
@@ -96,7 +110,7 @@ final class SecurityHeaderBuilder
                 $reportOnly = $this->withReportUri(trim($reportOnly), $policy->cspReportUri);
             }
 
-            $this->putIfAbsent($headers, $response, 'Content-Security-Policy-Report-Only', $reportOnly);
+            $headers['Content-Security-Policy-Report-Only'] = $reportOnly;
         }
     }
 

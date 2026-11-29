@@ -17,6 +17,7 @@ use Qiick\HttpBasics\Security\RequestCspNonceProvider;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
 use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
+use Qiick\HttpBasics\Security\StrictCspPolicyBuilder;
 use Qiick\HttpBasics\Security\ViteFriendlyCspPolicyBuilder;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -221,3 +222,115 @@ it('refuses a script hash that is not a CSP hash source when the builder is made
     expect(fn () => new ViteFriendlyCspPolicyBuilder(fixedNonceProvider('n0nce'), ["sha256-abc' 'unsafe-eval"]))
         ->toThrow(InvalidArgumentException::class, 'http-basics.security.csp.script_hashes must hold sha256-, sha384- or sha512- base64 hashes.');
 });
+
+it('builds the ASVS Level 2 policy: nonce, strict-dynamic, base-uri none, object-src none', function (): void {
+    $policy = (new StrictCspPolicyBuilder(fixedNonceProvider('n0nce'), ['sha256-AbC+/9=']))->build(Request::create('/'));
+
+    expect($policy)->toBe(
+        "default-src 'self'; script-src 'nonce-n0nce' 'strict-dynamic' 'sha256-AbC+/9='; style-src 'self' 'unsafe-inline'; "
+        ."img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ws: wss: http: https:; "
+        ."media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; "
+        ."form-action 'self'; object-src 'none'",
+    )
+        ->and(scriptSourceOf($policy))->not->toContain("'unsafe-inline'")
+        ->and(scriptSourceOf($policy))->not->toContain("'unsafe-eval'");
+});
+
+it('refuses a strict Vite-friendly builder without a nonce provider', function (): void {
+    expect(fn () => new ViteFriendlyCspPolicyBuilder(null, [], isStrict: true))
+        ->toThrow(InvalidArgumentException::class, 'The strict CSP profile needs a nonce provider.');
+});
+
+/**
+ * Runs one request through the container's middleware with the strict profile on.
+ *
+ * @param  array<string, string>  $responseHeaders  headers the handler (or an inner middleware) already set
+ */
+function strictResponse(string $mode, array $responseHeaders = [], bool $shouldKeepResponseCsp = false): Response
+{
+    config([
+        'http-basics.security.csp.profile' => 'strict',
+        'http-basics.security.csp.mode' => $mode,
+        'http-basics.security.csp.nonce' => false,
+    ]);
+    $request = Request::create('/dashboard');
+
+    if ($shouldKeepResponseCsp) {
+        $request->attributes->set(SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE, true);
+    }
+
+    return app(SetSecurityHeadersMiddleware::class)->handle($request, static fn (): Response => new Response('page', 200, $responseHeaders));
+}
+
+it('turns the nonce on for the strict profile and hands it to Vite', function (): void {
+    Facade::setFacadeApplication(app());
+    $vite = new NonceRecordingVite;
+    Vite::swap($vite);
+
+    try {
+        $response = strictResponse('enforce');
+    } finally {
+        Vite::clearResolvedInstance();
+    }
+
+    expect($vite->nonce)->not->toBeNull()
+        ->and($response->headers->get('Content-Security-Policy'))->toContain("'nonce-{$vite->nonce}' 'strict-dynamic'");
+});
+
+it('sends the strict policy in each csp mode', function (string $mode, bool $isEnforced, bool $isReported): void {
+    $response = strictResponse($mode);
+
+    expect($response->headers->has('Content-Security-Policy'))->toBe($isEnforced)
+        ->and($response->headers->has('Content-Security-Policy-Report-Only'))->toBe($isReported);
+
+    foreach (['Content-Security-Policy', 'Content-Security-Policy-Report-Only'] as $headerName) {
+        if ($response->headers->has($headerName)) {
+            expect($response->headers->get($headerName))->toContain("base-uri 'none'")->toContain("'strict-dynamic'");
+        }
+    }
+})->with([
+    'enforce' => ['enforce', true, false],
+    'report-only' => ['report-only', false, true],
+    'both' => ['both', true, true],
+]);
+
+it('keeps enforcing strict when another middleware already set a report-only header', function (): void {
+    $response = strictResponse('enforce', ['Content-Security-Policy-Report-Only' => "default-src 'none'; report-uri /telemetry"]);
+
+    expect($response->headers->get('Content-Security-Policy'))->toContain("base-uri 'none'")
+        ->and($response->headers->get('Content-Security-Policy-Report-Only'))->toBe("default-src 'none'; report-uri /telemetry");
+});
+
+it('replaces a response csp under strict unless the request opted out', function (): void {
+    $relaxedPolicy = "script-src 'self' https://widgets.example";
+
+    $ordinary = strictResponse('enforce', ['Content-Security-Policy' => $relaxedPolicy]);
+    $relaxed = strictResponse('enforce', ['Content-Security-Policy' => $relaxedPolicy], shouldKeepResponseCsp: true);
+
+    expect($ordinary->headers->get('Content-Security-Policy'))->toContain("base-uri 'none'")
+        ->and($relaxed->headers->get('Content-Security-Policy'))->toBe($relaxedPolicy);
+});
+
+it('accepts script hashes with the strict profile alone, and refuses an unknown profile, at boot', function (): void {
+    config([
+        'http-basics.security.csp.profile' => 'strict',
+        'http-basics.security.csp.script_hashes' => ['sha256-AbC+/9='],
+    ]);
+
+    bootProvider();
+
+    config(['http-basics.security.csp.profile' => 'loose']);
+
+    expect(fn () => bootProvider())
+        ->toThrow(InvalidArgumentException::class, 'http-basics.security.csp.profile must be vite or strict.');
+});
+
+it('refuses a global csp override with the strict profile, at boot', function (string $overrideKey): void {
+    config([
+        'http-basics.security.csp.profile' => 'strict',
+        'http-basics.security.csp.'.$overrideKey => "default-src 'self'",
+    ]);
+
+    expect(fn () => bootProvider())
+        ->toThrow(InvalidArgumentException::class, "http-basics.security.csp.{$overrideKey} cannot be set with http-basics.security.csp.profile strict");
+})->with(['policy', 'report_only_policy']);

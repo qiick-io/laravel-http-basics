@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Security: `security.csp.profile` (`HTTP_BASICS_CSP_PROFILE`), `vite` by default. `strict`
+  builds the ASVS 5.0 Level 2 policy through `StrictCspPolicyBuilder`: a `script-src` of
+  only the request nonce, `'strict-dynamic'` and the configured hashes, and `base-uri 'none'`.
+  Under strict, boot refuses `security.csp.policy` / `report_only_policy`, and a CSP header
+  already on the response is replaced unless the request sets
+  `SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE`. The `vite` profile is unchanged.
+
 ## [1.0.0-beta.1] - 2026-11-27
 
 ### Upgrade notes

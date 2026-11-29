@@ -3,6 +3,37 @@
 The public API and schema remain provisional through the `1.0.0` prereleases.
 Check these notes before upgrading between betas.
 
+## Unreleased
+
+`security.csp.profile` is new and defaults to `vite`, which sends the same policy as
+before. A published `config/http-basics.php` without the key keeps working on `vite`.
+
+To adopt the ASVS 5.0 Level 2 policy:
+
+1. Add the key to the `security.csp` block of your published `config/http-basics.php`.
+   Laravel merges package config one level deep, so a published `security` block hides
+   the package's new key, and `HTTP_BASICS_CSP_PROFILE` alone is never read:
+
+   ```php
+   'profile' => env('HTTP_BASICS_CSP_PROFILE', 'vite'),
+   ```
+
+2. Remove `HTTP_BASICS_CSP` and `HTTP_BASICS_CSP_REPORT_ONLY` (boot refuses them with the
+   strict profile). Give every executable inline script the request nonce or a hash,
+   and use full page loads where a route sends its own policy (see the README).
+3. Set `HTTP_BASICS_CSP_PROFILE=strict` and `HTTP_BASICS_CSP_MODE=report-only`, rebuild
+   the config cache (`php artisan config:cache`), and run `php artisan http-basics:check`.
+4. Check a page's response: `Content-Security-Policy-Report-Only` must hold
+   `'strict-dynamic'` and `base-uri 'none'`. Fix what the reports show.
+5. Set `HTTP_BASICS_CSP_MODE=enforce`, rebuild the config cache again
+   (`php artisan config:cache`), and check that a page's response now carries
+   `Content-Security-Policy` with `'strict-dynamic'` and `base-uri 'none'`. Only the
+   enforced policy meets ASVS 3.4.3.
+
+The strict profile turns the nonce on by itself. Under it, a CSP header another
+middleware set on the response no longer switches the package's policy off; a route that
+needs its own policy sets `SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE`.
+
 ## First beta
 
 After the first tag appears on Packagist, run

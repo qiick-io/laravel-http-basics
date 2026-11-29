@@ -102,7 +102,7 @@ final class Fingerprinter
     /**
      * Fallback when QUERY_STRING is absent (synthetic requests in unit tests).
      *
-     * @param  array<string, mixed>  $parameters
+     * @param  array<array-key, mixed>  $parameters
      */
     private function canonicalQueryFromBag(array $parameters): string
     {
