@@ -144,6 +144,15 @@ case names and backing values (backing values are wire values).
 - `assertIdempotentReplay()`
 - `assertNoSensitiveBucketData()`
 
+### Deprecated names
+
+The names before the 1.0 naming pass stay deprecated aliases until 2.0, listed with
+their current names in `src/deprecated_class_aliases.php` and `UPGRADING.md`: a
+previous class, interface or enum name still resolves, can still be implemented and
+type-hinted, and a container binding under it is still used.
+`ApiRouteClassifier::isMachineDoor()` stays as an alias of `isApiRoute()`. The previous
+config keys and environment variables in `UPGRADING.md` remain fallbacks.
+
 ## Config keys
 
 Every key below sits under `http-basics.` in `config/http-basics.php`; the published

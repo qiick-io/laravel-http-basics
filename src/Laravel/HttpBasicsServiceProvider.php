@@ -6,6 +6,7 @@ namespace Qiick\HttpBasics\Laravel;
 
 use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Events\Dispatcher;
@@ -67,6 +68,8 @@ use Symfony\Component\Console\Exception\ExceptionInterface as ConsoleException;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Input\InputOption;
 
+use function Qiick\HttpBasics\previousClassNames;
+
 /**
  * @api Registers the package in a Laravel app. Auto-discovered through
  * `extra.laravel.providers` in composer.json.
@@ -85,6 +88,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
         $this->registerUploads();
         $this->registerErrors();
         $this->registerIdempotency();
+        $this->registerPreviousClassNames();
     }
 
     private function registerRequestId(): void
@@ -240,7 +244,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
         $this->app->singleton(ProblemDetailsErrorRenderer::class, fn (Application $app): ProblemDetailsErrorRenderer => new ProblemDetailsErrorRenderer(
             $app->make(JsonErrorRenderer::class),
             $this->settings($app)->optionalString('errors.problem_type_base_uri'),
-            $app->bound(ProblemInstanceResolverContract::class) ? $app->make(ProblemInstanceResolverContract::class) : null,
+            $this->problemInstanceResolver($app),
             $app->make('translator'),
         ));
 
@@ -351,6 +355,39 @@ final class HttpBasicsServiceProvider extends ServiceProvider
         });
     }
 
+    /**
+     * Keeps the deprecated previous class names working in the container: resolving a
+     * previous name gives the current binding, and a contract a product still binds under
+     * its previous name (its own malware scanner, say) is used for the current contract
+     * too. Without this, the rename would silently swap such a product binding for the
+     * package default. A binding under the current name always wins.
+     */
+    private function registerPreviousClassNames(): void
+    {
+        $container = $this->app;
+
+        // Laravel's application is always a Container; the check only narrows the type.
+        if (! $container instanceof Container) {
+            return;
+        }
+
+        foreach (previousClassNames() as $previousName => $currentName) {
+            $binding = $container->getBindings()[$currentName] ?? null;
+            $defaultConcrete = is_array($binding) ? ($binding['concrete'] ?? null) : null;
+
+            if (! $defaultConcrete instanceof \Closure) {
+                continue;
+            }
+
+            $container->alias($currentName, $previousName);
+
+            // Binding the previous name removes this alias, so its absence means a product binding.
+            $container->singleton($currentName, static fn (Container $app, array $parameters): mixed => $app->isAlias($previousName)
+                ? $defaultConcrete($app, $parameters)
+                : $app->make($previousName, $parameters));
+        }
+    }
+
     public function boot(): void
     {
         // This command needs to finish boot so it can print every validation problem.
@@ -412,6 +449,21 @@ final class HttpBasicsServiceProvider extends ServiceProvider
         }
 
         return $input->getArgument('command') === 'http-basics:check';
+    }
+
+    /**
+     * The optional product resolver for problem `instance`, bound under its current name or,
+     * from a beta product, its deprecated previous one.
+     */
+    private function problemInstanceResolver(Application $app): ?ProblemInstanceResolverContract
+    {
+        $previousName = 'Qiick\\HttpBasics\\Errors\\ProblemInstanceResolver';
+
+        if (! $app->bound(ProblemInstanceResolverContract::class) && $app->bound($previousName)) {
+            $app->bind(ProblemInstanceResolverContract::class, static fn (Application $app): mixed => $app->make($previousName));
+        }
+
+        return $app->bound(ProblemInstanceResolverContract::class) ? $app->make(ProblemInstanceResolverContract::class) : null;
     }
 
     private function usesProblemDetails(Application $app): bool

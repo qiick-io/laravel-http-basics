@@ -6,7 +6,11 @@ Check these notes before upgrading between betas.
 ## Unreleased
 
 This release only changes names, comments and formatting; it changes no
-behaviour and no schema. Update imports, type hints and published keys.
+behaviour and no schema. Update imports, type hints and published keys. Every
+previous class name below still works as a deprecated alias until 2.0: a product
+class can still import, implement and type-hint it, and a container binding made
+under it (a product `MalwareScanner`, say) is still used in place of the package
+default. A binding under the current name wins over one under the previous name.
 
 ### Renamed types
 
@@ -56,21 +60,14 @@ named classifier arguments changed with their classes:
 `ExceptionErrorCodeAugmenter` (constructor and `callback()`) `$machineDoors`
 → `$apiRoutes`.
 
-A product that bound the old `MalwareScanner` interface to its own scanner must update the
-binding: the old interface no longer exists, and the provider only binds
-`MalwareScannerContract` to `NullMalwareScanner`. Leaving a scanner bound under
-the old name would silently skip scanning. Rebind the current contract in the
-product's service provider:
+`ApiRouteClassifier::isMachineDoor()` also stays as a deprecated alias of
+`isApiRoute()` until 2.0. Move product bindings to the current names, for example:
 
 ```php
 use Qiick\HttpBasics\Uploads\MalwareScannerContract;
 
 $this->app->singleton(MalwareScannerContract::class, ProductMalwareScanner::class);
 ```
-
-`ProductMalwareScanner` must implement `MalwareScannerContract`. The
-`UploadValidator` resolves that contract, so a product binding is used in place
-of the null scanner.
 
 `SecurityHeadersPolicy` public properties: `$enabled` → `$isEnabled`,
 `$cspNonce` → `$shouldIssueCspNonce`, `$hstsIncludeSubdomains` →
@@ -159,7 +156,7 @@ product-owned migrations.
 2. Put `SetLocaleMiddleware` after cookies and session in the web group and
    apply it to API routes. Bind `SupportedLocalesContract` and
    `DefaultLocaleResolverContract` when the product derives them from its own settings.
-   Choose global registration for API routes errors that occur before routing
+   Choose global registration for API route errors that occur before routing
    and verify web cookie and session locale behavior in the resulting stack.
 3. Carry the existing CSP, framing, permissions, referrer and HSTS policy into
    `config/http-basics.php`. Keep product CSP directives through `CspPolicyBuilder`
@@ -168,7 +165,7 @@ product-owned migrations.
    `config/cors.php`, list credentialed origins and headers explicitly, and
    put `ConfigureCorsMiddleware` before Laravel's `HandleCors` for dynamic
    origins. Preserve any product API key origin enforcement.
-4. Keep the product's error status and `error` codes. Extend API routes JSON
+4. Keep the product's error status and `error` codes. Extend API route JSON
    rendering and register `ExceptionErrorCodeAugmenter` where the fleet envelope
    is the contract. Preserve any product code resolver that maps additional exceptions.
 5. Add `HandleIdempotencyMiddleware` to selected write routes after auth,
@@ -386,7 +383,7 @@ Wire error augmentation into your application's bootstrap:
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\ApiRouteJson;
 
-// Target API routes routes
+// Target API routes
 $exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
 
 // Augment JSON error responses with top-level error codes

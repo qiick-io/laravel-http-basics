@@ -27,9 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MachineDoorClassifier::isMachineDoor()` → `ApiRouteClassifier::isApiRoute()`,
   and named classifier arguments `$doors` / `$machineDoors` → `$apiRoutes` on
   `LocaleNegotiator`, `HandleIdempotencyMiddleware` and
-  `ExceptionErrorCodeAugmenter`. A product that bound the removed
-  `MalwareScanner` interface must rebind `MalwareScannerContract` instead, or its
-  scanner will be skipped; see [UPGRADING.md](./UPGRADING.md).
+  `ExceptionErrorCodeAugmenter`. See [UPGRADING.md](./UPGRADING.md).
 - `SecurityHeadersPolicy` properties: `$enabled` → `$isEnabled`,
   `$cspNonce` → `$shouldIssueCspNonce`, `$hstsIncludeSubdomains` →
   `$shouldIncludeHstsSubdomains`, `$hstsPreload` → `$shouldPreloadHsts`,
@@ -56,22 +54,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS`; the previous names remain
   fallbacks. See [UPGRADING.md](./UPGRADING.md).
 - Readability: the service provider's `register()` is split per feature, the
-  long idempotency, upload, fingerprint and erasure methods are split into named
+  long idempotency, upload and erasure methods are split into named
   helpers, and ZIP record sizes are named constants. `pint.json` now enforces a
   blank line before control-flow statements.
 
-### Fixed
+### Deprecated
 
-- A runtime override of a previous config key wins over the shipped default of
-  its renamed key, including when the key is written after the provider boots.
-- The parsed-query fingerprint fallback keeps the pre-refactor pairs for nested
-  list items and empty list items, so version 2 idempotency keys still match.
-- A file refused both by the storage-extension allowlist and by a mismatching
-  declared MIME keeps its older `upload_type_not_allowed` error code.
-- Header-only ZIP64 extra fields are covered as descriptor markers, without
-  suppressing mutation of the loop that reads them.
-- Comments that cite private design ids were left unchanged; they are listed in
-  the pull-request description.
+- Every previous class, interface and enum name above stays a deprecated alias of
+  its current name until 2.0, and so does `ApiRouteClassifier::isMachineDoor()`.
+  A product class can still implement and type-hint a previous name, and a
+  container binding made under one (such as a product `MalwareScanner`) is still
+  used instead of the package default.
 
 ## [1.0.0-beta.2] - 2026-11-29
 
