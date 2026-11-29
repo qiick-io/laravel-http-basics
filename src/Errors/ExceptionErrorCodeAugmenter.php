@@ -60,7 +60,9 @@ final class ExceptionErrorCodeAugmenter
     }
 
     /**
-     * @return array<string, list<string|null>>
+     * Symfony 8.2 types HeaderBag::all() keys as mixed; they are header names in practice.
+     *
+     * @return array<array-key, list<string|null>>
      */
     private function headersWithoutBodyFraming(Response $response): array
     {
