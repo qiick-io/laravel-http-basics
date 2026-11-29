@@ -3,6 +3,14 @@
 The public API and schema remain provisional through the `1.0.0` prereleases.
 Check these notes before upgrading between betas.
 
+## Unreleased
+
+`security.csp.profile` is new and defaults to `vite`, which emits the same policy as
+before; a published `config/http-basics.php` without the key keeps working. To adopt the
+ASVS 5.0 Level 2 policy, set `HTTP_BASICS_CSP_PROFILE=strict`, give every inline script
+the request nonce (see the README), and run it with `HTTP_BASICS_CSP_MODE=report-only`
+before enforcing it. The strict profile turns the nonce on by itself.
+
 ## First beta
 
 After the first tag appears on Packagist, run

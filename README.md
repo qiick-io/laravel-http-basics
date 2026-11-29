@@ -167,6 +167,7 @@ $middleware->prepend(SetSecurityHeadersMiddleware::class);
 | `HTTP_BASICS_CSP_MODE` | `enforce` | `enforce` / `report-only` / `off` / `both`. |
 | `HTTP_BASICS_CSP` | empty → Vite-friendly default | Full CSP override (verbatim). |
 | `HTTP_BASICS_CSP_REPORT_URI` | empty | Appended to the built/override CSP string before set. |
+| `HTTP_BASICS_CSP_PROFILE` | `vite` | `vite`, or `strict` for the ASVS 5.0 Level 2 policy (below). |
 | `HTTP_BASICS_CSP_NONCE` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. |
 | `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs `HTTP_BASICS_CSP_NONCE=true`, checked at boot. |
 | `HTTP_BASICS_HSTS_MAX_AGE` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
@@ -197,6 +198,27 @@ Script hashes are refused at boot without the nonce: a hash makes CSP2+ browsers
 with a nonce in a shared cache (a full-page response cache, a CDN with
 `Cache-Control: public`): every visitor would get the same nonce, and an injection that
 knows it would run.
+
+#### ASVS Level 2 policy (`HTTP_BASICS_CSP_PROFILE=strict`)
+
+The strict profile (`StrictCspPolicyBuilder`) is the Vite-friendly policy with the nonce
+always on (whatever `HTTP_BASICS_CSP_NONCE` says) and `base-uri 'none'` in place of
+`base-uri 'self'`. It meets ASVS 5.0 requirement 3.4.3: `script-src 'nonce-…'
+'strict-dynamic'`, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'` and
+`form-action 'self'`. Vite and Inertia work unchanged: `@vite` tags carry the nonce, and
+`'strict-dynamic'` lets the scripts they load import further chunks. A page that renders a
+`<base>` tag needs the `vite` profile.
+
+Roll it out in two steps. First set `HTTP_BASICS_CSP_MODE=report-only` (with
+`HTTP_BASICS_CSP_REPORT_URI`) and fix what the reports show, then switch to `enforce`.
+
+To relax the policy for one route (a third-party widget, a legacy page), do one of these:
+
+- set your own `Content-Security-Policy` (or `-Report-Only`) header on that route's
+  response; the package then adds neither. Take the request nonce from
+  `app(CspNonceProvider::class)->nonceFor($request)` to keep the inline scripts running;
+- bind `CspPolicyBuilder` to a decorator that wraps `StrictCspPolicyBuilder` and adds
+  sources when `$request->routeIs('…')`.
 
 Existing HSTS / XFO / Referrer / Permissions / nosniff on the response are never
 replaced. If the response already has **either** `Content-Security-Policy` or

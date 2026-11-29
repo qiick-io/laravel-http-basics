@@ -143,6 +143,12 @@ return [
             'report_only_policy' => env('HTTP_BASICS_CSP_REPORT_ONLY'),
             'report_uri' => env('HTTP_BASICS_CSP_REPORT_URI'),
             /*
+             * vite | strict. `strict` is the ASVS 5.0 Level 2 policy: the nonce below is
+             * always on and `base-uri 'none'` replaces `base-uri 'self'`. Roll it out with
+             * `mode` = report-only first.
+             */
+            'profile' => env('HTTP_BASICS_CSP_PROFILE', 'vite'),
+            /*
              * Strict CSP (CSP3): a per-request nonce plus 'strict-dynamic' in the built
              * script-src, handed to Vite so its tags carry it; no 'unsafe-eval'. A policy
              * override (`policy` above) is used as written.

@@ -40,6 +40,7 @@ final class PackageConfigValidator
             $this->settings->requestIdAcceptFrom(...),
             $this->validateRequestIdAcceptPattern(...),
             $this->settings->cspMode(...),
+            $this->settings->cspProfile(...),
             $this->validateCspHashes(...),
         ] as $validate) {
             try {
@@ -167,7 +168,7 @@ final class PackageConfigValidator
         new ViteFriendlyCspPolicyBuilder(null, $scriptHashes);
 
         // CSP2+ browsers ignore 'unsafe-inline' once a hash is present. Other inline scripts need the nonce.
-        if ($scriptHashes !== [] && ! $this->settings->bool('security.csp.nonce')) {
+        if ($scriptHashes !== [] && ! $this->settings->shouldUseCspNonce()) {
             throw new InvalidArgumentException('http-basics.security.csp.script_hashes needs http-basics.security.csp.nonce: without it a hash turns off \'unsafe-inline\' for every other inline script.');
         }
     }

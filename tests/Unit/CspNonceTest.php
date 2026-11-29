@@ -17,6 +17,7 @@ use Qiick\HttpBasics\Security\RequestCspNonceProvider;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
 use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
+use Qiick\HttpBasics\Security\StrictCspPolicyBuilder;
 use Qiick\HttpBasics\Security\ViteFriendlyCspPolicyBuilder;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -220,4 +221,54 @@ it('refuses a script hash that is not a CSP hash source when the builder is made
     // The boot check misses a config()->set() after boot and a builder made by hand.
     expect(fn () => new ViteFriendlyCspPolicyBuilder(fixedNonceProvider('n0nce'), ["sha256-abc' 'unsafe-eval"]))
         ->toThrow(InvalidArgumentException::class, 'http-basics.security.csp.script_hashes must hold sha256-, sha384- or sha512- base64 hashes.');
+});
+
+it('builds the ASVS Level 2 policy: nonce, strict-dynamic, base-uri none, object-src none', function (): void {
+    expect((new StrictCspPolicyBuilder(fixedNonceProvider('n0nce')))->build(Request::create('/')))->toBe(
+        "default-src 'self'; script-src 'self' 'nonce-n0nce' 'strict-dynamic' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        ."img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ws: wss: http: https:; "
+        ."media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; "
+        ."form-action 'self'; object-src 'none'",
+    );
+});
+
+it('turns the nonce on for the strict profile and hands it to Vite, in report-only mode too', function (): void {
+    config([
+        'http-basics.security.csp.profile' => 'strict',
+        'http-basics.security.csp.mode' => 'report-only',
+        'http-basics.security.csp.nonce' => false,
+    ]);
+    Facade::setFacadeApplication(app());
+    $vite = new NonceRecordingVite;
+    Vite::swap($vite);
+    $request = Request::create('/dashboard');
+
+    try {
+        $response = app(SetSecurityHeadersMiddleware::class)->handle($request, static fn (): Response => new Response('page'));
+    } finally {
+        Vite::clearResolvedInstance();
+    }
+
+    $nonce = app(CspNonceProvider::class)->nonceFor($request);
+
+    expect($vite->nonce)->toBe($nonce)
+        ->and($response->headers->has('Content-Security-Policy'))->toBeFalse()
+        ->and($response->headers->get('Content-Security-Policy-Report-Only'))
+        ->toContain("'nonce-{$nonce}' 'strict-dynamic'")
+        ->toContain("base-uri 'none'")
+        ->toContain("object-src 'none'");
+});
+
+it('accepts script hashes with the strict profile alone, and refuses an unknown profile, at boot', function (): void {
+    config([
+        'http-basics.security.csp.profile' => 'strict',
+        'http-basics.security.csp.script_hashes' => ['sha256-AbC+/9='],
+    ]);
+
+    bootProvider();
+
+    config(['http-basics.security.csp.profile' => 'loose']);
+
+    expect(fn () => bootProvider())
+        ->toThrow(InvalidArgumentException::class, 'http-basics.security.csp.profile must be vite or strict.');
 });
