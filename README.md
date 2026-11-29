@@ -201,28 +201,62 @@ knows it would run.
 
 #### ASVS Level 2 policy (`HTTP_BASICS_CSP_PROFILE=strict`)
 
-The strict profile (`StrictCspPolicyBuilder`) is the Vite-friendly policy with the nonce
-always on (whatever `HTTP_BASICS_CSP_NONCE` says) and `base-uri 'none'` in place of
-`base-uri 'self'`. It meets ASVS 5.0 requirement 3.4.3: `script-src 'nonce-…'
-'strict-dynamic'`, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'` and
-`form-action 'self'`. Vite and Inertia work unchanged: `@vite` tags carry the nonce, and
-`'strict-dynamic'` lets the scripts they load import further chunks. A page that renders a
-`<base>` tag needs the `vite` profile.
+The strict profile (`StrictCspPolicyBuilder`) is the Vite-friendly policy with three
+changes: the nonce is always on (whatever `HTTP_BASICS_CSP_NONCE` says); `script-src`
+holds only `'nonce-…' 'strict-dynamic'` and the configured hashes, with no
+`'unsafe-inline'`, `'unsafe-eval'` or host sources; and `base-uri 'none'` replaces
+`base-uri 'self'`. With `object-src 'none'`, `frame-ancestors 'none'` and
+`form-action 'self'` from the Vite profile, an **enforced** strict policy covers ASVS 5.0
+requirement 3.4.3. Report-only mode only previews it and does not meet the requirement.
+
+What keeps working, and what needs work in the app:
+
+- `@vite` / `@viteReactRefresh` tags carry the nonce, and `'strict-dynamic'` lets the
+  scripts they load import further chunks.
+- Inertia's page data (`<script type="application/json">`) is inert and needs no nonce.
+- Any other executable script needs the nonce (`nonce="{{ Vite::cspNonce() }}"`) or a hash
+  in `security.csp.script_hashes`: the appearance script, analytics snippets, and scripts
+  an SSR head renders. Inline event handlers (`onclick="…"`) and `javascript:` URLs stop
+  working.
+- A page that renders a `<base>` tag needs the `vite` profile.
 
 Roll it out in two steps. First set `HTTP_BASICS_CSP_MODE=report-only` (with
 `HTTP_BASICS_CSP_REPORT_URI`) and fix what the reports show, then switch to `enforce`.
 
-To relax the policy for one route (a third-party widget, a legacy page), do one of these:
+`HTTP_BASICS_CSP` and `HTTP_BASICS_CSP_REPORT_ONLY` are refused at boot with the strict
+profile, because they would replace the strict policy on every route. Under strict, a CSP
+header that is already on the response (set by the handler or another middleware) is
+replaced too, unless the request opted out. To relax one route (a third-party widget, a
+legacy page), set the attribute on that request and send the route's own policy:
 
-- set your own `Content-Security-Policy` (or `-Report-Only`) header on that route's
-  response; the package then adds neither. Take the request nonce from
-  `app(CspNonceProvider::class)->nonceFor($request)` to keep the inline scripts running;
-- bind `CspPolicyBuilder` to a decorator that wraps `StrictCspPolicyBuilder` and adds
-  sources when `$request->routeIs('…')`.
+```php
+use Qiick\HttpBasics\Security\CspNonceProvider;
+use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
+
+$request->attributes->set(SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE, true);
+$nonce = app(CspNonceProvider::class)->nonceFor($request);
+
+return response()->view('legacy.widget', ['nonce' => $nonce])
+    ->header('Content-Security-Policy', "script-src 'nonce-{$nonce}' 'strict-dynamic' https://widgets.example; object-src 'none'; base-uri 'none'");
+```
+
+Adding host sources next to `'strict-dynamic'` has no effect in CSP3 browsers. Load a
+trusted third-party script from a tag that carries the nonce instead, and send a different
+policy only where the route really needs one.
+
+A browser applies the CSP of the HTML document it loaded, and Inertia visits replace the
+page without loading a new document. A relaxed route reached through an Inertia visit
+therefore still runs under the strict policy, and a strict page reached from a relaxed one
+still runs under the relaxed policy. Cross the boundary with a full page load in both
+directions: a plain `<a href>` (not `<Link>`), `window.location`, or
+`Inertia::location($url)` on the server, which answers an Inertia visit with
+`409` + `X-Inertia-Location` so the client loads the page as a new document. Check both
+directions in the app.
 
 Existing HSTS / XFO / Referrer / Permissions / nosniff on the response are never
-replaced. If the response already has **either** `Content-Security-Policy` or
-`Content-Security-Policy-Report-Only`, this package adds **neither** CSP header.
+replaced. Under the `vite` profile, if the response already has **either**
+`Content-Security-Policy` or `Content-Security-Policy-Report-Only`, this package adds
+**neither** CSP header.
 
 ### Idempotency (landed)
 

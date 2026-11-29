@@ -40,7 +40,7 @@ final class PackageConfigValidator
             $this->settings->requestIdAcceptFrom(...),
             $this->validateRequestIdAcceptPattern(...),
             $this->settings->cspMode(...),
-            $this->settings->cspProfile(...),
+            $this->validateStrictCspProfile(...),
             $this->validateCspHashes(...),
         ] as $validate) {
             try {
@@ -151,6 +151,20 @@ final class PackageConfigValidator
 
         if (! str_starts_with($body, '\A') || ! str_ends_with($body, '\z')) {
             throw new InvalidArgumentException($message);
+        }
+    }
+
+    /** @throws InvalidArgumentException for an unknown profile, or a global override that would replace the strict policy. */
+    private function validateStrictCspProfile(): void
+    {
+        if ($this->settings->cspProfile() !== 'strict') {
+            return;
+        }
+
+        foreach (['policy', 'report_only_policy'] as $overrideKey) {
+            if ($this->settings->optionalString('security.csp.'.$overrideKey) !== null) {
+                throw new InvalidArgumentException("http-basics.security.csp.{$overrideKey} cannot be set with http-basics.security.csp.profile strict: it would replace the strict policy on every route. Relax one route with SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE instead.");
+            }
         }
     }
 

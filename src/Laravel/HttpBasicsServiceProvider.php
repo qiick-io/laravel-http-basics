@@ -177,6 +177,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 hstsPreload: $settings->bool('security.hsts.preload'),
                 baselineOnMachineDoors: $settings->bool('security.baseline_on_machine_doors'),
                 cspNonce: $settings->shouldUseCspNonce(),
+                isCspStrict: $settings->cspProfile() === 'strict',
                 machineDoorPatterns: $settings->stringList('locale.machine_doors'),
             );
         });
