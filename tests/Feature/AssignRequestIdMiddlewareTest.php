@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
-use Qiick\HttpBasics\Contracts\IdGenerator;
-use Qiick\HttpBasics\Contracts\TrustedProxyDetector;
+use Qiick\HttpBasics\Contracts\IdGeneratorContract;
+use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
 use Qiick\HttpBasics\RequestId\AssignRequestIdMiddleware;
 use Qiick\HttpBasics\RequestId\ConfigTrustedProxyDetector;
 use Qiick\HttpBasics\RequestId\RequestId;
@@ -30,8 +30,8 @@ beforeEach(function (): void {
     Context::flush();
     TrustProxies::flushState();
 
-    $this->app->instance(IdGenerator::class, new FixedIdGenerator('mw-generated-id'));
-    $this->app->instance(TrustedProxyDetector::class, new AlwaysTrustedProxyDetector);
+    $this->app->instance(IdGeneratorContract::class, new FixedIdGenerator('mw-generated-id'));
+    $this->app->instance(TrustedProxyDetectorContract::class, new AlwaysTrustedProxyDetector);
     $this->app->forgetInstance(RequestIdResolver::class);
 
     Route::middleware(AssignRequestIdMiddleware::class)->get('/ping', function () {
@@ -149,7 +149,7 @@ it('carries the id on a CORS preflight when outermost', function (): void {
 });
 
 it('replaces an untrusted inbound id when accept_from is trusted_proxy', function (): void {
-    $this->app->instance(TrustedProxyDetector::class, new NeverTrustedProxyDetector);
+    $this->app->instance(TrustedProxyDetectorContract::class, new NeverTrustedProxyDetector);
     $this->app->forgetInstance(RequestIdResolver::class);
 
     $response = $this->get('/ping', [RequestId::HEADER => 'spoofed-untrusted']);
@@ -160,9 +160,9 @@ it('replaces an untrusted inbound id when accept_from is trusted_proxy', functio
 
 it('keeps a client id when ConfigTrustedProxyDetector trusts REMOTE_ADDR before TrustProxies runs', function (): void {
     TrustProxies::at(['127.0.0.1']);
-    $this->app->instance(TrustedProxyDetector::class, new ConfigTrustedProxyDetector(
+    $this->app->instance(TrustedProxyDetectorContract::class, new ConfigTrustedProxyDetector(
         $this->app['config'],
-        trustWildcardProxies: false,
+        shouldTrustWildcardProxies: false,
     ));
     $this->app->forgetInstance(RequestIdResolver::class);
 
@@ -178,9 +178,9 @@ it('keeps a client id when ConfigTrustedProxyDetector trusts REMOTE_ADDR before 
 
 it('keeps the id when AssignRequestId is prepended before TrustProxies', function (): void {
     TrustProxies::at(['127.0.0.1']);
-    $this->app->instance(TrustedProxyDetector::class, new ConfigTrustedProxyDetector(
+    $this->app->instance(TrustedProxyDetectorContract::class, new ConfigTrustedProxyDetector(
         $this->app['config'],
-        trustWildcardProxies: false,
+        shouldTrustWildcardProxies: false,
     ));
     $this->app->forgetInstance(RequestIdResolver::class);
 
@@ -199,9 +199,9 @@ it('keeps the id when AssignRequestId is prepended before TrustProxies', functio
 
 it('keeps the id when AssignRequestId is appended after TrustProxies', function (): void {
     TrustProxies::at(['127.0.0.1']);
-    $this->app->instance(TrustedProxyDetector::class, new ConfigTrustedProxyDetector(
+    $this->app->instance(TrustedProxyDetectorContract::class, new ConfigTrustedProxyDetector(
         $this->app['config'],
-        trustWildcardProxies: false,
+        shouldTrustWildcardProxies: false,
     ));
     $this->app->forgetInstance(RequestIdResolver::class);
 
@@ -222,9 +222,9 @@ it('keeps the id when AssignRequestId is appended after TrustProxies', function 
 
 it('does not reuse the previous Octane-style request trust decision', function (): void {
     TrustProxies::at(['10.0.0.1']);
-    $this->app->instance(TrustedProxyDetector::class, new ConfigTrustedProxyDetector(
+    $this->app->instance(TrustedProxyDetectorContract::class, new ConfigTrustedProxyDetector(
         $this->app['config'],
-        trustWildcardProxies: false,
+        shouldTrustWildcardProxies: false,
     ));
     $this->app->forgetInstance(RequestIdResolver::class);
 

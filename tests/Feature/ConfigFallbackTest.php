@@ -11,18 +11,18 @@ declare(strict_types=1);
  */
 
 use Illuminate\Support\Env;
-use Qiick\HttpBasics\Contracts\ErrorRenderer;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
+use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\FleetErrorRenderer;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
-use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormat;
+use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
+use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
 use Qiick\HttpBasics\Locale\LocaleNegotiator;
-use Qiick\HttpBasics\RequestId\RequestIdAcceptFrom;
+use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
-use Qiick\HttpBasics\Security\CspMode;
+use Qiick\HttpBasics\Security\CspModeEnum;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
 
 /**
@@ -74,7 +74,7 @@ it('keeps the shipped table and fallback locale when their env vars are blank', 
             'http-basics.locale.fallback' => '',
         ]);
 
-        expect(wiredProperty(app(IdempotencyStore::class), 'table'))->toBe('idempotency_records')
+        expect(wiredProperty(app(IdempotencyStoreContract::class), 'table'))->toBe('idempotency_records')
             ->and((new IdempotencyRecord)->getTable())->toBe('idempotency_records')
             ->and(wiredProperty(app(LocaleNegotiator::class), 'fallbackLocale'))->toBe('en');
     } finally {
@@ -89,12 +89,25 @@ it('gives a security block published without its newer keys the shipped defaults
     bootProvider();
     $policy = app(SecurityHeadersPolicy::class);
 
-    expect($policy->cspMode)->toBe(CspMode::Enforce)
+    expect($policy->cspMode)->toBe(CspModeEnum::Enforce)
         ->and($policy->csp)->toBe("default-src 'self'")
         ->and($policy->xFrameOptions)->toBe('DENY')
         ->and($policy->referrerPolicy)->toBe('strict-origin-when-cross-origin')
-        ->and($policy->hstsMaxAge)->toBe(0)
-        ->and($policy->baselineOnMachineDoors)->toBeTrue();
+        ->and($policy->hstsMaxAgeSeconds)->toBe(0)
+        ->and($policy->shouldApplyBaselineOnApiRoutes)->toBeTrue();
+});
+
+it('lets a runtime override of a previous config key win over the shipped default', function (): void {
+    config([
+        'http-basics.security.hsts.max_age' => 600,
+        'http-basics.security.baseline_on_machine_doors' => false,
+    ]);
+    app()->forgetInstance(SecurityHeadersPolicy::class);
+
+    $policy = app(SecurityHeadersPolicy::class);
+
+    expect($policy->hstsMaxAgeSeconds)->toBe(600)
+        ->and($policy->shouldApplyBaselineOnApiRoutes)->toBeFalse();
 });
 
 it('gives the other blocks published without their newer keys the shipped defaults', function (): void {
@@ -106,10 +119,10 @@ it('gives the other blocks published without their newer keys the shipped defaul
 
     bootProvider();
 
-    expect(wiredProperty(app(RequestIdResolver::class), 'acceptFrom'))->toBe(RequestIdAcceptFrom::TrustedProxy)
-        ->and(app(ErrorRenderer::class))->toBeInstanceOf(FleetErrorRenderer::class)
-        ->and(app(IdempotencyStore::class))->toBeInstanceOf(CacheIdempotencyStore::class)
-        ->and(wiredProperty(app(IdempotencyKeyValidator::class), 'format'))->toBe(IdempotencyKeyFormat::Uuid)
+    expect(wiredProperty(app(RequestIdResolver::class), 'acceptFrom'))->toBe(RequestIdAcceptFromEnum::TrustedProxy)
+        ->and(app(ErrorRendererContract::class))->toBeInstanceOf(JsonErrorRenderer::class)
+        ->and(app(IdempotencyStoreContract::class))->toBeInstanceOf(CacheIdempotencyStore::class)
+        ->and(wiredProperty(app(IdempotencyKeyValidator::class), 'format'))->toBe(IdempotencyKeyFormatEnum::Uuid)
         ->and(wiredProperty(app(HandleIdempotencyMiddleware::class), 'replayHeaderName'))->toBe('Idempotent-Replayed');
 });
 
@@ -146,9 +159,44 @@ it('refuses anonymous components that are not a list at boot', function (): void
 });
 
 it('reads an hsts max age only from an integer or a numeric string', function (): void {
-    config(['http-basics.security.hsts.max_age' => 31536000.9]);
+    config(['http-basics.security.hsts.max_age_seconds' => 31536000.9]);
 
-    expect(app(SecurityHeadersPolicy::class)->hstsMaxAge)->toBe(0);
+    expect(app(SecurityHeadersPolicy::class)->hstsMaxAgeSeconds)->toBe(0);
+});
+
+it('accepts the previous env names when the renamed ones are unset', function (string $variable, string $key, mixed $expected): void {
+    setEnvironmentVariable($variable, (string) $expected);
+
+    try {
+        /** @var array<string, mixed> $shippedConfig */
+        $shippedConfig = require __DIR__.'/../../config/http-basics.php';
+
+        expect(data_get($shippedConfig, $key))->toBe($expected);
+    } finally {
+        clearEnvironmentVariable($variable);
+    }
+})->with([
+    'baseline on API routes' => ['HTTP_BASICS_BASELINE_ON_API', 'security.baseline_on_api_routes', false],
+    'HSTS max age' => ['HTTP_BASICS_HSTS_MAX_AGE', 'security.hsts.max_age_seconds', 31536000],
+    'idempotency TTL' => ['HTTP_BASICS_IDEMPOTENCY_TTL', 'idempotency.ttl_seconds', 600],
+    'idempotency lock TTL' => ['HTTP_BASICS_IDEMPOTENCY_LOCK_TTL', 'idempotency.lock_ttl_seconds', 30],
+    'idempotency handler budget' => ['HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER', 'idempotency.max_handler_seconds', 25],
+    'idempotency stale after' => ['HTTP_BASICS_IDEMPOTENCY_STALE_AFTER', 'idempotency.stale_after_seconds', 45],
+]);
+
+it('prefers the renamed env name when both the old and new one are set', function (): void {
+    setEnvironmentVariable('HTTP_BASICS_HSTS_MAX_AGE_SECONDS', '60');
+    setEnvironmentVariable('HTTP_BASICS_HSTS_MAX_AGE', '31536000');
+
+    try {
+        /** @var array<string, mixed> $shippedConfig */
+        $shippedConfig = require __DIR__.'/../../config/http-basics.php';
+
+        expect(data_get($shippedConfig, 'security.hsts.max_age_seconds'))->toBe(60);
+    } finally {
+        clearEnvironmentVariable('HTTP_BASICS_HSTS_MAX_AGE_SECONDS');
+        clearEnvironmentVariable('HTTP_BASICS_HSTS_MAX_AGE');
+    }
 });
 
 it('gives the store and the record model the same trimmed connection', function (): void {
@@ -158,7 +206,7 @@ it('gives the store and the record model the same trimmed connection', function 
         'http-basics.idempotency.database.connection' => ' records ',
     ]);
 
-    expect(wiredProperty(app(IdempotencyStore::class), 'connection')->getName())->toBe('records')
+    expect(wiredProperty(app(IdempotencyStoreContract::class), 'connection')->getName())->toBe('records')
         ->and((new IdempotencyRecord)->getConnectionName())->toBe('records');
 });
 

@@ -10,7 +10,7 @@ use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 
 /**
  * @api Database-backed idempotency store; cache is used only for cross-request locks.
@@ -18,7 +18,7 @@ use Qiick\HttpBasics\Contracts\IdempotencyStore;
  * Fail-closed on complete: a QueryException after the handler seals the row as
  * completed-without-body so a retry never re-runs the handler (NotReplayable).
  */
-final class DatabaseIdempotencyStore implements IdempotencyStore
+final class DatabaseIdempotencyStore implements IdempotencyStoreContract
 {
     private const string LOCK_SUFFIX = ':lock';
 
@@ -52,7 +52,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStore
         IdempotencyContext $context,
     ): IdempotencyClaim {
         if ($this->sealedKeys->isMarked($scope, $key)) {
-            return new IdempotencyClaim(ClaimOutcome::NotReplayable, null, null, $scope, $key);
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         $keyHash = hash('sha256', $key);
@@ -68,13 +68,11 @@ final class DatabaseIdempotencyStore implements IdempotencyStore
         $lease = bin2hex(random_bytes(32));
 
         if (! $this->acquireLock($scope, $key, $lease)) {
-            return new IdempotencyClaim(ClaimOutcome::Conflict, null, null, $scope, $key);
+            return new IdempotencyClaim(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
         }
 
         try {
-            // Re-read under the lock: another request may have sealed or finished meanwhile.
-            $sealed = $this->sealedKeys->isMarked($scope, $key);
-            $existing = $this->findRow($scope->bucket, $keyHash);
+            $claim = $this->claimUnderLock($scope, $key, $keyHash, $fingerprint, $now, $context, $lease);
         } catch (IdempotencyStoreException $exception) {
             // Request fails closed either way; releasing spares retries the lock_ttl wait.
             $this->releaseLock($scope, $key, $lease);
@@ -82,24 +80,60 @@ final class DatabaseIdempotencyStore implements IdempotencyStore
             throw $exception;
         }
 
-        $settled = $sealed
-            ? new IdempotencyClaim(ClaimOutcome::NotReplayable, null, null, $scope, $key)
-            : $this->settledClaim($existing, $fingerprint, $scope, $key, $now);
+        // A new claim keeps the lock until complete(), seal or abandon releases it.
+        if ($claim->outcome !== ClaimOutcomeEnum::New) {
+            $this->releaseLock($scope, $key, $lease);
+        }
+
+        return $claim;
+    }
+
+    /**
+     * Re-reads the key under the lock, where another request may have sealed or
+     * finished it since the first look.
+     */
+    private function claimUnderLock(
+        IdempotencyScope $scope,
+        string $key,
+        string $keyHash,
+        string $fingerprint,
+        DateTimeImmutable $now,
+        IdempotencyContext $context,
+        string $lease,
+    ): IdempotencyClaim {
+        $sealed = $this->sealedKeys->isMarked($scope, $key);
+        $existing = $this->findRow($scope->bucket, $keyHash);
+
+        if ($sealed) {
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+        }
+
+        $settled = $this->settledClaim($existing, $fingerprint, $scope, $key, $now);
 
         if ($settled !== null) {
-            $this->releaseLock($scope, $key, $lease);
-
             return $settled;
         }
 
         if ($existing !== null && $this->isInFlight($existing, $now)) {
-            $this->releaseLock($scope, $key, $lease);
-
-            return new IdempotencyClaim(ClaimOutcome::Conflict, null, null, $scope, $key);
+            return new IdempotencyClaim(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
         }
 
-        $utcNow = $this->utc($now);
-        $claimedColumns = [
+        $this->writeClaim($scope, $keyHash, $fingerprint, $now, $context, $lease, $existing === null);
+
+        return new IdempotencyClaim(ClaimOutcomeEnum::New, null, $lease, $scope, $key);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function claimedColumns(
+        IdempotencyScope $scope,
+        string $fingerprint,
+        string $lease,
+        DateTimeImmutable $utcNow,
+        IdempotencyContext $context,
+    ): array {
+        return [
             'fingerprint' => $fingerprint,
             'lease' => $lease,
             'status' => 'in_progress',
@@ -120,32 +154,42 @@ final class DatabaseIdempotencyStore implements IdempotencyStore
             'updated_at' => $utcNow,
             'expires_at' => $this->expiresAt($utcNow),
         ];
+    }
+
+    private function writeClaim(
+        IdempotencyScope $scope,
+        string $keyHash,
+        string $fingerprint,
+        DateTimeImmutable $now,
+        IdempotencyContext $context,
+        string $lease,
+        bool $isFirstClaim,
+    ): void {
+        $claimedColumns = $this->claimedColumns($scope, $fingerprint, $lease, $this->utc($now), $context);
 
         try {
-            if ($existing === null) {
+            if ($isFirstClaim) {
                 $this->connection->table($this->table)->insert([
                     'bucket' => $scope->bucket,
                     'key_hash' => $keyHash,
                 ] + $claimedColumns);
-            } else {
-                // Taking over must also drop the old operation's payload.
-                $this->connection->table($this->table)
-                    ->where('bucket', $scope->bucket)
-                    ->where('key_hash', $keyHash)
-                    ->update($claimedColumns + [
-                        'status_code' => null,
-                        'headers_json' => null,
-                        'body' => null,
-                        'completed_at' => null,
-                    ]);
-            }
-        } catch (QueryException $exception) {
-            $this->releaseLock($scope, $key, $lease);
 
+                return;
+            }
+
+            // Taking over must also drop the old operation's payload.
+            $this->connection->table($this->table)
+                ->where('bucket', $scope->bucket)
+                ->where('key_hash', $keyHash)
+                ->update($claimedColumns + [
+                    'status_code' => null,
+                    'headers_json' => null,
+                    'body' => null,
+                    'completed_at' => null,
+                ]);
+        } catch (QueryException $exception) {
             throw new IdempotencyStoreException('Failed to write idempotency marker.', previous: $exception);
         }
-
-        return new IdempotencyClaim(ClaimOutcome::New, null, $lease, $scope, $key);
     }
 
     public function complete(
@@ -219,7 +263,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStore
     public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void
     {
         // Nothing of ours to clear: skip the database round trip entirely.
-        if ($claim->outcome !== ClaimOutcome::New || $claim->lease === null || $claim->lease === '') {
+        if ($claim->outcome !== ClaimOutcomeEnum::New || $claim->lease === null || $claim->lease === '') {
             return;
         }
 
@@ -317,7 +361,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStore
      */
     private function leaseToFinish(IdempotencyClaim $claim, string $notNewMessage): string
     {
-        if ($claim->outcome !== ClaimOutcome::New) {
+        if ($claim->outcome !== ClaimOutcomeEnum::New) {
             throw new IdempotencyStoreException($notNewMessage);
         }
 
@@ -405,11 +449,11 @@ final class DatabaseIdempotencyStore implements IdempotencyStore
         // A completed row without a status code means the handler ran but the response
         // could not be stored (sealed): never re-execute (issue #123).
         if (! is_numeric($status)) {
-            return new IdempotencyClaim(ClaimOutcome::NotReplayable, null, null, $scope, $key);
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         if (($row['fingerprint'] ?? null) !== $fingerprint) {
-            return new IdempotencyClaim(ClaimOutcome::Mismatch, null, null, $scope, $key);
+            return new IdempotencyClaim(ClaimOutcomeEnum::Mismatch, null, null, $scope, $key);
         }
 
         $headersJson = $row['headers_json'] ?? null;
@@ -422,7 +466,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStore
             is_string($body) ? $body : '',
         );
 
-        return new IdempotencyClaim(ClaimOutcome::Replay, $replay, null, $scope, $key);
+        return new IdempotencyClaim(ClaimOutcomeEnum::Replay, $replay, null, $scope, $key);
     }
 
     /**

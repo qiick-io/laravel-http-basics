@@ -10,7 +10,7 @@ namespace Qiick\HttpBasics\Idempotency;
 final readonly class IdempotencyClaim
 {
     public function __construct(
-        public ClaimOutcome $outcome,
+        public ClaimOutcomeEnum $outcome,
         public ?ReplayableResponse $replay,
         /** Opaque owner token bound to the lock/marker; required for New claims. */
         public ?string $lease,

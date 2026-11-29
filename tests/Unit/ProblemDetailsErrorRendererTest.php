@@ -5,23 +5,23 @@ declare(strict_types=1);
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Contracts\ErrorRenderer;
-use Qiick\HttpBasics\Errors\ErrorCode;
+use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Errors\ErrorCodeEnum;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\FrameworkErrorCodeResolver;
 use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
-use Qiick\HttpBasics\Errors\ProblemInstanceResolver;
-use Qiick\HttpBasics\Idempotency\FleetErrorRenderer;
+use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
-use Qiick\HttpBasics\Locale\MachineDoorClassifier;
+use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
+use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 
 it('renders about:blank problem details with fleet error extension by default', function (): void {
-    $renderer = new ProblemDetailsErrorRenderer(new FleetErrorRenderer);
-    $rejection = new IdempotencyRejection(ErrorCode::IdempotencyKeyRequired, 400);
+    $renderer = new ProblemDetailsErrorRenderer(new JsonErrorRenderer);
+    $rejection = new IdempotencyRejection(ErrorCodeEnum::IdempotencyKeyRequired, 400);
     $response = $renderer->render($rejection, Request::create('/api/widgets', 'POST'));
 
     expect($response->headers->get('Content-Type'))->toStartWith('application/problem+json')
@@ -35,7 +35,7 @@ it('renders about:blank problem details with fleet error extension by default', 
 });
 
 it('uses the problem type base URI and optional instance resolver', function (): void {
-    $instances = new class implements ProblemInstanceResolver
+    $instances = new class implements ProblemInstanceResolverContract
     {
         public function instance(Request $request, string $errorCode): ?string
         {
@@ -66,12 +66,12 @@ it('uses the problem type base URI and optional instance resolver', function ():
     };
 
     $renderer = new ProblemDetailsErrorRenderer(
-        new FleetErrorRenderer,
+        new JsonErrorRenderer,
         'https://example.test/problems/?x=1#frag',
         $instances,
         $translator,
     );
-    $rejection = new IdempotencyRejection(ErrorCode::IdempotencyInProgress, 409, ['Retry-After' => '30']);
+    $rejection = new IdempotencyRejection(ErrorCodeEnum::IdempotencyInProgress, 409, ['Retry-After' => '30']);
     $response = $renderer->render($rejection, Request::create('/api/widgets', 'POST'));
 
     expect($response->getData(true))->toMatchArray([
@@ -84,11 +84,11 @@ it('uses the problem type base URI and optional instance resolver', function ():
         ->and($response->headers->get('Retry-After'))->toBe('30');
 
     $trailingSlash = new ProblemDetailsErrorRenderer(
-        new FleetErrorRenderer,
+        new JsonErrorRenderer,
         'https://example.test/problems/',
     );
     $slashResponse = $trailingSlash->render(
-        new IdempotencyRejection(ErrorCode::IdempotencyKeyRequired, 400),
+        new IdempotencyRejection(ErrorCodeEnum::IdempotencyKeyRequired, 400),
         Request::create('/api/widgets', 'POST'),
     );
 
@@ -97,13 +97,13 @@ it('uses the problem type base URI and optional instance resolver', function ():
 
 it('binds the problem details renderer when errors.format is problem_details', function (): void {
     config()->set('http-basics.errors.format', 'problem_details');
-    $this->app->forgetInstance(ErrorRenderer::class);
+    $this->app->forgetInstance(ErrorRendererContract::class);
 
-    $renderer = app(ErrorRenderer::class);
+    $renderer = app(ErrorRendererContract::class);
     expect($renderer)->toBeInstanceOf(ProblemDetailsErrorRenderer::class);
 
     $response = $renderer->render(
-        new IdempotencyRejection(ErrorCode::IdempotencyPayloadMismatch, 422),
+        new IdempotencyRejection(ErrorCodeEnum::IdempotencyPayloadMismatch, 422),
         Request::create('/api/widgets', 'POST'),
     );
 
@@ -112,10 +112,10 @@ it('binds the problem details renderer when errors.format is problem_details', f
 });
 
 it('rewrites augmentor JSON ≥400 as problem details for every framework mapping', function (Throwable $exception, int $status, string $error): void {
-    $problems = new ProblemDetailsErrorRenderer(new FleetErrorRenderer);
+    $problems = new ProblemDetailsErrorRenderer(new JsonErrorRenderer);
     $callback = ExceptionErrorCodeAugmenter::callback(
         new FrameworkErrorCodeResolver,
-        new MachineDoorClassifier(['api/*']),
+        new ApiRouteClassifier(['api/*']),
         problemDetails: $problems,
     );
 
@@ -138,13 +138,13 @@ it('rewrites augmentor JSON ≥400 as problem details for every framework mappin
     'too_many_requests' => [new TooManyRequestsHttpException, 429, 'too_many_requests'],
 ]);
 
-it('renders every documented ErrorCode under both fleet and problem_details shapes', function (): void {
-    $fleet = new FleetErrorRenderer;
+it('renders every documented ErrorCodeEnum under both fleet and problem_details shapes', function (): void {
+    $fleet = new JsonErrorRenderer;
     $problems = new ProblemDetailsErrorRenderer($fleet);
     $request = Request::create('/api/widgets', 'POST');
 
-    foreach (ErrorCode::cases() as $code) {
-        if (! str_starts_with($code->value, 'idempotency_') && $code !== ErrorCode::ValidationFailed) {
+    foreach (ErrorCodeEnum::cases() as $code) {
+        if (! str_starts_with($code->value, 'idempotency_') && $code !== ErrorCodeEnum::ValidationFailed) {
             $fleetBody = new JsonResponse(['message' => $code->documentation()], 400);
             $asProblem = $problems->fromFleetJson($fleetBody, $code->value, $request);
 
@@ -156,10 +156,10 @@ it('renders every documented ErrorCode under both fleet and problem_details shap
         }
 
         $status = match ($code) {
-            ErrorCode::IdempotencyInProgress => 409,
-            ErrorCode::IdempotencyPayloadMismatch, ErrorCode::ValidationFailed => 422,
-            ErrorCode::IdempotencyUnsupportedMedia => 415,
-            ErrorCode::IdempotencyUnavailable => 503,
+            ErrorCodeEnum::IdempotencyInProgress => 409,
+            ErrorCodeEnum::IdempotencyPayloadMismatch, ErrorCodeEnum::ValidationFailed => 422,
+            ErrorCodeEnum::IdempotencyUnsupportedMedia => 415,
+            ErrorCodeEnum::IdempotencyUnavailable => 503,
             default => 400,
         };
 
@@ -177,8 +177,8 @@ it('renders every documented ErrorCode under both fleet and problem_details shap
 it('rewrites from status 400 and leaves anything below it alone', function (): void {
     $callback = ExceptionErrorCodeAugmenter::callback(
         new FrameworkErrorCodeResolver,
-        new MachineDoorClassifier(['api/*']),
-        new ProblemDetailsErrorRenderer(new FleetErrorRenderer),
+        new ApiRouteClassifier(['api/*']),
+        new ProblemDetailsErrorRenderer(new JsonErrorRenderer),
     );
     $request = Request::create('/api/widgets');
 
@@ -194,7 +194,7 @@ it('rewrites from status 400 and leaves anything below it alone', function (): v
 });
 
 it('omits an empty instance', function (?string $instance): void {
-    $renderer = new ProblemDetailsErrorRenderer(new FleetErrorRenderer, instances: new readonly class($instance) implements ProblemInstanceResolver
+    $renderer = new ProblemDetailsErrorRenderer(new JsonErrorRenderer, instances: new readonly class($instance) implements ProblemInstanceResolverContract
     {
         public function __construct(private ?string $instance) {}
 

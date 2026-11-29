@@ -10,7 +10,7 @@ declare(strict_types=1);
 
 use Illuminate\Cache\ArrayStore;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\ClaimOutcome;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyClaim;
 use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
@@ -90,7 +90,7 @@ it('still abandons normally once the cache works', function (): void {
 
     // A New claim right away means the marker is gone and the lock is free.
     expect($repository->get($scope->cacheKey('k')))->toBeNull()
-        ->and($store->claim($scope, 'k', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::New);
+        ->and($store->claim($scope, 'k', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('leaves a foreign marker and its lock alone on abandon', function (): void {
@@ -98,7 +98,7 @@ it('leaves a foreign marker and its lock alone on abandon', function (): void {
     $now = new DateTimeImmutable;
     $store->claim($scope, 'k', 'fp', $now, idempotencyContext());
 
-    $store->abandon(new IdempotencyClaim(ClaimOutcome::New, null, 'someone-else', $scope, 'k'), $now);
+    $store->abandon(new IdempotencyClaim(ClaimOutcomeEnum::New, null, 'someone-else', $scope, 'k'), $now);
 
     expect($repository->get($scope->cacheKey('k')))->toBeArray()
         ->and(isLockFree($repository, $scope, 'k'))->toBeFalse();

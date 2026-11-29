@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Cors\AllowedOriginsResolver;
+use Qiick\HttpBasics\Cors\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Cors\ConfigureCorsMiddleware;
 use Qiick\HttpBasics\Cors\CorsConfigValidator;
 use Qiick\HttpBasics\Cors\CorsHeaderCatalog;
@@ -93,7 +93,7 @@ it('writes allowed origins before HandleCors so Fruitcake reflects them', functi
         'supports_credentials' => false,
     ]);
 
-    $resolver = new class implements AllowedOriginsResolver
+    $resolver = new class implements AllowedOriginsResolverContract
     {
         public function origins(Request $request): ?array
         {

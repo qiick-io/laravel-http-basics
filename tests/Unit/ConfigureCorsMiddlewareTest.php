@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Cors\AllowedOriginsResolver;
+use Qiick\HttpBasics\Cors\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Cors\ConfigureCorsMiddleware;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -12,7 +12,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 function corsMiddlewareReturning(?array $resolvedOrigins): ConfigureCorsMiddleware
 {
-    return new ConfigureCorsMiddleware(new readonly class($resolvedOrigins) implements AllowedOriginsResolver
+    return new ConfigureCorsMiddleware(new readonly class($resolvedOrigins) implements AllowedOriginsResolverContract
     {
         /**
          * @param  list<mixed>|null  $resolvedOrigins

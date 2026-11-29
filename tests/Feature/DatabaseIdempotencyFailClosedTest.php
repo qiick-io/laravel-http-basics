@@ -7,7 +7,7 @@ use Illuminate\Cache\Repository;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Qiick\HttpBasics\Idempotency\ClaimOutcome;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
@@ -96,7 +96,7 @@ it('complete() seals unreplayable on QueryException so a retry never re-claims N
         ->and($row->status_code)->toBeNull();
 
     $again = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($again->outcome)->toBe(ClaimOutcome::NotReplayable)
+    expect($again->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
         ->and(DB::table('idempotency_records')->count())->toBe(1);
 });
 
@@ -112,7 +112,7 @@ it('treats expired completed rows as absent so keys do not replay forever', func
     DB::table('idempotency_records')->update(['expires_at' => $now->modify('-1 second')]);
 
     $again = $store->claim($scope, $key, 'fp', $now->modify('+2 days'), idempotencyContext());
-    expect($again->outcome)->toBe(ClaimOutcome::New);
+    expect($again->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('pruneExpired deletes rows past expires_at', function (): void {
@@ -152,7 +152,7 @@ it('keeps a key unreplayable when the database rejects both the response and the
     DB::statement('DROP TRIGGER idempotency_reject_every_update');
     $cache->getStore()->lock($scope->cacheKey($key).':lock', 0)->forceRelease();
 
-    expect($store->claim($scope, $key, 'fp', $now->modify('+1 hour'), idempotencyContext())->outcome)->toBe(ClaimOutcome::NotReplayable);
+    expect($store->claim($scope, $key, 'fp', $now->modify('+1 hour'), idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 });
 
 it('says so when neither the database nor the cache can seal the key', function (): void {

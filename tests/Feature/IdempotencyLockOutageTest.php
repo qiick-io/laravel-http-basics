@@ -13,9 +13,9 @@ use Illuminate\Cache\Repository;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\ClaimOutcome;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
@@ -31,7 +31,7 @@ beforeEach(function (): void {
 });
 
 /**
- * @return array{IdempotencyStore, FaultyLockStore}
+ * @return array{IdempotencyStoreContract, FaultyLockStore}
  */
 function lockOutageStore(string $kind): array
 {
@@ -71,9 +71,9 @@ it('finishes a claim even when its lock cannot be released', function (string $k
     $outcome = $store->claim($scope, 'k', 'fp', $now->modify('+1 minute'), idempotencyContext())->outcome;
 
     expect($outcome)->toBe(match ($finish) {
-        'complete' => ClaimOutcome::Replay,
-        'seal' => ClaimOutcome::NotReplayable,
-        'abandon' => ClaimOutcome::New,
+        'complete' => ClaimOutcomeEnum::Replay,
+        'seal' => ClaimOutcomeEnum::NotReplayable,
+        'abandon' => ClaimOutcomeEnum::New,
     });
 })->with(['cache', 'database'])->with(['complete', 'seal', 'abandon']);
 
@@ -97,7 +97,7 @@ it('re-checks the sealed marker once it holds the lock', function (string $kind)
         : new DatabaseIdempotencyStore(DB::connection(), $cache, 'idempotency_records', 3600, 30, 5);
     $scope = new IdempotencyScope('b', 'POST', '/x');
 
-    expect($store->claim($scope, 'k', 'fp', new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcome::NotReplayable)
+    expect($store->claim($scope, 'k', 'fp', new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
         // The lock is released for whoever comes next.
         ->and($cache->getStore()->lock($scope->cacheKey('k').':lock', 1, 'probe')->get())->toBeTrue();
 })->with(['cache', 'database']);
@@ -134,5 +134,5 @@ it('answers a sealed key at once, even while another request holds its lock', fu
     (new SealedKeyMarker($cache, 3600))->mark($scope, 'k');
     $cache->getStore()->lock($scope->cacheKey('k').':lock', 30, 'other-request')->get();
 
-    expect($store->claim($scope, 'k', 'fp', new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcome::NotReplayable);
+    expect($store->claim($scope, 'k', 'fp', new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 })->with(['cache', 'database']);

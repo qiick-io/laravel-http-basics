@@ -17,13 +17,10 @@ PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Acti
 Shared HTTP runtime for qiick Laravel products: trusted `X-Request-Id`,
 Accept-Language / `Content-Language` negotiation, configurable security headers,
 and `Idempotency-Key` (middleware + store). Thin helpers for fleet `error`
-augmentation and machine-door JSON classification — without owning product error
+augmentation and API route JSON classification — without owning product error
 enums.
 
-Part of the qiick fleet. Binding design:
-`projects/qiick/packages/laravel-http-basics-design.md` in the knowledge base
-(overlays: `decisions/2026-11-20-fleet-contracts.md`,
-`decisions/2026-11-20-core-hardening.md`, `conventions/standards-register.md`).
+Part of the qiick fleet.
 
 ## Status
 
@@ -56,28 +53,28 @@ idempotency stores and exits with status 1 when a check fails.
 
 ```php
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
-use Qiick\HttpBasics\Errors\MachineDoorJson;
+use Qiick\HttpBasics\Errors\ApiRouteJson;
 
-// shouldRenderJsonWhen — machine doors only
-$exceptions->shouldRenderJsonWhen(MachineDoorJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
+// shouldRenderJsonWhen — API routes only
+$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
 
-// respond() — add top-level `error` on machine-door JSON ≥400, never overwrite.
+// respond() — add top-level `error` on API route JSON ≥400, never overwrite.
 $exceptions->respond(fn ($response, $exception, $request) => app(ExceptionErrorCodeAugmenter::class)
     ->respond($response, $exception, $request));
 ```
 
 With `http-basics.errors.format=problem_details` (chosen once per product), the
-same binding renders every machine-door error response as RFC 9457
+same binding renders every API route error response as RFC 9457
 `application/problem+json`, an HTML error page included: `type` (`about:blank`,
 or `problem_type_base_uri` plus the code), `title`, `status`, `detail` (the fleet
-`message`), and `instance` when a `ProblemInstanceResolver` is bound. Every other
+`message`), and `instance` when a `ProblemInstanceResolverContract` is bound. Every other
 fleet member stays as an extension member: `error` (a product's own code is
 kept), `errors`, `documentation_url`. Status and headers (`Retry-After`,
 `Allow`) are kept. The golden shapes are in `tests/Feature/golden/problem-details/`.
 
-Idempotency refusals already use `ErrorRenderer` with translated `message` and a
-stable `error` code from the shared `ErrorCode` enum (see `docs/error-codes.md`).
-The augmentor covers framework and product exceptions the same way.
+Idempotency refusals already use `ErrorRendererContract` with translated `message` and a
+stable `error` code from the shared `ErrorCodeEnum` (see `docs/error-codes.md`).
+The augmenter covers framework and product exceptions the same way.
 
 ### Request id (landed)
 
@@ -123,7 +120,7 @@ use Qiick\HttpBasics\Locale\LocaleNegotiator;
         SetLocaleMiddleware::class,
     ]);
 
-    // API / machine doors: Accept-Language negotiation only (no cookie).
+    // API routes: Accept-Language negotiation only (no cookie).
     $middleware->api(append: [
         SetLocaleMiddleware::class,
     ]);
@@ -137,9 +134,9 @@ use Qiick\HttpBasics\Locale\LocaleNegotiator;
 app(LocaleNegotiator::class)->applyPrincipalLocale($request, $principal->locale);
 ```
 
-Default machine doors include `api` and `api/*` (so `/api` itself negotiates).
-`Vary: Accept-Language` is set whenever that header was **read** on a machine
-door, not only when it won.
+Default API routes include `api` and `api/*` (so `/api` itself negotiates).
+`Vary: Accept-Language` is set whenever that header was **read** on an API
+route, not only when it won.
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
@@ -157,7 +154,7 @@ use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
 
 // bootstrap/app.php — prepend globally so 401/404/405/419/429/503 and
 // maintenance responses carry nosniff / Referrer / Permissions (and web XFO +
-// CSP). Machine doors stay baseline-only.
+// CSP). API routes stay baseline-only.
 $middleware->prepend(SetSecurityHeadersMiddleware::class);
 ```
 
@@ -170,11 +167,11 @@ $middleware->prepend(SetSecurityHeadersMiddleware::class);
 | `HTTP_BASICS_CSP_PROFILE` | `vite` | `vite`, or `strict` for the ASVS 5.0 Level 2 policy (below). |
 | `HTTP_BASICS_CSP_NONCE` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. The `strict` profile turns it on by itself. |
 | `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs the nonce (`HTTP_BASICS_CSP_NONCE=true` or the `strict` profile), checked at boot. |
-| `HTTP_BASICS_HSTS_MAX_AGE` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
-| `HTTP_BASICS_BASELINE_ON_API` | `true` | Machine doors still get nosniff / Referrer / Permissions. |
+| `HTTP_BASICS_HSTS_MAX_AGE_SECONDS` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
+| `HTTP_BASICS_BASELINE_ON_API_ROUTES` | `true` | API routes still get nosniff / Referrer / Permissions. |
 
 With `HTTP_BASICS_CSP_NONCE=true` the middleware takes the request's nonce from
-`CspNonceProvider` before the handler runs and hands it to `Vite::useCspNonce()`, so
+`CspNonceProviderContract` before the handler runs and hands it to `Vite::useCspNonce()`, so
 every tag `@vite` renders carries it. Other inline scripts need the same nonce
 (`nonce="{{ Vite::cspNonce() }}"`) or a hash in `security.csp.script_hashes`.
 `'unsafe-inline'` stays in `script-src` only as the fallback for pre-CSP2 browsers,
@@ -232,11 +229,11 @@ left as it is. To relax one route (a third-party widget, a
 legacy page), set the attribute on that request and send the route's own policy:
 
 ```php
-use Qiick\HttpBasics\Security\CspNonceProvider;
+use Qiick\HttpBasics\Security\CspNonceProviderContract;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 
 $request->attributes->set(SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE, true);
-$nonce = app(CspNonceProvider::class)->nonceFor($request);
+$nonce = app(CspNonceProviderContract::class)->nonceFor($request);
 
 return response()->view('legacy.widget', ['nonce' => $nonce])
     ->header('Content-Security-Policy', "script-src 'nonce-{$nonce}' 'strict-dynamic' https://widgets.example; object-src 'none'; base-uri 'none'");
@@ -263,7 +260,7 @@ replaced. Under the `vite` profile, if the response already has **either**
 ### Idempotency (landed)
 
 ```php
-use Qiick\HttpBasics\Contracts\CredentialBucketResolver;
+use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 
 // Per route, after throttle / auth / scope / cost:
@@ -273,14 +270,14 @@ Route::post('/api/items', ...)->middleware(HandleIdempotencyMiddleware::class);
 Route::post('/api/keys', ...)->middleware(HandleIdempotencyMiddleware::class.':replayable=false');
 
 // Product bucket from server state (never request input):
-app()->bind(CredentialBucketResolver::class, MyCredentialBucketResolver::class);
+app()->bind(CredentialBucketResolverContract::class, MyCredentialBucketResolver::class);
 ```
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
 | `HTTP_BASICS_IDEMPOTENCY_STORE` | `cache` | `cache` or `database` (see `docs/reference-schema.md`). |
-| `HTTP_BASICS_IDEMPOTENCY_TTL` | `86400` | Completed record TTL from completion time, up to 24 hours. Must be greater than `lock_ttl_seconds` so the record outlives the active lock. |
-| `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL` | `60` | Must be > `max_handler_seconds`. |
+| `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS` | `86400` | Completed record TTL from completion time, up to 24 hours. Must be greater than `lock_ttl_seconds` so the record outlives the active lock. |
+| `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS` | `60` | Must be > `max_handler_seconds`. |
 | `HTTP_BASICS_IDEMPOTENCY_KEY_FORMAT` | `uuid` | `uuid` or `sf-string`. Both read the RFC 9651 String of draft-ietf-httpapi-idempotency-key-header-09 (`"8e03…"`, quotes and `\"` / `\\` escapes removed before storage) or the same key bare; `uuid` then requires a UUID. |
 | `HTTP_BASICS_IDEMPOTENCY_ANON_ENABLED` | `false` | Public writes via HMAC bucket (`ip`, `user_agent`, `route`). |
 | `HTTP_BASICS_IDEMPOTENCY_ANON_SECRET` | — | Required ≥32 bytes when anon is enabled. |
@@ -297,7 +294,7 @@ path live in the fingerprint. Reusing a key on another route therefore answers
 `idempotency_payload_mismatch` (or 409 while the first is in flight); it never
 replays another route's response. Clients should send a fresh key per operation.
 
-A custom `IdempotencyStore` receives an `IdempotencyContext` with every claim: the
+A custom `IdempotencyStoreContract` receives an `IdempotencyContext` with every claim: the
 key format, the fingerprint version, the request id, and room for a trace id, a
 credential public id and namespaced metadata. The database store writes them to the
 record (see `docs/reference-schema.md`). The cache store keeps only what a replay needs
@@ -336,7 +333,7 @@ pruning succeeds. If the product owns the schedule, set
 more recently than the specified number of hours. `model:prune` against
 `Qiick\HttpBasics\Idempotency\IdempotencyRecord` can also prune expired records.
 
-On machine doors the fingerprint includes the locale the response is served in, so
+On API routes the fingerprint includes the locale the response is served in, so
 a retry that negotiates to the same locale replays (`it-CH,it;q=0.9` and `it`; an
 unsupported `fr`, no header and `en` when `en` is the default). The database store
 treats an `expires_at` it cannot read as never expiring, so such a row keeps
@@ -414,14 +411,14 @@ after existing keys have expired.
 | Anonymous bucket | Best-effort de-duplication, **not** an identity boundary; HMAC secret rotatable (rotation invalidates anon records); depends on TrustProxies. |
 | Secret replay | Route `replayable=false` + header deny-list + text/JSON only; API-key issuance must be non-replayable. |
 | Retry storms / double execution | 409 while lock held; lease-conditional complete. A cache store that evicts or loses the in-progress marker or the `:sealed` entry (an LRU cache under memory pressure, a restart without persistence) lets a retry run the handler again: use a shared, persistent cache (Redis with persistence and no eviction of these keys) or the database store for idempotency. Config requires `max_handler_seconds` **strictly less than** store `lock_ttl_seconds` so a route cannot claim a handler budget that outlives the lock. Soft overrun remains possible: `max_handler_seconds` is checked **after** `$next` returns, so a hung or wall-clock-skewed handler can still hold the request past lock expiry; once the lock and `stale_after` elapse, another worker may claim `New` (crash-recovery takeover by design). Bound handlers and keep lock TTL above real p99 latency. |
-| Cache poisoning | `Vary: Accept-Language` whenever Accept-Language was read on a machine door; authenticated responses documented `Cache-Control: private`. |
+| Cache poisoning | `Vary: Accept-Language` whenever Accept-Language was read on an API route; authenticated responses documented `Cache-Control: private`. |
 | Proxy trust | Same configured proxies as TrustProxies, evaluated independently of middleware order / request static state. |
 
 ## CORS (fleet)
 
 Use Laravel's `HandleCors` (Fruitcake). Prepend
 `Qiick\HttpBasics\Cors\ConfigureCorsMiddleware` so a product
-`AllowedOriginsResolver` can overwrite `cors.allowed_origins` per request
+`AllowedOriginsResolverContract` can overwrite `cors.allowed_origins` per request
 (externa's pattern). With `supports_credentials` true, the provider refuses to
 boot on any origin containing `*`, any `allowed_origins_patterns` entry, and
 `*` in `allowed_headers` or `exposed_headers`. That includes subdomain
@@ -450,7 +447,7 @@ in the product.
 `Qiick\HttpBasics\Uploads\UploadValidator` (or the `SafeUpload` rule) checks an
 upload against `http-basics.uploads.contexts.<context>`: the hard floor on every
 filename suffix and on the sniffed MIME, the extension and MIME allowlists,
-`max_bytes`, magic bytes, the archive budget, and the bound `MalwareScanner`.
+`max_bytes`, magic bytes, the archive budget, and the bound `MalwareScannerContract`.
 The storage name is a random id plus an extension chosen from the sniffed MIME,
 never the client suffix.
 
@@ -533,8 +530,8 @@ composer analyse   # PHPStan level max
 ```
 
 No `composer.lock` is committed (library). CI resolves with `--prefer-lowest` and
-stable across PHP 8.3/8.4/8.5 × Laravel 12/13. Mutation targets from the design
-run with `pest --mutate` (per-class MSI ≥ 95%).
+stable across PHP 8.3/8.4/8.5 × Laravel 12/13. Every changed source class
+runs through `pest --mutate` (per-class MSI ≥ 95%).
 
 ## Public API
 

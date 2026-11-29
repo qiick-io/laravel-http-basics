@@ -3,15 +3,15 @@
 declare(strict_types=1);
 
 use Illuminate\Http\Request;
+use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Qiick\HttpBasics\Locale\LocaleNegotiator;
 use Qiick\HttpBasics\Locale\LocaleResolution;
-use Qiick\HttpBasics\Locale\LocaleSource;
-use Qiick\HttpBasics\Locale\MachineDoorClassifier;
+use Qiick\HttpBasics\Locale\LocaleSourceEnum;
 use Qiick\HttpBasics\Testing\ArraySupportedLocales;
 use Qiick\HttpBasics\Testing\FixedDefaultLocaleResolver;
 
 it('defaults a locale resolution to having read no Accept-Language header', function (): void {
-    expect((new LocaleResolution('en', LocaleSource::Fallback))->didReadAcceptLanguage)->toBeFalse();
+    expect((new LocaleResolution('en', LocaleSourceEnum::Fallback))->didReadAcceptLanguage)->toBeFalse();
 });
 
 function makeNegotiator(
@@ -25,7 +25,7 @@ function makeNegotiator(
     return new LocaleNegotiator(
         new ArraySupportedLocales($supported),
         new FixedDefaultLocaleResolver($default),
-        new MachineDoorClassifier($doors),
+        new ApiRouteClassifier($doors),
         'locale',
         $fallback,
         $maxHeaderBytes,
@@ -39,6 +39,7 @@ function machineRequest(string $path = '/api/items', array $headers = []): Reque
     // Symfony Request::create injects a default Accept-Language; drop it unless
     // the test sets one explicitly so "absent header" cases are real.
     $request->headers->remove('Accept-Language');
+
     foreach ($headers as $name => $value) {
         $request->headers->set($name, $value);
     }
@@ -50,6 +51,7 @@ function webRequest(array $headers = []): Request
 {
     $request = Request::create('/dashboard', 'GET');
     $request->headers->remove('Accept-Language');
+
     foreach ($headers as $name => $value) {
         $request->headers->set($name, $value);
     }
@@ -57,14 +59,14 @@ function webRequest(array $headers = []): Request
     return $request;
 }
 
-it('honours q-values and ignores q=0 on machine doors', function (): void {
+it('honours q-values and ignores q=0 on API routes', function (): void {
     $negotiator = makeNegotiator();
     $request = machineRequest(headers: ['Accept-Language' => 'de;q=0,en;q=0.9']);
 
     $resolution = $negotiator->resolve($request);
 
     expect($resolution->locale)->toBe('en')
-        ->and($resolution->source)->toBe(LocaleSource::Header)
+        ->and($resolution->source)->toBe(LocaleSourceEnum::Header)
         ->and($resolution->didReadAcceptLanguage)->toBeTrue();
 });
 
@@ -92,7 +94,7 @@ it('treats an oversize Accept-Language as absent but still marks it read', funct
 
     $resolution = $negotiator->resolve($request);
 
-    expect($resolution->source)->not->toBe(LocaleSource::Header)
+    expect($resolution->source)->not->toBe(LocaleSourceEnum::Header)
         ->and($resolution->locale)->toBe('en')
         ->and($resolution->didReadAcceptLanguage)->toBeTrue();
 });
@@ -107,6 +109,7 @@ it('still accepts an Accept-Language of exactly maxHeaderBytes', function (): vo
 
 it('treats too many language ranges as absent', function (): void {
     $ranges = [];
+
     for ($i = 0; $i < 25; $i++) {
         $ranges[] = 'xx'.$i.';q=0.5';
     }
@@ -115,13 +118,14 @@ it('treats too many language ranges as absent', function (): void {
 
     $resolution = $negotiator->resolve($request);
 
-    expect($resolution->source)->toBe(LocaleSource::Default)
+    expect($resolution->source)->toBe(LocaleSourceEnum::Default)
         ->and($resolution->didReadAcceptLanguage)->toBeTrue();
 });
 
 it('counts ranges before dedupe for the maxLanguages cap', function (): void {
     // 16 raw ranges, but only 8 unique tags after dedupe — still over a cap of 15.
     $ranges = [];
+
     for ($i = 0; $i < 8; $i++) {
         $ranges[] = 'xx'.$i.';q=0.1';
         $ranges[] = 'xx'.$i.';q=0.9';
@@ -129,11 +133,12 @@ it('counts ranges before dedupe for the maxLanguages cap', function (): void {
     $negotiator = makeNegotiator(supported: ['en', 'de'], maxLanguages: 15);
     $request = machineRequest(headers: ['Accept-Language' => implode(',', $ranges).',de;q=1']);
 
-    expect($negotiator->resolve($request)->source)->toBe(LocaleSource::Default);
+    expect($negotiator->resolve($request)->source)->toBe(LocaleSourceEnum::Default);
 });
 
 it('still accepts exactly maxLanguages ranges', function (): void {
     $ranges = [];
+
     for ($i = 0; $i < 19; $i++) {
         $ranges[] = 'xx'.$i.';q=0.1';
     }
@@ -148,10 +153,10 @@ it('matches de-DE to available de and rejects case-folded EN', function (): void
     $negotiator = makeNegotiator(['en', 'de']);
 
     $de = $negotiator->resolve(machineRequest(headers: ['Accept-Language' => 'de-DE']));
-    expect($de->locale)->toBe('de')->and($de->source)->toBe(LocaleSource::Header);
+    expect($de->locale)->toBe('de')->and($de->source)->toBe(LocaleSourceEnum::Header);
 
     $enUpper = $negotiator->resolve(machineRequest(headers: ['Accept-Language' => 'EN']));
-    expect($enUpper->source)->not->toBe(LocaleSource::Header);
+    expect($enUpper->source)->not->toBe(LocaleSourceEnum::Header);
 });
 
 it('prefers an exact available locale over an earlier prefix match', function (): void {
@@ -215,7 +220,7 @@ it('treats Q= as case-insensitive', function (): void {
     expect($negotiator->resolve($request)->locale)->toBe('en');
 });
 
-it('prefers Accept-Language over a later principal on machine doors', function (): void {
+it('prefers Accept-Language over a later principal on API routes', function (): void {
     $negotiator = makeNegotiator(['en', 'de']);
     $request = machineRequest(headers: ['Accept-Language' => 'de']);
     $negotiator->resolve($request);
@@ -223,7 +228,7 @@ it('prefers Accept-Language over a later principal on machine doors', function (
     $negotiator->applyPrincipalLocale($request, 'en');
 
     expect($negotiator->current($request)->locale)->toBe('de')
-        ->and($negotiator->current($request)->source)->toBe(LocaleSource::Header);
+        ->and($negotiator->current($request)->source)->toBe(LocaleSourceEnum::Header);
 });
 
 it('applies principal locale when Accept-Language did not win', function (): void {
@@ -234,7 +239,7 @@ it('applies principal locale when Accept-Language did not win', function (): voi
     $negotiator->applyPrincipalLocale($request, 'fr');
 
     expect($negotiator->current($request)->locale)->toBe('fr')
-        ->and($negotiator->current($request)->source)->toBe(LocaleSource::Principal)
+        ->and($negotiator->current($request)->source)->toBe(LocaleSourceEnum::Principal)
         ->and($negotiator->current($request)->didReadAcceptLanguage)->toBeFalse();
 });
 
@@ -257,7 +262,7 @@ it('ignores empty or unsupported principal locales', function (?string $principa
     $negotiator->applyPrincipalLocale($request, $principal);
 
     expect($negotiator->current($request)->locale)->toBe('en')
-        ->and($negotiator->current($request)->source)->toBe(LocaleSource::Default);
+        ->and($negotiator->current($request)->source)->toBe(LocaleSourceEnum::Default);
 })->with([
     'null' => [null],
     'empty' => [''],
@@ -272,7 +277,7 @@ it('applies principal when the stored attribute is not a LocaleResolution', func
     $negotiator->applyPrincipalLocale($request, 'fr');
 
     expect($negotiator->current($request)->locale)->toBe('fr')
-        ->and($negotiator->current($request)->source)->toBe(LocaleSource::Principal);
+        ->and($negotiator->current($request)->source)->toBe(LocaleSourceEnum::Principal);
 });
 
 it('ignores a non-string user locale on web requests', function (): void {
@@ -280,7 +285,7 @@ it('ignores a non-string user locale on web requests', function (): void {
     $request = webRequest();
     $request->setUserResolver(fn () => (object) ['locale' => 123]);
 
-    expect($negotiator->resolve($request)->source)->toBe(LocaleSource::Default);
+    expect($negotiator->resolve($request)->source)->toBe(LocaleSourceEnum::Default);
 });
 
 it('ignores Accept-Language on web requests', function (): void {
@@ -290,7 +295,7 @@ it('ignores Accept-Language on web requests', function (): void {
     $resolution = $negotiator->resolve($request);
 
     expect($resolution->locale)->toBe('en')
-        ->and($resolution->source)->toBe(LocaleSource::Default)
+        ->and($resolution->source)->toBe(LocaleSourceEnum::Default)
         ->and($resolution->didReadAcceptLanguage)->toBeFalse();
 });
 
@@ -302,7 +307,7 @@ it('uses the authenticated user locale on web requests', function (): void {
     $resolution = $negotiator->resolve($request);
 
     expect($resolution->locale)->toBe('de')
-        ->and($resolution->source)->toBe(LocaleSource::Principal);
+        ->and($resolution->source)->toBe(LocaleSourceEnum::Principal);
 });
 
 it('uses the locale cookie on web requests', function (): void {
@@ -313,7 +318,7 @@ it('uses the locale cookie on web requests', function (): void {
     $resolution = $negotiator->resolve($request);
 
     expect($resolution->locale)->toBe('de')
-        ->and($resolution->source)->toBe(LocaleSource::Cookie);
+        ->and($resolution->source)->toBe(LocaleSourceEnum::Cookie);
 });
 
 it('falls back when the configured default is not supported', function (): void {
@@ -327,7 +332,7 @@ it('falls back when the configured default is not supported', function (): void 
 
     // Must return fallback `de`, not fall through to `en`.
     expect($resolution->locale)->toBe('de')
-        ->and($resolution->source)->toBe(LocaleSource::Fallback);
+        ->and($resolution->source)->toBe(LocaleSourceEnum::Fallback);
 });
 
 it('falls through to en then the first supported locale', function (): void {
@@ -342,7 +347,7 @@ it('does not treat a bare language letter as a prefix of a longer tag', function
     $negotiator = makeNegotiator(['en', 'fr']);
     $request = machineRequest(headers: ['Accept-Language' => 'f']);
 
-    expect($negotiator->resolve($request)->source)->not->toBe(LocaleSource::Header);
+    expect($negotiator->resolve($request)->source)->not->toBe(LocaleSourceEnum::Header);
 });
 
 it('current() re-resolves when no attribute is stored yet', function (): void {
@@ -356,7 +361,7 @@ it('does not treat den as a prefix of de without a hyphen boundary', function ()
     $negotiator = makeNegotiator(['en', 'de']);
     $request = machineRequest(headers: ['Accept-Language' => 'den']);
 
-    expect($negotiator->resolve($request)->source)->not->toBe(LocaleSource::Header);
+    expect($negotiator->resolve($request)->source)->not->toBe(LocaleSourceEnum::Header);
 });
 
 it('orders by q so a later higher-q tag wins over insertion order', function (): void {
@@ -408,14 +413,14 @@ it('falls back when supported locales are empty', function (): void {
     $resolution = $negotiator->resolve(machineRequest());
 
     expect($resolution->locale)->toBe('zz')
-        ->and($resolution->source)->toBe(LocaleSource::Fallback);
+        ->and($resolution->source)->toBe(LocaleSourceEnum::Fallback);
 });
 
 it('ignores Accept-Language when the supported list is empty', function (): void {
     $negotiator = makeNegotiator(supported: [], default: 'en', fallback: 'en');
     $request = machineRequest(headers: ['Accept-Language' => 'de']);
 
-    expect($negotiator->resolve($request)->source)->toBe(LocaleSource::Fallback)
+    expect($negotiator->resolve($request)->source)->toBe(LocaleSourceEnum::Fallback)
         ->and($negotiator->resolve($request)->didReadAcceptLanguage)->toBeTrue();
 });
 
@@ -424,7 +429,7 @@ it('ignores a non-object user resolver on web requests', function (): void {
     $request = webRequest();
     $request->setUserResolver(fn () => 'not-an-object');
 
-    expect($negotiator->resolve($request)->source)->toBe(LocaleSource::Default);
+    expect($negotiator->resolve($request)->source)->toBe(LocaleSourceEnum::Default);
 });
 
 it('ignores an empty-string user locale on web requests', function (): void {
@@ -432,7 +437,7 @@ it('ignores an empty-string user locale on web requests', function (): void {
     $request = webRequest();
     $request->setUserResolver(fn () => (object) ['locale' => '']);
 
-    expect($negotiator->resolve($request)->source)->toBe(LocaleSource::Default);
+    expect($negotiator->resolve($request)->source)->toBe(LocaleSourceEnum::Default);
 });
 
 it('treats an empty user locale as absent even when an empty locale is supported', function (): void {
@@ -443,7 +448,7 @@ it('treats an empty user locale as absent even when an empty locale is supported
 
     $resolution = $negotiator->resolve($request);
 
-    expect($resolution->source)->toBe(LocaleSource::Default)
+    expect($resolution->source)->toBe(LocaleSourceEnum::Default)
         ->and($resolution->locale)->toBe('en');
 });
 
@@ -451,7 +456,7 @@ it('drops a lone q=0 range instead of treating it as a match', function (): void
     $negotiator = makeNegotiator(['en', 'de']);
     $request = machineRequest(headers: ['Accept-Language' => 'de;q=0']);
 
-    expect($negotiator->resolve($request)->source)->not->toBe(LocaleSource::Header)
+    expect($negotiator->resolve($request)->source)->not->toBe(LocaleSourceEnum::Header)
         ->and($negotiator->resolve($request)->didReadAcceptLanguage)->toBeTrue();
 });
 
@@ -473,15 +478,15 @@ it('ignores a star-only Accept-Language when nothing is supported', function ():
     $negotiator = makeNegotiator(supported: [], default: 'en', fallback: 'en');
     $request = machineRequest(headers: ['Accept-Language' => '*']);
 
-    expect($negotiator->resolve($request)->source)->toBe(LocaleSource::Fallback);
+    expect($negotiator->resolve($request)->source)->toBe(LocaleSourceEnum::Fallback);
 });
 
-it('treats /api itself as a machine door', function (): void {
+it('treats /api itself as an API route', function (): void {
     $negotiator = makeNegotiator(['en', 'de']);
     $request = machineRequest('/api', ['Accept-Language' => 'de']);
 
     expect($negotiator->resolve($request)->locale)->toBe('de')
-        ->and($negotiator->resolve($request)->source)->toBe(LocaleSource::Header);
+        ->and($negotiator->resolve($request)->source)->toBe(LocaleSourceEnum::Header);
 });
 
 it('does not mark didReadAcceptLanguage when the header is absent', function (): void {
@@ -495,7 +500,7 @@ it('uses constructor defaults for maxHeaderBytes and maxLanguages', function ():
     $negotiator = new LocaleNegotiator(
         new ArraySupportedLocales(['en', 'de']),
         new FixedDefaultLocaleResolver('en'),
-        new MachineDoorClassifier(['api', 'api/*']),
+        new ApiRouteClassifier(['api', 'api/*']),
     );
 
     // Exactly 1024 bytes is accepted; 1025 is ignored (default maxHeaderBytes=1024).
@@ -506,9 +511,10 @@ it('uses constructor defaults for maxHeaderBytes and maxLanguages', function ():
     $over = 'de,'.str_repeat('x', 1025 - 3);
     expect(strlen($over))->toBe(1025);
     expect($negotiator->resolve(machineRequest(headers: ['Accept-Language' => $over]))->source)
-        ->toBe(LocaleSource::Default);
+        ->toBe(LocaleSourceEnum::Default);
 
     $ranges = [];
+
     for ($i = 0; $i < 20; $i++) {
         $ranges[] = 'xx'.$i.';q=0.1';
     }
@@ -518,7 +524,7 @@ it('uses constructor defaults for maxHeaderBytes and maxLanguages', function ():
 
     $ranges[] = 'yy;q=0.1';
     expect($negotiator->resolve(machineRequest(headers: ['Accept-Language' => implode(',', $ranges)]))->source)
-        ->toBe(LocaleSource::Default);
+        ->toBe(LocaleSourceEnum::Default);
 });
 
 it('does not count whitespace-only segments toward maxLanguages', function (): void {
@@ -554,7 +560,7 @@ it('does not honour an empty language tag even when the empty string is supporte
     $request = machineRequest(headers: ['Accept-Language' => ';q=1']);
 
     expect($negotiator->resolve($request)->locale)->toBe('de')
-        ->and($negotiator->resolve($request)->source)->not->toBe(LocaleSource::Header);
+        ->and($negotiator->resolve($request)->source)->not->toBe(LocaleSourceEnum::Header);
 });
 
 it('anchors q-value matching with /D so a trailing newline cannot satisfy $', function (): void {
@@ -579,5 +585,5 @@ it('treats an empty-string principal locale as absent so cookie/default can win'
     $resolution = $negotiator->resolve($request);
 
     expect($resolution->locale)->toBe('de')
-        ->and($resolution->source)->toBe(LocaleSource::Cookie);
+        ->and($resolution->source)->toBe(LocaleSourceEnum::Cookie);
 });

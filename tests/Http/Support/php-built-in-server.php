@@ -58,6 +58,7 @@ function startPhpBuiltInServer(
     ];
 
     $setsid = null;
+
     foreach (['/usr/bin/setsid', '/bin/setsid'] as $candidate) {
         if (is_executable($candidate)) {
             $setsid = $candidate;
@@ -66,12 +67,14 @@ function startPhpBuiltInServer(
     }
 
     $environment = [];
+
     foreach ($_SERVER as $key => $value) {
         if (is_string($key) && is_string($value)) {
             $environment[$key] = $value;
         }
     }
     $environment['HTTP_BASICS_TRUST_PROXIES'] = $trustProxies;
+
     foreach ($extraEnvironment as $key => $value) {
         $environment[$key] = $value;
     }
@@ -82,6 +85,7 @@ function startPhpBuiltInServer(
     } else {
         // exec replaces the shell so proc_terminate hits php -S, not sh.
         $exported = '';
+
         foreach ($extraEnvironment as $key => $value) {
             $exported .= sprintf(' %s=%s', $key, escapeshellarg($value));
         }
@@ -160,6 +164,7 @@ function realHttpRequest(
 ): array {
     $ch = curl_init("http://127.0.0.1:{$port}{$path}");
     $headerLines = [];
+
     foreach ($headers as $name => $value) {
         $headerLines[] = "{$name}: {$value}";
     }
@@ -171,11 +176,13 @@ function realHttpRequest(
         CURLOPT_TIMEOUT => 15,
         CURLOPT_FOLLOWLOCATION => false,
     ];
+
     if ($body !== null) {
         $options[CURLOPT_POSTFIELDS] = $body;
     }
     curl_setopt_array($ch, $options);
     $raw = curl_exec($ch);
+
     if ($raw === false) {
         throw new RuntimeException('curl failed: '.curl_error($ch));
     }
@@ -186,6 +193,7 @@ function realHttpRequest(
     $headerBlob = $parts[0];
     $responseBody = $parts[1] ?? '';
     $parsed = [];
+
     foreach (explode("\r\n", $headerBlob) as $line) {
         if (str_contains($line, ':')) {
             [$n, $v] = explode(':', $line, 2);
@@ -211,6 +219,7 @@ function realHttpRequestPool(array $first, array $second): array
     foreach ([$first, $second] as $index => $spec) {
         $ch = curl_init("http://127.0.0.1:{$spec['port']}{$spec['path']}");
         $headerLines = [];
+
         foreach ($spec['headers'] ?? [] as $name => $value) {
             $headerLines[] = "{$name}: {$value}";
         }
@@ -222,6 +231,7 @@ function realHttpRequestPool(array $first, array $second): array
             CURLOPT_TIMEOUT => 15,
             CURLOPT_FOLLOWLOCATION => false,
         ];
+
         if (array_key_exists('body', $spec) && $spec['body'] !== null) {
             $options[CURLOPT_POSTFIELDS] = $spec['body'];
         }
@@ -233,14 +243,17 @@ function realHttpRequestPool(array $first, array $second): array
     $running = null;
     do {
         $status = curl_multi_exec($multi, $running);
+
         if ($running) {
             curl_multi_select($multi, 0.2);
         }
     } while ($running && $status === CURLM_OK);
 
     $results = [];
+
     foreach ($handles as $index => $ch) {
         $raw = curl_multi_getcontent($ch);
+
         if ($raw === false || $raw === null) {
             throw new RuntimeException('curl_multi failed: '.curl_error($ch));
         }
@@ -249,6 +262,7 @@ function realHttpRequestPool(array $first, array $second): array
         $headerBlob = $parts[0];
         $responseBody = $parts[1] ?? '';
         $parsed = [];
+
         foreach (explode("\r\n", $headerBlob) as $line) {
             if (str_contains($line, ':')) {
                 [$n, $v] = explode(':', $line, 2);

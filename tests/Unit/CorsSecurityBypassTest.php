@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Cors\AllowedOriginsResolver;
+use Qiick\HttpBasics\Cors\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Cors\ConfigureCorsMiddleware;
 use Qiick\HttpBasics\Cors\CorsConfigValidator;
 use Qiick\HttpBasics\Cors\CorsHeaderCatalog;
@@ -16,7 +16,7 @@ use Qiick\HttpBasics\Cors\CorsHeaderCatalog;
 /**
  * @return array{status: int, headers: array<string, string>, body: string, corsConfigDuringRequest: array<string, mixed>}
  */
-function corsPreflight(array $corsConfig, string $origin, ?AllowedOriginsResolver $resolver = null): array
+function corsPreflight(array $corsConfig, string $origin, ?AllowedOriginsResolverContract $resolver = null): array
 {
     config()->set('cors', array_merge([
         'paths' => ['api/*'],
@@ -30,7 +30,7 @@ function corsPreflight(array $corsConfig, string $origin, ?AllowedOriginsResolve
     ], $corsConfig));
 
     $configure = new ConfigureCorsMiddleware(
-        $resolver ?? new class implements AllowedOriginsResolver
+        $resolver ?? new class implements AllowedOriginsResolverContract
         {
             public function origins(Request $request): ?array
             {
@@ -58,6 +58,7 @@ function corsPreflight(array $corsConfig, string $origin, ?AllowedOriginsResolve
 
     /** @var array<string, string> $headers */
     $headers = [];
+
     foreach ($response->headers->all() as $name => $values) {
         $headers[strtolower((string) $name)] = is_array($values) ? (string) ($values[0] ?? '') : (string) $values;
     }
@@ -70,7 +71,7 @@ function corsPreflight(array $corsConfig, string $origin, ?AllowedOriginsResolve
     ];
 }
 
-it('rejects credentialed fruitcake wildcards at boot (review B1 table)', function (array $origins, array $patterns): void {
+it('rejects credentialed fruitcake wildcards at boot', function (array $origins, array $patterns): void {
     $validator = new CorsConfigValidator;
 
     expect(fn () => $validator->validate([
@@ -101,8 +102,8 @@ it('does not reflect evil origins through credentialed fruitcake wildcards', fun
     'suffix glue' => [['allowed_origins' => ['https://*example.com']], 'https://evilexample.com'],
 ]);
 
-it('normalises and drops unsafe resolver origins before HandleCors (review B2)', function (): void {
-    $resolver = new class implements AllowedOriginsResolver
+it('normalises and drops unsafe resolver origins before HandleCors', function (): void {
+    $resolver = new class implements AllowedOriginsResolverContract
     {
         public function origins(Request $request): ?array
         {
@@ -128,8 +129,8 @@ it('normalises and drops unsafe resolver origins before HandleCors (review B2)',
     expect($evil['headers']['access-control-allow-origin'] ?? null)->not->toBe('https://evil.com');
 });
 
-it('purges credentialed patterns when the resolver overrides the origins (re-review R1)', function (): void {
-    $resolver = new class implements AllowedOriginsResolver
+it('purges credentialed patterns when the resolver overrides the origins', function (): void {
+    $resolver = new class implements AllowedOriginsResolverContract
     {
         public function origins(Request $request): ?array
         {

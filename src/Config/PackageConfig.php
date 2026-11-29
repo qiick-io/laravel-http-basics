@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Config;
 
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
-use Qiick\HttpBasics\RequestId\RequestIdAcceptFrom;
-use Qiick\HttpBasics\Security\CspMode;
+use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
+use Qiick\HttpBasics\Security\CspModeEnum;
 
 /**
  * @internal Typed reads of `http-basics.*` with one fallback rule: a key that is
@@ -22,6 +22,20 @@ use Qiick\HttpBasics\Security\CspMode;
 final class PackageConfig
 {
     /**
+     * Previous names of keys a beta product may already have published. A current
+     * key wins when it holds a non-default value; a previous name still wins when
+     * the current one carries only the shipped default, which is what a product
+     * overriding the old key at runtime sees after the shipped file is merged.
+     *
+     * @var array<string, string>
+     */
+    private const array RENAMED_KEYS = [
+        'locale.api_routes' => 'locale.machine_doors',
+        'security.baseline_on_api_routes' => 'security.baseline_on_machine_doors',
+        'security.hsts.max_age_seconds' => 'security.hsts.max_age',
+    ];
+
+    /**
      * The shipped default of every key that has one, by its path under `http-basics.`.
      *
      * @return array<string, string|int|bool|list<string>>
@@ -36,7 +50,7 @@ final class PackageConfig
             'request_id.trust_wildcard_proxies' => false,
             'request_id.outbound.allowed_hosts' => [],
             'locale.supported' => [],
-            'locale.machine_doors' => ['api', 'api/*', 'mcp', 'mcp/*'],
+            'locale.api_routes' => ['api', 'api/*', 'mcp', 'mcp/*'],
             'locale.cookie' => 'locale',
             'locale.fallback' => 'en',
             'locale.max_header_bytes' => 1024,
@@ -49,10 +63,10 @@ final class PackageConfig
             'security.csp.profile' => 'vite',
             'security.csp.nonce' => false,
             'security.csp.script_hashes' => [],
-            'security.hsts.max_age' => 0,
+            'security.hsts.max_age_seconds' => 0,
             'security.hsts.include_subdomains' => false,
             'security.hsts.preload' => false,
-            'security.baseline_on_machine_doors' => true,
+            'security.baseline_on_api_routes' => true,
             'idempotency.store' => 'cache',
             'idempotency.schedule' => true,
             'idempotency.database.table' => 'idempotency_records',
@@ -97,20 +111,20 @@ final class PackageConfig
     ) {}
 
     /** @throws \InvalidArgumentException for an unknown request ID trust policy. */
-    public function requestIdAcceptFrom(): RequestIdAcceptFrom
+    public function requestIdAcceptFrom(): RequestIdAcceptFromEnum
     {
         $acceptFrom = $this->value('request_id.accept_from');
 
-        return (is_string($acceptFrom) ? RequestIdAcceptFrom::tryFrom($acceptFrom) : null)
+        return (is_string($acceptFrom) ? RequestIdAcceptFromEnum::tryFrom($acceptFrom) : null)
             ?? throw new \InvalidArgumentException('http-basics.request_id.accept_from must be trusted_proxy, any, or never.');
     }
 
     /** @throws \InvalidArgumentException for an unknown CSP mode. */
-    public function cspMode(): CspMode
+    public function cspMode(): CspModeEnum
     {
         $cspMode = $this->value('security.csp.mode');
 
-        return (is_string($cspMode) ? CspMode::tryFrom($cspMode) : null)
+        return (is_string($cspMode) ? CspModeEnum::tryFrom($cspMode) : null)
             ?? throw new \InvalidArgumentException('http-basics.security.csp.mode must be enforce, report-only, off, or both.');
     }
 
@@ -189,10 +203,10 @@ final class PackageConfig
     public function stringList(string $key): array
     {
         $value = $this->value($key);
-        $list = is_array($value) ? $value : self::defaults()[$key] ?? [];
+        $configuredValues = is_array($value) ? $value : self::defaults()[$key] ?? [];
 
         return array_values(array_filter(
-            is_array($list) ? $list : [],
+            is_array($configuredValues) ? $configuredValues : [],
             static fn (mixed $item): bool => is_string($item) && $item !== '',
         ));
     }
@@ -200,10 +214,24 @@ final class PackageConfig
     /**
      * The value as configured, or the default when the key is missing, for keys with
      * their own validation: a value that is present stays as it is, even null.
+     *
+     * The shipped file always writes the current name with its default, so a product
+     * that overrides a previous name at runtime would otherwise be masked by that
+     * untouched default. A current value equal to the shipped default therefore does
+     * not outrank a present previous name; any other current value still wins.
      */
     public function value(string $key): mixed
     {
         $path = 'http-basics.'.$key;
+        $previousName = self::RENAMED_KEYS[$key] ?? null;
+
+        if ($previousName !== null && $this->config->has('http-basics.'.$previousName)) {
+            $previousValue = $this->config->get('http-basics.'.$previousName);
+
+            if (! $this->config->has($path) || $this->config->get($path) === (self::defaults()[$key] ?? null)) {
+                return $previousValue;
+            }
+        }
 
         return $this->config->has($path) ? $this->config->get($path) : self::defaults()[$key] ?? null;
     }

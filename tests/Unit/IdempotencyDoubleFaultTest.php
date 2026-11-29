@@ -10,7 +10,7 @@ declare(strict_types=1);
 
 use Illuminate\Cache\ArrayStore;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\ClaimOutcome;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
 use Qiick\HttpBasics\Idempotency\ReplayableResponse;
@@ -32,7 +32,7 @@ it('keeps a cache key unreplayable when neither the response nor the seal can be
 
     $retry = $store->claim($scope, 'double-fault', 'fp', $now->modify('+1 hour'), idempotencyContext());
 
-    expect($retry->outcome)->toBe(ClaimOutcome::NotReplayable);
+    expect($retry->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 });
 
 it('says so when the cache cannot seal at all', function (): void {
@@ -59,5 +59,5 @@ it('seals through the marker when writing the sealed record throws', function ()
 
     $store->sealUnreplayable($claim, $now);
 
-    expect($store->claim($scope, 'throwing-record', 'fp', $now->modify('+1 hour'), idempotencyContext())->outcome)->toBe(ClaimOutcome::NotReplayable);
+    expect($store->claim($scope, 'throwing-record', 'fp', $now->modify('+1 hour'), idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 });

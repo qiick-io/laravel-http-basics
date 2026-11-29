@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Locale;
 
-use Qiick\HttpBasics\Contracts\SupportedLocales;
+use Qiick\HttpBasics\Contracts\SupportedLocalesContract;
 
 /** @internal Supported locales from an explicit list (config / testing). */
-final class ConfigSupportedLocales implements SupportedLocales
+final class ConfigSupportedLocales implements SupportedLocalesContract
 {
     /**
      * @param  list<string>  $locales

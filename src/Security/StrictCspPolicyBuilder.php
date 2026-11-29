@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
  * injected `<base>` cannot re-point relative script URLs. `object-src 'none'`,
  * `frame-ancestors 'none'` and `form-action 'self'` come from the Vite profile.
  */
-final class StrictCspPolicyBuilder implements CspPolicyBuilder
+final class StrictCspPolicyBuilder implements CspPolicyBuilderContract
 {
     private ViteFriendlyCspPolicyBuilder $vitePolicy;
 
@@ -22,7 +22,7 @@ final class StrictCspPolicyBuilder implements CspPolicyBuilder
      *
      * @throws \InvalidArgumentException when a hash is not a base64 CSP hash source
      */
-    public function __construct(CspNonceProvider $nonces, array $scriptHashes = [])
+    public function __construct(CspNonceProviderContract $nonces, array $scriptHashes = [])
     {
         $this->vitePolicy = new ViteFriendlyCspPolicyBuilder($nonces, $scriptHashes, isStrict: true);
     }

@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Uploads;
 
 /**
- * @api Array-backed UploadPolicy for tests and simple product bindings.
+ * @api Array-backed UploadPolicyContract for tests and simple product bindings.
  */
-final class ArrayUploadPolicy implements UploadPolicy
+final class ArrayUploadPolicy implements UploadPolicyContract
 {
     /**
      * @param  list<string>|null  $allowedExtensions
@@ -19,7 +19,7 @@ final class ArrayUploadPolicy implements UploadPolicy
         private ?array $allowedMimeTypes = null,
         private ?int $maxBytes = null,
         private bool $allowsSvg = false,
-        private MismatchMode $contentTypeMismatch = MismatchMode::Reject,
+        private MismatchModeEnum $contentTypeMismatch = MismatchModeEnum::Reject,
         private ?int $maxUncompressedRatio = null,
         private array $magicSignatures = [],
         private ?int $maxUncompressedBytes = null,
@@ -51,7 +51,7 @@ final class ArrayUploadPolicy implements UploadPolicy
         return $this->allowsArchives;
     }
 
-    public function contentTypeMismatch(): MismatchMode
+    public function contentTypeMismatch(): MismatchModeEnum
     {
         return $this->contentTypeMismatch;
     }

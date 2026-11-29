@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Qiick\HttpBasics\Idempotency\ClaimOutcome;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyClaim;
 use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
@@ -27,12 +27,12 @@ it('replays completed records with the same fingerprint', function (): void {
     $fingerprint = 'fp-1';
 
     $claim = $store->claim($scope, $key, $fingerprint, $now, idempotencyContext());
-    expect($claim->outcome)->toBe(ClaimOutcome::New);
+    expect($claim->outcome)->toBe(ClaimOutcomeEnum::New);
 
     $store->complete($claim, new ReplayableResponse(201, ['Content-Type' => 'application/json'], '{"ok":true}'), $now);
 
     $replay = $store->claim($scope, $key, $fingerprint, $now, idempotencyContext());
-    expect($replay->outcome)->toBe(ClaimOutcome::Replay)
+    expect($replay->outcome)->toBe(ClaimOutcomeEnum::Replay)
         ->and($replay->replay?->status)->toBe(201)
         ->and($replay->replay?->body)->toBe('{"ok":true}');
 });
@@ -47,7 +47,7 @@ it('returns mismatch for the same key with a different fingerprint', function ()
     $store->complete($claim, new ReplayableResponse(200, [], 'ok'), $now);
 
     $mismatch = $store->claim($scope, $key, 'fp-2', $now, idempotencyContext());
-    expect($mismatch->outcome)->toBe(ClaimOutcome::Mismatch);
+    expect($mismatch->outcome)->toBe(ClaimOutcomeEnum::Mismatch);
 });
 
 it('conflicts while a lock is held and allows stale takeover only after the lock expires', function (): void {
@@ -57,14 +57,14 @@ it('conflicts while a lock is held and allows stale takeover only after the lock
     $key = '550e8400-e29b-41d4-a716-446655440000';
 
     $first = $store->claim($scope, $key, 'fp-1', $clock->now(), idempotencyContext());
-    expect($first->outcome)->toBe(ClaimOutcome::New);
+    expect($first->outcome)->toBe(ClaimOutcomeEnum::New);
 
     $conflict = $store->claim($scope, $key, 'fp-1', $clock->now(), idempotencyContext());
-    expect($conflict->outcome)->toBe(ClaimOutcome::Conflict);
+    expect($conflict->outcome)->toBe(ClaimOutcomeEnum::Conflict);
 
     $clock->advance(6);
     $takeover = $store->claim($scope, $key, 'fp-1', $clock->now(), idempotencyContext());
-    expect($takeover->outcome)->toBe(ClaimOutcome::New);
+    expect($takeover->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('isolates buckets', function (): void {
@@ -76,7 +76,7 @@ it('isolates buckets', function (): void {
     $store->complete($claimA, new ReplayableResponse(200, [], 'a'), $now);
 
     $claimB = $store->claim(new IdempotencyScope('bucket-b', 'POST', '/items'), $key, 'fp', $now, idempotencyContext());
-    expect($claimB->outcome)->toBe(ClaimOutcome::New);
+    expect($claimB->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('fails closed on lease mismatch complete', function (): void {
@@ -87,7 +87,7 @@ it('fails closed on lease mismatch complete', function (): void {
 
     $claim = $store->claim($scope, $key, 'fp-1', $now, idempotencyContext());
     $tampered = new IdempotencyClaim(
-        ClaimOutcome::New,
+        ClaimOutcomeEnum::New,
         null,
         'wrong-lease',
         $scope,
@@ -106,8 +106,8 @@ it('answers a sealed record like the real stores: never replay, never re-run', f
 
     $store->sealUnreplayable($store->claim($scope, $key, 'fp', $now, idempotencyContext()), $now);
 
-    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::NotReplayable)
-        ->and($store->claim($scope, $key, 'other', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::NotReplayable);
+    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and($store->claim($scope, $key, 'other', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 });
 
 it('keeps a completed record for exactly the default TTL', function (): void {
@@ -118,11 +118,11 @@ it('keeps a completed record for exactly the default TTL', function (): void {
 
     $atExpiry = $store->claim($scope, 'ttl', 'fp', $now->modify('+86400 seconds'), idempotencyContext());
 
-    expect($atExpiry->outcome)->toBe(ClaimOutcome::Replay)
+    expect($atExpiry->outcome)->toBe(ClaimOutcomeEnum::Replay)
         ->and($atExpiry->replay?->status)->toBe(201)
         ->and($atExpiry->replay?->headers)->toBe(['X' => '1'])
         ->and($atExpiry->replay?->body)->toBe('done')
-        ->and($store->claim($scope, 'ttl', 'fp', $now->modify('+86401 seconds'), idempotencyContext())->outcome)->toBe(ClaimOutcome::New);
+        ->and($store->claim($scope, 'ttl', 'fp', $now->modify('+86401 seconds'), idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('holds the lock for exactly the default lock TTL', function (): void {
@@ -132,8 +132,8 @@ it('holds the lock for exactly the default lock TTL', function (): void {
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $store->claim($scope, 'lock', 'fp', $now, idempotencyContext());
 
-    expect($store->claim($scope, 'lock', 'fp', $now->modify('+59 seconds'), idempotencyContext())->outcome)->toBe(ClaimOutcome::Conflict)
-        ->and($store->claim($scope, 'lock', 'fp', $now->modify('+60 seconds'), idempotencyContext())->outcome)->toBe(ClaimOutcome::New);
+    expect($store->claim($scope, 'lock', 'fp', $now->modify('+59 seconds'), idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Conflict)
+        ->and($store->claim($scope, 'lock', 'fp', $now->modify('+60 seconds'), idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('treats an in-progress record as live for exactly the default stale_after', function (): void {
@@ -143,8 +143,8 @@ it('treats an in-progress record as live for exactly the default stale_after', f
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $store->claim($scope, 'stale', 'fp', $now, idempotencyContext());
 
-    expect($store->claim($scope, 'stale', 'fp', $now->modify('+59 seconds'), idempotencyContext())->outcome)->toBe(ClaimOutcome::Conflict)
-        ->and($store->claim($scope, 'stale', 'fp', $now->modify('+60 seconds'), idempotencyContext())->outcome)->toBe(ClaimOutcome::New);
+    expect($store->claim($scope, 'stale', 'fp', $now->modify('+59 seconds'), idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Conflict)
+        ->and($store->claim($scope, 'stale', 'fp', $now->modify('+60 seconds'), idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('hands out a 64-character lease', function (): void {
@@ -159,9 +159,9 @@ it('ignores abandon from a claim that is not new, even with the right lease', fu
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $claim = $store->claim($scope, 'held', 'fp', $now, idempotencyContext());
 
-    $store->abandon(new IdempotencyClaim(ClaimOutcome::Replay, null, $claim->lease, $scope, 'held'), $now);
+    $store->abandon(new IdempotencyClaim(ClaimOutcomeEnum::Replay, null, $claim->lease, $scope, 'held'), $now);
 
-    expect($store->claim($scope, 'held', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::Conflict);
+    expect($store->claim($scope, 'held', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Conflict);
 });
 
 it('refuses to finish a claim whose lease is missing or empty', function (?string $lease): void {
@@ -170,6 +170,6 @@ it('refuses to finish a claim whose lease is missing or empty', function (?strin
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $store->claim($scope, 'k', 'fp', $now, idempotencyContext());
 
-    expect(fn () => $store->complete(new IdempotencyClaim(ClaimOutcome::New, null, $lease, $scope, 'k'), new ReplayableResponse(201, [], 'x'), $now))
+    expect(fn () => $store->complete(new IdempotencyClaim(ClaimOutcomeEnum::New, null, $lease, $scope, 'k'), new ReplayableResponse(201, [], 'x'), $now))
         ->toThrow(IdempotencyStoreException::class, 'Idempotency lease mismatch on complete.');
 })->with([null, '']);

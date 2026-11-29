@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Locale;
 
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Contracts\DefaultLocaleResolver;
-use Qiick\HttpBasics\Contracts\SupportedLocales;
+use Qiick\HttpBasics\Contracts\DefaultLocaleResolverContract;
+use Qiick\HttpBasics\Contracts\SupportedLocalesContract;
 
 /**
- * @api Negotiates the request locale for web vs machine doors.
+ * @api Negotiates the request locale for web vs API routes.
  *
- * Machine doors: Accept-Language (capped) → principal → default → fallback.
+ * API routes: Accept-Language (capped) → principal → default → fallback.
  * Web: principal/user → cookie → default → fallback → en. Never Accept-Language.
  */
 final class LocaleNegotiator
@@ -25,9 +25,9 @@ final class LocaleNegotiator
     private const string Q_VALUE_PATTERN = '/^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$/D';
 
     public function __construct(
-        private SupportedLocales $supported,
-        private DefaultLocaleResolver $default,
-        private MachineDoorClassifier $doors,
+        private SupportedLocalesContract $supported,
+        private DefaultLocaleResolverContract $default,
+        private ApiRouteClassifier $apiRoutes,
         private string $cookieName = 'locale',
         private string $fallbackLocale = 'en',
         private int $maxHeaderBytes = 1024,
@@ -36,8 +36,8 @@ final class LocaleNegotiator
 
     public function resolve(Request $request): LocaleResolution
     {
-        $resolution = $this->doors->isMachineDoor($request)
-            ? $this->resolveMachineDoor($request)
+        $resolution = $this->apiRoutes->isApiRoute($request)
+            ? $this->resolveApiRoute($request)
             : $this->resolveWeb($request);
 
         $request->attributes->set(self::ATTRIBUTE, $resolution);
@@ -58,6 +58,7 @@ final class LocaleNegotiator
         }
 
         $current = $request->attributes->get(self::ATTRIBUTE);
+
         if ($this->isHeaderResolution($current)) {
             return;
         }
@@ -67,13 +68,14 @@ final class LocaleNegotiator
 
         $request->attributes->set(
             self::ATTRIBUTE,
-            new LocaleResolution($principalLocale, LocaleSource::Principal, $didReadAcceptLanguage),
+            new LocaleResolution($principalLocale, LocaleSourceEnum::Principal, $didReadAcceptLanguage),
         );
     }
 
     public function current(Request $request): LocaleResolution
     {
         $current = $request->attributes->get(self::ATTRIBUTE);
+
         if ($current instanceof LocaleResolution) {
             return $current;
         }
@@ -84,17 +86,18 @@ final class LocaleNegotiator
     private function isHeaderResolution(mixed $current): bool
     {
         return $current instanceof LocaleResolution
-            && $current->source === LocaleSource::Header;
+            && $current->source === LocaleSourceEnum::Header;
     }
 
-    private function resolveMachineDoor(Request $request): LocaleResolution
+    private function resolveApiRoute(Request $request): LocaleResolution
     {
         $raw = $request->headers->get('Accept-Language');
         $didReadAcceptLanguage = is_string($raw);
 
         $fromHeader = $this->negotiateAcceptLanguage($raw);
+
         if ($fromHeader !== null) {
-            return new LocaleResolution($fromHeader, LocaleSource::Header, true);
+            return new LocaleResolution($fromHeader, LocaleSourceEnum::Header, true);
         }
 
         return $this->defaultChain($didReadAcceptLanguage);
@@ -103,13 +106,15 @@ final class LocaleNegotiator
     private function resolveWeb(Request $request): LocaleResolution
     {
         $userLocale = $this->userLocale($request->user());
+
         if ($userLocale !== null && $this->isSupported($userLocale)) {
-            return new LocaleResolution($userLocale, LocaleSource::Principal);
+            return new LocaleResolution($userLocale, LocaleSourceEnum::Principal);
         }
 
         $cookie = $request->cookie($this->cookieName);
+
         if (is_string($cookie) && $this->isSupported($cookie)) {
-            return new LocaleResolution($cookie, LocaleSource::Cookie);
+            return new LocaleResolution($cookie, LocaleSourceEnum::Cookie);
         }
 
         return $this->defaultChain();
@@ -126,24 +131,26 @@ final class LocaleNegotiator
     private function defaultChain(bool $didReadAcceptLanguage = false): LocaleResolution
     {
         $default = $this->default->resolve();
+
         if ($this->isSupported($default)) {
-            return new LocaleResolution($default, LocaleSource::Default, $didReadAcceptLanguage);
+            return new LocaleResolution($default, LocaleSourceEnum::Default, $didReadAcceptLanguage);
         }
 
         if ($this->isSupported($this->fallbackLocale)) {
-            return new LocaleResolution($this->fallbackLocale, LocaleSource::Fallback, $didReadAcceptLanguage);
+            return new LocaleResolution($this->fallbackLocale, LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
         }
 
         if ($this->isSupported('en')) {
-            return new LocaleResolution('en', LocaleSource::Fallback, $didReadAcceptLanguage);
+            return new LocaleResolution('en', LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
         }
 
         $available = $this->supported->all();
+
         if ($available === []) {
-            return new LocaleResolution($this->fallbackLocale, LocaleSource::Fallback, $didReadAcceptLanguage);
+            return new LocaleResolution($this->fallbackLocale, LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
         }
 
-        return new LocaleResolution($available[0], LocaleSource::Fallback, $didReadAcceptLanguage);
+        return new LocaleResolution($available[0], LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
     }
 
     /**
@@ -163,6 +170,7 @@ final class LocaleNegotiator
         }
 
         $rangeParts = $this->splitLanguageRangeParts($raw);
+
         // Cap counts raw ranges before q-parse / dedupe.
         if ($rangeParts === [] || count($rangeParts) > $this->maxLanguages) {
             return null;
@@ -171,6 +179,7 @@ final class LocaleNegotiator
         // Empty ordered ranges fall through to null after both match loops.
         $ranges = $this->orderLanguageRanges($rangeParts);
         $available = $this->supported->all();
+
         if ($available === []) {
             return null;
         }
@@ -178,6 +187,7 @@ final class LocaleNegotiator
         foreach ($ranges as $tag) {
             // '*' never matches via matchAvailable; handled in the pass below.
             $match = $this->matchAvailable($tag, $available);
+
             if ($match !== null) {
                 return $match;
             }
@@ -204,6 +214,7 @@ final class LocaleNegotiator
 
         foreach (explode(',', $header) as $part) {
             $trimmed = trim($part);
+
             if ($trimmed === '') {
                 continue;
             }
@@ -215,9 +226,9 @@ final class LocaleNegotiator
     }
 
     /**
-     * Parse Accept-Language parts into tags ordered by q (desc). Drops q=0 and
-     * malformed q. Duplicate tags keep the highest q. '*' is appended last
-     * (lowest priority among remaining).
+     * Parse Accept-Language parts into tags ordered by quality (desc). Drops
+     * quality=0 and malformed quality values. Duplicate tags keep the highest
+     * quality. '*' is appended last (lowest priority among remaining).
      *
      * @param  list<string>  $rangeParts
      * @return list<string>
@@ -230,17 +241,19 @@ final class LocaleNegotiator
         foreach ($rangeParts as $part) {
             $pieces = array_map(trim(...), explode(';', $part));
             $tag = array_shift($pieces);
+
             if (! is_string($tag) || $tag === '') {
                 continue;
             }
 
-            $q = $this->parseQuality($pieces);
-            if ($q === null || $q <= 0.0) {
+            $quality = $this->parseQuality($pieces);
+
+            if ($quality === null || $quality <= 0.0) {
                 continue;
             }
 
-            // Highest q wins duplicate tags (q is always > 0 here); do not case-fold tags.
-            $scores[$tag] = max($q, $scores[$tag] ?? $q);
+            // Highest quality wins duplicate tags (it is always > 0 here); do not case-fold tags.
+            $scores[$tag] = max($quality, $scores[$tag] ?? $quality);
         }
 
         $star = array_key_exists('*', $scores);
@@ -250,6 +263,7 @@ final class LocaleNegotiator
 
         /** @var list<string> $ordered */
         $ordered = array_keys($scores);
+
         if ($star) {
             $ordered[] = '*';
         }
@@ -265,9 +279,9 @@ final class LocaleNegotiator
         // The first q= parameter decides; a malformed one (empty included) drops the range.
         foreach ($params as $param) {
             if (str_starts_with(strtolower($param), 'q=')) {
-                $rawQ = substr($param, 2);
+                $rawQuality = substr($param, 2);
 
-                return preg_match(self::Q_VALUE_PATTERN, $rawQ) === 1 ? (float) $rawQ : null;
+                return preg_match(self::Q_VALUE_PATTERN, $rawQuality) === 1 ? (float) $rawQuality : null;
             }
         }
 

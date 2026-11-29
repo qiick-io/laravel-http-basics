@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Uploads;
 
 use Illuminate\Http\UploadedFile;
-use Qiick\HttpBasics\Contracts\IdGenerator;
+use Qiick\HttpBasics\Contracts\IdGeneratorContract;
 
 /**
  * @api Validates an UploadedFile or an assembled path against the upload floor.
@@ -16,12 +16,15 @@ use Qiick\HttpBasics\Contracts\IdGenerator;
  */
 final class UploadValidator
 {
+    // A directory of empty entries could make the inflation loop itself slow.
+    private const int MAX_ARCHIVE_ENTRIES = 10_000;
+
     public function __construct(
-        private UploadPolicyResolver $policies,
+        private UploadPolicyResolverContract $policies,
         private FileNameSanitizer $names,
         private HardFloor $hardFloor,
-        private MalwareScanner $scanner,
-        private IdGenerator $ids,
+        private MalwareScannerContract $scanner,
+        private IdGeneratorContract $ids,
         private DetectedMimeExtension $mimeExtensions = new DetectedMimeExtension,
         private ZipLayoutVerifier $zipLayouts = new ZipLayoutVerifier,
     ) {}
@@ -36,7 +39,7 @@ final class UploadValidator
     }
 
     /**
-     * Side effect: runs the bound MalwareScanner on the file and, for ZIP archives,
+     * Side effect: runs the bound MalwareScannerContract on the file and, for ZIP archives,
      * inflates every entry in streaming (nothing is written to disk).
      *
      * @throws UploadRejectedException when the file breaks the floor or the context policy
@@ -54,60 +57,10 @@ final class UploadValidator
 
         $safeName = $this->names->sanitize($clientName);
         $policy = $this->policies->forContext($context);
-
-        if ($this->hardFloor->isBlocked($safeName)) {
-            throw UploadRejectedException::forbiddenType();
-        }
-
-        if ($this->hardFloor->isSvg($safeName) && ! $policy->allowsSvg()) {
-            throw UploadRejectedException::forbiddenType();
-        }
-
-        if ($this->hardFloor->isArchive($safeName) && ! $policy->allowsArchives()) {
-            throw UploadRejectedException::forbiddenType();
-        }
-
-        $suffixes = $this->hardFloor->suffixes($safeName);
-        // Null when the name has no suffix: no allowlist accepts it and no magic signature applies.
-        $clientExtension = array_pop($suffixes);
         $allowedExtensions = $this->lowercased($policy->allowedExtensions());
-
-        if ($allowedExtensions !== null && ! in_array($clientExtension, $allowedExtensions, true)) {
-            throw UploadRejectedException::typeNotAllowed();
-        }
-
-        $sizeBytes = filesize($absolutePath);
-        $maxBytes = $policy->maxBytes();
-
-        if (! is_int($sizeBytes)) {
-            throw UploadRejectedException::nameInvalid();
-        }
-
-        if ($maxBytes !== null && $sizeBytes > $maxBytes) {
-            throw UploadRejectedException::tooLarge();
-        }
-
-        $this->assertMagic($absolutePath, $clientExtension === null ? [] : $policy->magicSignatures()[$clientExtension] ?? []);
-
-        $detectedMime = (new \finfo(FILEINFO_MIME_TYPE))->file($absolutePath);
-
-        if (! is_string($detectedMime)) {
-            throw UploadRejectedException::contentMismatch();
-        }
-
-        if ($this->hardFloor->isBlockedMime($detectedMime, $policy->allowsSvg())) {
-            throw UploadRejectedException::forbiddenType();
-        }
-
-        if ($this->hardFloor->isArchiveMime($detectedMime) && ! $policy->allowsArchives()) {
-            throw UploadRejectedException::forbiddenType();
-        }
-
-        $allowedMimes = $this->lowercased($policy->allowedMimeTypes());
-
-        if ($allowedMimes !== null && ! in_array($detectedMime, $allowedMimes, true)) {
-            throw UploadRejectedException::typeNotAllowed();
-        }
+        $clientExtension = $this->assertNameAllowed($safeName, $policy, $allowedExtensions);
+        $sizeBytes = $this->assertSizeAllowed($absolutePath, $policy);
+        $detectedMime = $this->assertContentAllowed($absolutePath, $clientExtension, $policy);
 
         $storageExtension = $this->mimeExtensions->extensionFor($detectedMime);
 
@@ -115,21 +68,17 @@ final class UploadValidator
             throw UploadRejectedException::typeNotAllowed();
         }
 
-        if ($declaredMime !== null && $declaredMime !== '' && $policy->contentTypeMismatch() === MismatchMode::Reject) {
-            if (strtolower(trim(explode(';', $declaredMime)[0])) !== $detectedMime) {
-                throw UploadRejectedException::contentMismatch();
-            }
-        }
+        $this->assertDeclaredMimeMatches($detectedMime, $declaredMime, $policy);
 
         $this->assertArchiveWithinBudget($absolutePath, $sizeBytes, $policy);
 
         $scan = $this->scanner->scanPath($absolutePath);
 
-        if ($scan === ScanResult::Infected) {
+        if ($scan === ScanResultEnum::Infected) {
             throw UploadRejectedException::infected();
         }
 
-        if ($scan === ScanResult::Failed) {
+        if ($scan === ScanResultEnum::Failed) {
             throw UploadRejectedException::scanFailed();
         }
 
@@ -156,6 +105,99 @@ final class UploadValidator
             $sha256,
             $scan,
         );
+    }
+
+    /**
+     * The client's last suffix, or null when the name has none: no allowlist
+     * accepts it and no magic signature applies.
+     *
+     * @param  list<string>|null  $allowedExtensions
+     */
+    private function assertNameAllowed(string $safeName, UploadPolicyContract $policy, ?array $allowedExtensions): ?string
+    {
+        if ($this->hardFloor->isBlocked($safeName)) {
+            throw UploadRejectedException::forbiddenType();
+        }
+
+        if ($this->hardFloor->isSvg($safeName) && ! $policy->allowsSvg()) {
+            throw UploadRejectedException::forbiddenType();
+        }
+
+        if ($this->hardFloor->isArchive($safeName) && ! $policy->allowsArchives()) {
+            throw UploadRejectedException::forbiddenType();
+        }
+
+        $suffixes = $this->hardFloor->suffixes($safeName);
+        $clientExtension = array_pop($suffixes);
+
+        if ($allowedExtensions !== null && ! in_array($clientExtension, $allowedExtensions, true)) {
+            throw UploadRejectedException::typeNotAllowed();
+        }
+
+        return $clientExtension;
+    }
+
+    private function assertSizeAllowed(string $absolutePath, UploadPolicyContract $policy): int
+    {
+        $sizeBytes = filesize($absolutePath);
+        $maxBytes = $policy->maxBytes();
+
+        if (! is_int($sizeBytes)) {
+            throw UploadRejectedException::nameInvalid();
+        }
+
+        if ($maxBytes !== null && $sizeBytes > $maxBytes) {
+            throw UploadRejectedException::tooLarge();
+        }
+
+        return $sizeBytes;
+    }
+
+    private function assertContentAllowed(
+        string $absolutePath,
+        ?string $clientExtension,
+        UploadPolicyContract $policy,
+    ): string {
+        $signatures = $clientExtension === null ? [] : $policy->magicSignatures()[$clientExtension] ?? [];
+        $this->assertMagic($absolutePath, $signatures);
+
+        $detectedMime = (new \finfo(FILEINFO_MIME_TYPE))->file($absolutePath);
+
+        if (! is_string($detectedMime)) {
+            throw UploadRejectedException::contentMismatch();
+        }
+
+        if ($this->hardFloor->isBlockedMime($detectedMime, $policy->allowsSvg())) {
+            throw UploadRejectedException::forbiddenType();
+        }
+
+        if ($this->hardFloor->isArchiveMime($detectedMime) && ! $policy->allowsArchives()) {
+            throw UploadRejectedException::forbiddenType();
+        }
+
+        $allowedMimes = $this->lowercased($policy->allowedMimeTypes());
+
+        if ($allowedMimes !== null && ! in_array($detectedMime, $allowedMimes, true)) {
+            throw UploadRejectedException::typeNotAllowed();
+        }
+
+        return $detectedMime;
+    }
+
+    /**
+     * Compares the client-declared MIME only after every sniffed-type refusal, so a
+     * file that breaks both the storage-extension allowlist and the declared type
+     * keeps the older `upload_type_not_allowed` wire code.
+     */
+    private function assertDeclaredMimeMatches(string $detectedMime, ?string $declaredMime, UploadPolicyContract $policy): void
+    {
+        if ($declaredMime === null || $declaredMime === '' || $policy->contentTypeMismatch() !== MismatchModeEnum::Reject) {
+            return;
+        }
+
+        if (strtolower(trim(explode(';', $declaredMime)[0])) !== $detectedMime) {
+            throw UploadRejectedException::contentMismatch();
+        }
     }
 
     /**
@@ -208,7 +250,7 @@ final class UploadValidator
      *                                 encrypted, hidden behind leading data), `upload_forbidden_type`
      *                                 for an unsafe entry name
      */
-    private function assertArchiveWithinBudget(string $absolutePath, int $sizeBytes, UploadPolicy $policy): void
+    private function assertArchiveWithinBudget(string $absolutePath, int $sizeBytes, UploadPolicyContract $policy): void
     {
         $ratio = $policy->maxUncompressedRatio();
         $ceiling = $policy->maxUncompressedBytes();
@@ -244,11 +286,24 @@ final class UploadValidator
 
         // Refused before any entry is inflated, so a central directory of empty
         // entries cannot make the check itself slow.
-        if ($archive->count() > 10_000) {
+        if ($archive->count() > self::MAX_ARCHIVE_ENTRIES) {
             throw UploadRejectedException::tooLarge();
         }
 
         $budget = max(0, min($ratio === null ? PHP_INT_MAX : $sizeBytes * $ratio, $ceiling ?? PHP_INT_MAX));
+        $this->assertEntriesWithinBudget($archive, $budget);
+
+        if (! $this->zipLayouts->coversWholeFile($absolutePath, $sizeBytes, $archive)) {
+            throw UploadRejectedException::contentMismatch();
+        }
+    }
+
+    /**
+     * Counts real inflated bytes through a checksum stream: the maximum length
+     * passed to hash_update_stream() keeps a bomb from being fully decompressed.
+     */
+    private function assertEntriesWithinBudget(\ZipArchive $archive, int $budget): void
+    {
         $inflatedBytes = 0;
         $byteCounter = hash_init('crc32b');
 
@@ -282,10 +337,6 @@ final class UploadValidator
             }
         } finally {
             restore_error_handler();
-        }
-
-        if (! $this->zipLayouts->coversWholeFile($absolutePath, $sizeBytes, $archive)) {
-            throw UploadRejectedException::contentMismatch();
         }
     }
 

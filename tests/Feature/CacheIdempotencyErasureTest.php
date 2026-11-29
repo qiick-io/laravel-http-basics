@@ -8,12 +8,12 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
 use Qiick\HttpBasics\Erasure\OrganisationScopeUnsupportedException;
 use Qiick\HttpBasics\Events\SubjectErasedEvent;
 use Qiick\HttpBasics\Idempotency\IdempotencyContext;
-use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormat;
+use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 use Qiick\HttpBasics\Idempotency\ReplayableResponse;
 
@@ -63,8 +63,8 @@ it('reports cache-only retention without forgetting unrelated keys or falling ba
     $key = (string) Str::uuid();
     $userPublicId = (string) Str::uuid();
     $now = new DateTimeImmutable;
-    $store = app(IdempotencyStore::class);
-    $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContext(IdempotencyKeyFormat::Uuid));
+    $store = app(IdempotencyStoreContract::class);
+    $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContext(IdempotencyKeyFormatEnum::Uuid));
     $store->complete($claim, new ReplayableResponse(201, [], 'subject data'), $now);
 
     $eraser = app(HttpBasicsEraser::class);

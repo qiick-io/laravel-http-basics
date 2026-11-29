@@ -11,7 +11,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * @api Register OUTERMOST (prepend) so 401/404/405/419/429/503, maintenance and
- * streamed responses still get defense headers. Machine doors get baseline only
+ * streamed responses still get defense headers. API routes get baseline only
  * (no CSP / X-Frame-Options). With `csp.nonce` on, the request nonce goes to
  * Vite before the handler runs, so the tags it renders carry it.
  */
@@ -20,12 +20,12 @@ final class SetSecurityHeadersMiddleware
     public function __construct(
         private SecurityHeaderBuilder $builder,
         private SecurityHeadersPolicy $policy,
-        private CspNonceProvider $nonces = new RequestCspNonceProvider,
+        private CspNonceProviderContract $nonces = new RequestCspNonceProvider,
     ) {}
 
     public function handle(Request $request, Closure $next): Response
     {
-        if ($this->policy->cspNonce) {
+        if ($this->policy->shouldIssueCspNonce) {
             $this->handNonceToVite($this->nonces->nonceFor($request));
         }
 

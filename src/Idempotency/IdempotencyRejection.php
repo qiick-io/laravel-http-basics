@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Idempotency;
 
-use Qiick\HttpBasics\Errors\ErrorCode;
+use Qiick\HttpBasics\Errors\ErrorCodeEnum;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
@@ -16,7 +16,7 @@ final class IdempotencyRejection extends HttpException
      * @param  array<string, string>  $headers
      */
     public function __construct(
-        private ErrorCode $error,
+        private ErrorCodeEnum $error,
         int $statusCode,
         array $headers = [],
         ?\Throwable $previous = null,
@@ -29,7 +29,7 @@ final class IdempotencyRejection extends HttpException
         return $this->error->value;
     }
 
-    public function fleetErrorCode(): ErrorCode
+    public function fleetErrorCode(): ErrorCodeEnum
     {
         return $this->error;
     }
@@ -37,7 +37,7 @@ final class IdempotencyRejection extends HttpException
     /**
      * @deprecated Use {@see fleetErrorCode()} — kept for call sites mid-migration.
      */
-    public function idempotencyErrorCode(): ErrorCode
+    public function idempotencyErrorCode(): ErrorCodeEnum
     {
         return $this->error;
     }

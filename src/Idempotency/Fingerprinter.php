@@ -11,7 +11,7 @@ use JsonException;
  * @api Canonical request fingerprint for idempotency claims.
  *
  * SHA-256 over method, raw path + canonical query, media type, credential/anonymous
- * bucket, canonical JSON body, and optional Accept-Language suffix when machine-door
+ * bucket, canonical JSON body, and optional Accept-Language suffix when API route
  * locale negotiation applies.
  *
  * Query strings are taken from the raw QUERY_STRING when present so repeated keys

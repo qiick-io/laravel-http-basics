@@ -10,8 +10,8 @@ use Qiick\HttpBasics\RequestId\RequestId;
 /**
  * @api What a store may record about a claim beyond its key and fingerprint.
  *
- * Part of the store contract from 1.0 (standards review M5), so stores can fill
- * the record's audit columns without a breaking interface change later. Each
+ * Part of the store contract from 1.0, so stores can fill the record's audit
+ * columns without a breaking interface change later. Each
  * value is checked here against what the reference schema can hold, so a store
  * never fails on a write the middleware could have refused up front.
  */
@@ -28,7 +28,7 @@ final readonly class IdempotencyContext
      * @throws \InvalidArgumentException when a value does not fit the record
      */
     public function __construct(
-        public IdempotencyKeyFormat $keyFormat,
+        public IdempotencyKeyFormatEnum $keyFormat,
         public int $fingerprintVersion = Fingerprinter::VERSION,
         public ?string $requestId = null,
         public ?string $traceId = null,

@@ -5,7 +5,7 @@ declare(strict_types=1);
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\ClaimOutcome;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyClaim;
 use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
@@ -20,8 +20,8 @@ it('conflicts when the cache lock is already held', function (): void {
     $first = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
     $second = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
 
-    expect($first->outcome)->toBe(ClaimOutcome::New)
-        ->and($second->outcome)->toBe(ClaimOutcome::Conflict);
+    expect($first->outcome)->toBe(ClaimOutcomeEnum::New)
+        ->and($second->outcome)->toBe(ClaimOutcomeEnum::Conflict);
 });
 
 it('rejects completion when the lease token drifts', function (): void {
@@ -32,7 +32,7 @@ it('rejects completion when the lease token drifts', function (): void {
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
 
     $tampered = new IdempotencyClaim(
-        ClaimOutcome::New,
+        ClaimOutcomeEnum::New,
         null,
         'broken-lease',
         $scope,

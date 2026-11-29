@@ -20,9 +20,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
+use Qiick\HttpBasics\Errors\ApiRouteJson;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
-use Qiick\HttpBasics\Errors\MachineDoorJson;
-use Qiick\HttpBasics\Errors\ProblemInstanceResolver;
+use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 
 /**
@@ -34,7 +34,7 @@ function problemDetailsApp(): void
     config()->set('http-basics.errors.format', 'problem_details');
 
     $handler = app(ExceptionHandler::class);
-    $handler->shouldRenderJsonWhen(MachineDoorJson::whenCallback(['api/*']));
+    $handler->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api/*']));
     $handler->respondUsing(static fn ($response, Throwable $exception, Request $request) => app(ExceptionErrorCodeAugmenter::class)->respond($response, $exception, $request));
 
     Route::get('api/validation', static fn () => throw ValidationException::withMessages(['email' => ['The email field is required.']]));
@@ -72,7 +72,7 @@ function assertProblemGolden(TestResponse $response, string $goldenCase): void
     expect(json_decode((string) $response->getContent(), true, flags: JSON_THROW_ON_ERROR))->toBe($golden['body']);
 }
 
-it('renders every exception as problem details on a machine door', function (string $method, string $uri, string $goldenCase): void {
+it('renders every exception as problem details on an API route', function (string $method, string $uri, string $goldenCase): void {
     problemDetailsApp();
 
     assertProblemGolden($this->json($method, $uri), $goldenCase);
@@ -90,7 +90,7 @@ it('renders every exception as problem details on a machine door', function (str
     'idempotency refusal' => ['POST', 'api/orders', 'idempotency-key-required'],
 ]);
 
-it('turns an HTML error page on a machine door into problem details', function (): void {
+it('turns an HTML error page on an API route into problem details', function (): void {
     problemDetailsApp();
 
     assertProblemGolden($this->get('mcp/legacy', ['Accept' => 'text/html']), 'html-error-page');
@@ -98,7 +98,7 @@ it('turns an HTML error page on a machine door into problem details', function (
 
 it('uses the typed problem base URI and the bound instance resolver', function (): void {
     config()->set('http-basics.errors.problem_type_base_uri', 'https://errors.example.test/problems/');
-    app()->instance(ProblemInstanceResolver::class, new class implements ProblemInstanceResolver
+    app()->instance(ProblemInstanceResolverContract::class, new class implements ProblemInstanceResolverContract
     {
         public function instance(Request $request, string $errorCode): ?string
         {
@@ -110,7 +110,7 @@ it('uses the typed problem base URI and the bound instance resolver', function (
     assertProblemGolden($this->getJson('api/missing'), 'typed-not-found');
 });
 
-it('leaves non-machine-door responses in their framework shape', function (): void {
+it('leaves non-API route responses in their framework shape', function (): void {
     problemDetailsApp();
 
     $response = $this->getJson('web/teapot');

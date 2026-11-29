@@ -12,17 +12,17 @@ case names and backing values (backing values are wire values).
 
 ### `Qiick\HttpBasics\Contracts`
 
-- `CredentialBucketResolver` (interface)
-- `DefaultLocaleResolver` (interface)
-- `ErrorRenderer` (interface)
-- `IdGenerator` (interface)
-- `IdempotencyStore` (interface)
-- `SupportedLocales` (interface)
-- `TrustedProxyDetector` (interface)
+- `CredentialBucketResolverContract` (interface)
+- `DefaultLocaleResolverContract` (interface)
+- `ErrorRendererContract` (interface)
+- `IdGeneratorContract` (interface)
+- `IdempotencyStoreContract` (interface)
+- `SupportedLocalesContract` (interface)
+- `TrustedProxyDetectorContract` (interface)
 
 ### `Qiick\HttpBasics\Cors`
 
-- `AllowedOriginsResolver` (interface)
+- `AllowedOriginsResolverContract` (interface)
 - `ConfigureCorsMiddleware` (class)
 - `CorsConfigValidator` (class)
 - `CorsHeaderCatalog` (class)
@@ -37,15 +37,15 @@ case names and backing values (backing values are wire values).
 
 ### `Qiick\HttpBasics\Errors`
 
-- `ErrorCode` (enum)
-- `ErrorCodeAugmentor` (class)
-- `ErrorCodeResolver` (interface)
+- `ErrorCodeEnum` (enum)
+- `ErrorCodeAugmenter` (class)
+- `ErrorCodeResolverContract` (interface)
 - `ExceptionErrorCodeAugmenter` (class)
-- `ExceptionRespondBinder` (interface)
+- `ExceptionRespondBinderContract` (interface)
 - `FrameworkErrorCodeResolver` (class)
-- `MachineDoorJson` (class)
+- `ApiRouteJson` (class)
 - `ProblemDetailsErrorRenderer` (class)
-- `ProblemInstanceResolver` (interface)
+- `ProblemInstanceResolverContract` (interface)
 
 ### `Qiick\HttpBasics\Events`
 
@@ -55,14 +55,14 @@ case names and backing values (backing values are wire values).
 
 - `AnonymousBucketResolver` (class)
 - `CacheIdempotencyStore` (class)
-- `ClaimOutcome` (enum)
+- `ClaimOutcomeEnum` (enum)
 - `DatabaseIdempotencyStore` (class)
 - `Fingerprinter` (class)
-- `FleetErrorRenderer` (class)
+- `JsonErrorRenderer` (class)
 - `HandleIdempotencyMiddleware` (class)
 - `IdempotencyClaim` (class)
 - `IdempotencyContext` (class)
-- `IdempotencyKeyFormat` (enum)
+- `IdempotencyKeyFormatEnum` (enum)
 - `IdempotencyKeyValidator` (class)
 - `IdempotencyRecord` (class)
 - `IdempotencyRejection` (class)
@@ -81,24 +81,24 @@ case names and backing values (backing values are wire values).
 
 - `LocaleNegotiator` (class)
 - `LocaleResolution` (class)
-- `LocaleSource` (enum)
-- `MachineDoorClassifier` (class)
+- `LocaleSourceEnum` (enum)
+- `ApiRouteClassifier` (class)
 - `SetLocaleMiddleware` (class)
 
 ### `Qiick\HttpBasics\RequestId`
 
 - `AssignRequestIdMiddleware` (class)
 - `RequestId` (class)
-- `RequestIdAcceptFrom` (enum)
+- `RequestIdAcceptFromEnum` (enum)
 - `RequestIdPropagator` (class)
 - `RequestIdResolver` (class)
-- `RequestIdSource` (enum)
+- `RequestIdSourceEnum` (enum)
 
 ### `Qiick\HttpBasics\Security`
 
-- `CspMode` (enum)
-- `CspNonceProvider` (interface)
-- `CspPolicyBuilder` (interface)
+- `CspModeEnum` (enum)
+- `CspNonceProviderContract` (interface)
+- `CspPolicyBuilderContract` (interface)
 - `RequestCspNonceProvider` (class)
 - `SecurityHeaderBuilder` (class)
 - `SecurityHeadersPolicy` (class)
@@ -124,13 +124,13 @@ case names and backing values (backing values are wire values).
 - `DetectedMimeExtension` (class)
 - `FileNameSanitizer` (class)
 - `HardFloor` (class)
-- `MalwareScanner` (interface)
-- `MismatchMode` (enum)
+- `MalwareScannerContract` (interface)
+- `MismatchModeEnum` (enum)
 - `NullMalwareScanner` (class)
 - `SafeUpload` (class)
-- `ScanResult` (enum)
-- `UploadPolicy` (interface)
-- `UploadPolicyResolver` (interface)
+- `ScanResultEnum` (enum)
+- `UploadPolicyContract` (interface)
+- `UploadPolicyResolverContract` (interface)
 - `UploadRejectedException` (class)
 - `UploadValidator` (class)
 - `ValidatedUpload` (class)
@@ -143,6 +143,15 @@ case names and backing values (backing values are wire values).
 - `assertSecurityHeaders()`
 - `assertIdempotentReplay()`
 - `assertNoSensitiveBucketData()`
+
+### Deprecated names
+
+The names before the 1.0 naming pass stay deprecated aliases until 2.0, listed with
+their current names in `src/deprecated_class_aliases.php` and `UPGRADING.md`: a
+previous class, interface or enum name still resolves, can still be implemented and
+type-hinted, and a container binding under it is still used.
+`ApiRouteClassifier::isMachineDoor()` stays as an alias of `isApiRoute()`. The previous
+config keys and environment variables in `UPGRADING.md` remain fallbacks.
 
 ## Config keys
 
@@ -159,7 +168,7 @@ file documents each one.
 - `request_id.trust_wildcard_proxies`
 - `request_id.outbound.allowed_hosts`
 - `locale.supported`
-- `locale.machine_doors`
+- `locale.api_routes`
 - `locale.cookie`
 - `locale.fallback`
 - `locale.max_header_bytes`
@@ -175,10 +184,10 @@ file documents each one.
 - `security.csp.report_only_policy`
 - `security.csp.report_uri`
 - `security.csp.script_hashes`
-- `security.hsts.max_age`
+- `security.hsts.max_age_seconds`
 - `security.hsts.include_subdomains`
 - `security.hsts.preload`
-- `security.baseline_on_machine_doors`
+- `security.baseline_on_api_routes`
 - `idempotency.store`
 - `idempotency.schedule`
 - `idempotency.cache_store`
@@ -211,7 +220,7 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 ## Environment variables
 
 - `APP_FALLBACK_LOCALE`
-- `HTTP_BASICS_BASELINE_ON_API`
+- `HTTP_BASICS_BASELINE_ON_API_ROUTES`
 - `HTTP_BASICS_CSP`
 - `HTTP_BASICS_CSP_MODE`
 - `HTTP_BASICS_CSP_NONCE`
@@ -219,7 +228,7 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 - `HTTP_BASICS_CSP_REPORT_ONLY`
 - `HTTP_BASICS_CSP_REPORT_URI`
 - `HTTP_BASICS_ERROR_FORMAT`
-- `HTTP_BASICS_HSTS_MAX_AGE`
+- `HTTP_BASICS_HSTS_MAX_AGE_SECONDS`
 - `HTTP_BASICS_HSTS_PRELOAD`
 - `HTTP_BASICS_HSTS_SUBDOMAINS`
 - `HTTP_BASICS_IDEMPOTENCY_ANON_COMPONENTS`
@@ -229,15 +238,15 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 - `HTTP_BASICS_IDEMPOTENCY_CONNECTION`
 - `HTTP_BASICS_IDEMPOTENCY_DOCS_URL`
 - `HTTP_BASICS_IDEMPOTENCY_KEY_FORMAT`
-- `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL`
+- `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_MAX_BODY_BYTES`
-- `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER`
+- `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_MAX_RESPONSE_BYTES`
 - `HTTP_BASICS_IDEMPOTENCY_REPLAY_HEADER`
-- `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER`
+- `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_STORE`
 - `HTTP_BASICS_IDEMPOTENCY_TABLE`
-- `HTTP_BASICS_IDEMPOTENCY_TTL`
+- `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS`
 - `HTTP_BASICS_LOCALE_MAX_HEADER_BYTES`
 - `HTTP_BASICS_LOCALE_MAX_LANGUAGES`
 - `HTTP_BASICS_OUTBOUND_HOSTS`
@@ -273,7 +282,7 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 
 ## Wire formats
 
-- `error` codes: `docs/error-codes.md` (`Qiick\HttpBasics\Errors\ErrorCode`).
+- `error` codes: `docs/error-codes.md` (`Qiick\HttpBasics\Errors\ErrorCodeEnum`).
 - Headers: `X-Request-Id`, `Idempotency-Key`, `Idempotent-Replayed` (configurable),
   `Content-Language`, and the security headers listed in the README.
 

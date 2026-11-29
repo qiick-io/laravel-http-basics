@@ -31,6 +31,32 @@ final class ZipLayoutVerifier
 
     private const string ZIP64_END_LOCATOR = "PK\x06\x07";
 
+    // Each width is fixed by the ZIP format. Line coverage never reaches a constant
+    // declaration, so Pest reports its mutants as uncovered; the tests cover their uses.
+    private const int LOCAL_HEADER_BYTES = 30; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int CENTRAL_HEADER_BYTES = 46; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int END_RECORD_BYTES = 22; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int END_SEARCH_WINDOW_BYTES = 65_557; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int DATA_DESCRIPTOR_BYTES = 12; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int ZIP64_DATA_DESCRIPTOR_BYTES = 20; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int SIGNATURE_BYTES = 4; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int EXTRA_FIELD_HEADER_BYTES = 4; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int ZIP64_END_LOCATOR_BYTES = 20; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int ZIP64_END_RECORD_MIN_BYTES = 56; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int ZIP64_END_RECORD_FIXED_BYTES = 12; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int ZIP64_VALUE_BYTES = 8; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
     /**
      * @param  \ZipArchive  $archive  the same file, already opened by libzip
      */
@@ -58,7 +84,7 @@ final class ZipLayoutVerifier
     public function hasReadableEndRecord(string $absolutePath, int $fileBytes): bool
     {
         $file = new \SplFileObject($absolutePath, 'rb');
-        $searchStart = max(0, $fileBytes - 65_557);
+        $searchStart = max(0, $fileBytes - self::END_SEARCH_WINDOW_BYTES);
         $tail = $this->read($file, $searchStart, $fileBytes - $searchStart);
         $candidate = strrpos($tail, self::END_RECORD);
 
@@ -87,16 +113,16 @@ final class ZipLayoutVerifier
         $position = 0;
 
         foreach ($localHeaderOffsets as $entryIndex => $localHeaderOffset) {
-            $header = $this->read($file, $position, 30);
+            $header = $this->read($file, $position, self::LOCAL_HEADER_BYTES);
             $entry = $archive->statIndex($entryIndex);
 
-            if ($position !== $localHeaderOffset || $entry === false || strlen($header) !== 30 || ! str_starts_with($header, self::LOCAL_HEADER)) {
+            if ($position !== $localHeaderOffset || $entry === false || strlen($header) !== self::LOCAL_HEADER_BYTES || ! str_starts_with($header, self::LOCAL_HEADER)) {
                 return null;
             }
 
             $fields = $this->fields('x6/vflags/vmethod/x16/vnameLength/vextraLength', $header);
-            $extra = $this->read($file, $position + 30 + $fields['nameLength'], $fields['extraLength']);
-            $position += 30 + $fields['nameLength'] + $fields['extraLength'] + $entry['comp_size'];
+            $extra = $this->read($file, $position + self::LOCAL_HEADER_BYTES + $fields['nameLength'], $fields['extraLength']);
+            $position += self::LOCAL_HEADER_BYTES + $fields['nameLength'] + $fields['extraLength'] + $entry['comp_size'];
 
             if (($fields['flags'] & 0x08) === 0) {
                 continue;
@@ -127,10 +153,10 @@ final class ZipLayoutVerifier
         $signatureAndCrc = $this->read($file, $position, 8);
 
         if ($signatureAndCrc === self::DATA_DESCRIPTOR.pack('V', $entry['crc'])) {
-            $position += 4;
+            $position += self::SIGNATURE_BYTES;
         }
 
-        $descriptorBytes = $isZip64 ? 20 : 12;
+        $descriptorBytes = $isZip64 ? self::ZIP64_DATA_DESCRIPTOR_BYTES : self::DATA_DESCRIPTOR_BYTES;
         $descriptor = $this->read($file, $position, $descriptorBytes);
         $expected = pack('V', $entry['crc']).($isZip64
             ? pack('PP', $entry['comp_size'], $entry['size'])
@@ -152,16 +178,16 @@ final class ZipLayoutVerifier
         $position = $directory['offset'];
 
         for ($entryIndex = 0; $entryIndex < $entryCount; $entryIndex++) {
-            $header = $this->read($file, $position, 46);
+            $header = $this->read($file, $position, self::CENTRAL_HEADER_BYTES);
 
-            if (strlen($header) !== 46 || ! str_starts_with($header, self::CENTRAL_HEADER)) {
+            if (strlen($header) !== self::CENTRAL_HEADER_BYTES || ! str_starts_with($header, self::CENTRAL_HEADER)) {
                 return null;
             }
 
             $fields = $this->fields('x20/VcompressedBytes/VuncompressedBytes/vnameLength/vextraLength/vcommentLength/x8/VlocalOffset', $header);
-            $extra = $this->read($file, $position + 46 + $fields['nameLength'], $fields['extraLength']);
+            $extra = $this->read($file, $position + self::CENTRAL_HEADER_BYTES + $fields['nameLength'], $fields['extraLength']);
             $offsets[] = $fields['localOffset'] === 0xFFFF_FFFF ? $this->zip64LocalOffset($extra, $fields) : $fields['localOffset'];
-            $position += 46 + $fields['nameLength'] + $fields['extraLength'] + $fields['commentLength'];
+            $position += self::CENTRAL_HEADER_BYTES + $fields['nameLength'] + $fields['extraLength'] + $fields['commentLength'];
         }
 
         return $position === $directory['end'] ? $offsets : null;
@@ -178,16 +204,19 @@ final class ZipLayoutVerifier
         $skippedBytes = ($fields['uncompressedBytes'] === 0xFFFF_FFFF ? 8 : 0) + ($fields['compressedBytes'] === 0xFFFF_FFFF ? 8 : 0);
         $position = 0;
 
-        while ($position + 4 <= strlen($extra)) {
+        // A header at the last four bytes carries no offset: finding it here returns
+        // PHP_INT_MIN below, the same value as ending the loop, so the bound mutants
+        // cannot change this method's result.
+        while ($position + self::EXTRA_FIELD_HEADER_BYTES <= strlen($extra)) { // @pest-mutate-ignore: SmallerOrEqualToSmaller,IncrementInteger
             $field = $this->fields('vid/vsize', $extra, $position);
-            $offsetAt = $position + 4 + $skippedBytes;
+            $offsetAt = $position + self::EXTRA_FIELD_HEADER_BYTES + $skippedBytes;
 
             // The bytes actually present decide, not the size the field claims.
             if ($field['id'] === 0x0001) {
-                return $offsetAt + 8 <= strlen($extra) ? $this->fields('Poffset', $extra, $offsetAt)['offset'] : PHP_INT_MIN;
+                return $offsetAt + self::ZIP64_VALUE_BYTES <= strlen($extra) ? $this->fields('Poffset', $extra, $offsetAt)['offset'] : PHP_INT_MIN;
             }
 
-            $position += 4 + $field['size'];
+            $position += self::EXTRA_FIELD_HEADER_BYTES + $field['size'];
         }
 
         // No ZIP64 value at all: an offset no header can be at.
@@ -208,7 +237,7 @@ final class ZipLayoutVerifier
             return null;
         }
 
-        $endRecord = $this->fields('x12/VsizeBytes/VoffsetBytes', $this->read($file, $endRecordAt, 22));
+        $endRecord = $this->fields('x12/VsizeBytes/VoffsetBytes', $this->read($file, $endRecordAt, self::END_RECORD_BYTES));
 
         if ($endRecord['sizeBytes'] === 0xFFFF_FFFF || $endRecord['offsetBytes'] === 0xFFFF_FFFF) {
             return $this->zip64CentralDirectory($file, $endRecordAt);
@@ -227,17 +256,17 @@ final class ZipLayoutVerifier
     private function endRecordPosition(\SplFileObject $file, int $fileBytes): ?int
     {
         // 22 bytes of end record plus the longest comment: as far back as readers search.
-        $searchStart = max(0, $fileBytes - 65_557);
+        $searchStart = max(0, $fileBytes - self::END_SEARCH_WINDOW_BYTES);
         $tail = $this->read($file, $searchStart, $fileBytes - $searchStart);
         $endRecordAt = strrpos($tail, self::END_RECORD);
 
-        if ($endRecordAt === false || strlen($tail) - $endRecordAt < 22) {
+        if ($endRecordAt === false || strlen($tail) - $endRecordAt < self::END_RECORD_BYTES) {
             return null;
         }
 
         $commentLength = $this->fields('x20/vcommentLength', $tail, $endRecordAt)['commentLength'];
 
-        return $endRecordAt + 22 + $commentLength === strlen($tail) ? $searchStart + $endRecordAt : null;
+        return $endRecordAt + self::END_RECORD_BYTES + $commentLength === strlen($tail) ? $searchStart + $endRecordAt : null;
     }
 
     /**
@@ -245,8 +274,8 @@ final class ZipLayoutVerifier
      */
     private function zip64CentralDirectory(\SplFileObject $file, int $endRecordAt): ?array
     {
-        $locatorAt = $endRecordAt - 20;
-        $locator = $this->read($file, $locatorAt, 20);
+        $locatorAt = $endRecordAt - self::ZIP64_END_LOCATOR_BYTES;
+        $locator = $this->read($file, $locatorAt, self::ZIP64_END_LOCATOR_BYTES);
 
         if (! str_starts_with($locator, self::ZIP64_END_LOCATOR)) {
             return null;
@@ -256,14 +285,14 @@ final class ZipLayoutVerifier
         // The record runs up to its locator, which the end record follows.
         $recordBytes = $locatorAt - $recordAt;
 
-        if ($recordBytes < 56) {
+        if ($recordBytes < self::ZIP64_END_RECORD_MIN_BYTES) {
             return null;
         }
 
         $record = $this->read($file, $recordAt, $recordBytes);
         $directory = $this->fields('x4/PrecordSize/x28/PsizeBytes/PoffsetBytes', $record);
 
-        if (! str_starts_with($record, self::ZIP64_END_RECORD) || 12 + $directory['recordSize'] !== $recordBytes) {
+        if (! str_starts_with($record, self::ZIP64_END_RECORD) || self::ZIP64_END_RECORD_FIXED_BYTES + $directory['recordSize'] !== $recordBytes) {
             return null;
         }
 
@@ -274,9 +303,9 @@ final class ZipLayoutVerifier
 
     private function isReadableEndRecord(\SplFileObject $file, int $recordAt): bool
     {
-        $record = $this->read($file, $recordAt, 22);
+        $record = $this->read($file, $recordAt, self::END_RECORD_BYTES);
 
-        if (strlen($record) !== 22) {
+        if (strlen($record) !== self::END_RECORD_BYTES) {
             return false;
         }
 
@@ -294,14 +323,15 @@ final class ZipLayoutVerifier
     {
         $position = 0;
 
-        while ($position + 4 <= strlen($extra)) {
+        // A four-byte ZIP64 header with no value still marks a ZIP64 descriptor.
+        while ($position + self::EXTRA_FIELD_HEADER_BYTES <= strlen($extra)) {
             $field = $this->fields('vid/vsize', $extra, $position);
 
             if ($field['id'] === 0x0001) {
                 return true;
             }
 
-            $position += 4 + $field['size'];
+            $position += self::EXTRA_FIELD_HEADER_BYTES + $field['size'];
         }
 
         return false;

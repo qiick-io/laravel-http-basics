@@ -12,7 +12,7 @@ it('merges the package defaults into the http-basics config', function (): void 
     expect(config('http-basics.locale.max_header_bytes'))->toBe(1024);
     expect(config('http-basics.locale.max_languages'))->toBe(20);
     expect(config('http-basics.security.csp.mode'))->toBe('enforce');
-    expect(config('http-basics.security.hsts.max_age'))->toBe(0);
+    expect(config('http-basics.security.hsts.max_age_seconds'))->toBe(0);
     expect(config('http-basics.idempotency.store'))->toBe('cache');
     expect(config('http-basics.idempotency.methods'))->toBe(['POST', 'PATCH']);
     expect(config('http-basics.idempotency.anonymous.enabled'))->toBeFalse();

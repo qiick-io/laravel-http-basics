@@ -7,7 +7,7 @@ declare(strict_types=1);
  *
  * Env:
  * - HTTP_BASICS_CACHE_PATH          shared file-cache directory (required for dual-server concurrency)
- * - HTTP_BASICS_IDEMPOTENCY_LOCK_TTL / STALE_AFTER / MAX_HANDLER
+ * - HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS / STALE_AFTER / MAX_HANDLER
  * - HTTP_BASICS_TRUST_PROXIES
  *
  * Routes:
@@ -20,9 +20,9 @@ use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Orchestra\Testbench\Foundation\Application;
-use Qiick\HttpBasics\Contracts\CredentialBucketResolver;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
-use Qiick\HttpBasics\Contracts\IdGenerator;
+use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
+use Qiick\HttpBasics\Contracts\IdGeneratorContract;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
 use Qiick\HttpBasics\RequestId\AssignRequestIdMiddleware;
@@ -33,6 +33,7 @@ use Qiick\HttpBasics\Testing\FixedIdGenerator;
 require dirname(__DIR__, 3).'/vendor/autoload.php';
 
 $cachePath = getenv('HTTP_BASICS_CACHE_PATH');
+
 if (! is_string($cachePath) || $cachePath === '') {
     fwrite(STDERR, "HTTP_BASICS_CACHE_PATH is required\n");
     exit(1);
@@ -43,9 +44,9 @@ if (! is_dir($cachePath) && ! mkdir($cachePath, 0777, true) && ! is_dir($cachePa
     exit(1);
 }
 
-$lockTtl = (int) (getenv('HTTP_BASICS_IDEMPOTENCY_LOCK_TTL') ?: '2');
-$staleAfter = (int) (getenv('HTTP_BASICS_IDEMPOTENCY_STALE_AFTER') ?: '1');
-$maxHandler = (int) (getenv('HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER') ?: '1');
+$lockTtl = (int) (getenv('HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS') ?: '2');
+$staleAfter = (int) (getenv('HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS') ?: '1');
+$maxHandler = (int) (getenv('HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS') ?: '1');
 $maxResponse = (int) (getenv('HTTP_BASICS_IDEMPOTENCY_MAX_RESPONSE') ?: '1048576');
 
 $app = Application::create(
@@ -58,9 +59,9 @@ $app = Application::create(
     ],
 );
 
-$app->instance(IdGenerator::class, new FixedIdGenerator('http-server-generated'));
+$app->instance(IdGeneratorContract::class, new FixedIdGenerator('http-server-generated'));
 $app->forgetInstance(RequestIdResolver::class);
-$app->instance(CredentialBucketResolver::class, new FakeCredentialBucketResolver('tenant:http-server'));
+$app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver('tenant:http-server'));
 
 $config = $app['config'];
 $config->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
@@ -83,10 +84,11 @@ $config->set('http-basics.idempotency.max_response_bytes', max(1, $maxResponse))
 $config->set('http-basics.idempotency.anonymous.enabled', false);
 
 // Re-bind store/middleware after config overrides (provider registered with defaults).
-$app->forgetInstance(IdempotencyStore::class);
+$app->forgetInstance(IdempotencyStoreContract::class);
 $app->forgetInstance(HandleIdempotencyMiddleware::class);
 
 $proxies = getenv('HTTP_BASICS_TRUST_PROXIES');
+
 if (is_string($proxies) && $proxies !== '') {
     TrustProxies::at($proxies === '*' ? '*' : array_map(trim(...), explode(',', $proxies)));
 }
@@ -106,9 +108,11 @@ Route::post('/api/items', function (Request $request) use ($handlerCountFile, $h
     file_put_contents($handlerEnteredFile, (string) time());
 
     $sleepMs = (int) $request->query('sleep_ms', 0);
+
     if ($sleepMs <= 0) {
         $sleepMs = (int) ($request->headers->get('X-Sleep-Ms') ?? 0);
     }
+
     if ($sleepMs > 0) {
         usleep($sleepMs * 1000);
     }

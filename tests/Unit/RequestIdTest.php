@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Qiick\HttpBasics\RequestId\RequestId;
-use Qiick\HttpBasics\RequestId\RequestIdSource;
+use Qiick\HttpBasics\RequestId\RequestIdSourceEnum;
 
 it('accepts a single PATTERN-matching value', function (): void {
     $id = RequestId::tryFromHeaderValues(['abc-def-12']);
@@ -32,7 +32,7 @@ it('rejects when any sibling value fails the PATTERN', function (): void {
 });
 
 it('returns outbound headers keyed by X-Request-Id', function (): void {
-    $id = new RequestId('outbound-id-1', RequestIdSource::Generated);
+    $id = new RequestId('outbound-id-1', RequestIdSourceEnum::Generated);
 
     expect($id->outboundHeaders())->toBe([RequestId::HEADER => 'outbound-id-1']);
 });

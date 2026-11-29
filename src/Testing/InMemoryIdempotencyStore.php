@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Testing;
 
 use DateTimeImmutable;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
-use Qiick\HttpBasics\Idempotency\ClaimOutcome;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyClaim;
 use Qiick\HttpBasics\Idempotency\IdempotencyContext;
 use Qiick\HttpBasics\Idempotency\IdempotencyScope;
@@ -18,7 +18,7 @@ use Qiick\HttpBasics\Idempotency\ReplayableResponse;
  * re-read under the lock is needed, but the same outcomes, leases, lock TTL,
  * stale takeover and expiry as the real stores.
  */
-final class InMemoryIdempotencyStore implements IdempotencyStore
+final class InMemoryIdempotencyStore implements IdempotencyStoreContract
 {
     /**
      * `completed` is null while the claim is in progress; a completed record without
@@ -58,7 +58,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStore
             && $now->getTimestamp() - $record['startedAt'] < $this->staleAfterSeconds;
 
         if ($isLocked || $isInFlight) {
-            return new IdempotencyClaim(ClaimOutcome::Conflict, null, null, $scope, $key);
+            return new IdempotencyClaim(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
         }
 
         $lease = bin2hex(random_bytes(32));
@@ -70,7 +70,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStore
             'completed' => null,
         ];
 
-        return new IdempotencyClaim(ClaimOutcome::New, null, $lease, $scope, $key);
+        return new IdempotencyClaim(ClaimOutcomeEnum::New, null, $lease, $scope, $key);
     }
 
     public function complete(
@@ -91,7 +91,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStore
         $recordKey = $claim->scope->cacheKey($claim->key);
 
         // Only a new claim's own marker and lock are removed: anything else is a no-op.
-        if ($claim->outcome === ClaimOutcome::New && ($this->records[$recordKey]['lease'] ?? null) === $claim->lease) {
+        if ($claim->outcome === ClaimOutcomeEnum::New && ($this->records[$recordKey]['lease'] ?? null) === $claim->lease) {
             unset($this->records[$recordKey], $this->lockExpiries[$recordKey]);
         }
     }
@@ -109,7 +109,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStore
         string $mismatchMessage,
         ?ReplayableResponse $replay,
     ): void {
-        if ($claim->outcome !== ClaimOutcome::New) {
+        if ($claim->outcome !== ClaimOutcomeEnum::New) {
             throw new IdempotencyStoreException($notNewMessage);
         }
 
@@ -138,11 +138,11 @@ final class InMemoryIdempotencyStore implements IdempotencyStore
         string $key,
     ): IdempotencyClaim {
         if ($replay === null) {
-            return new IdempotencyClaim(ClaimOutcome::NotReplayable, null, null, $scope, $key);
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         return $storedFingerprint === $fingerprint
-            ? new IdempotencyClaim(ClaimOutcome::Replay, $replay, null, $scope, $key)
-            : new IdempotencyClaim(ClaimOutcome::Mismatch, null, null, $scope, $key);
+            ? new IdempotencyClaim(ClaimOutcomeEnum::Replay, $replay, null, $scope, $key)
+            : new IdempotencyClaim(ClaimOutcomeEnum::Mismatch, null, null, $scope, $key);
     }
 }

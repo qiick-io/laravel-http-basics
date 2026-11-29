@@ -8,7 +8,7 @@ use Generator;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use InvalidArgumentException;
 use Qiick\HttpBasics\Cors\CorsConfigValidator;
-use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormat;
+use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Security\ViteFriendlyCspPolicyBuilder;
 
 /**
@@ -98,7 +98,7 @@ final class PackageConfigValidator
 
         $keyFormat = $settings->value('idempotency.key_format');
 
-        if (! is_string($keyFormat) || IdempotencyKeyFormat::tryFrom($keyFormat) === null) {
+        if (! is_string($keyFormat) || IdempotencyKeyFormatEnum::tryFrom($keyFormat) === null) {
             yield new InvalidArgumentException('http-basics.idempotency.key_format must be uuid or sf-string.');
         }
 

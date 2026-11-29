@@ -25,6 +25,7 @@ function assertVaryAcceptLanguage(Response $response): void
 
     $parts = array_map(trim(...), explode(',', $vary));
     $found = false;
+
     foreach ($parts as $part) {
         if (strcasecmp($part, 'Accept-Language') === 0) {
             $found = true;

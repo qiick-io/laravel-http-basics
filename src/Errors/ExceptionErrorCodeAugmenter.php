@@ -6,14 +6,14 @@ namespace Qiick\HttpBasics\Errors;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Locale\MachineDoorClassifier;
+use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * @api Builds the respond() callback that augments machine-door JSON ≥400 with `error`.
+ * @api Builds the respond() callback that augments API route JSON ≥400 with `error`.
  *
  * With a {@see ProblemDetailsErrorRenderer} (bound from config when
- * `http-basics.errors.format=problem_details`), every machine-door error response
+ * `http-basics.errors.format=problem_details`), every API route error response
  * becomes RFC 9457 problem details, a non-JSON one (an HTML error page) included.
  * Product bootstrap:
  * `$exceptions->respond(fn ($response, $exception, $request) => app(ExceptionErrorCodeAugmenter::class)->respond($response, $exception, $request));`
@@ -21,23 +21,23 @@ use Symfony\Component\HttpFoundation\Response;
 final class ExceptionErrorCodeAugmenter
 {
     public function __construct(
-        private ErrorCodeResolver $resolver,
-        private MachineDoorClassifier $machineDoors,
-        private ErrorCodeAugmentor $augmentor = new ErrorCodeAugmentor,
+        private ErrorCodeResolverContract $resolver,
+        private ApiRouteClassifier $apiRoutes,
+        private ErrorCodeAugmenter $augmentor = new ErrorCodeAugmenter,
         private ?ProblemDetailsErrorRenderer $problemDetails = null,
     ) {}
 
     public static function callback(
-        ErrorCodeResolver $resolver,
-        MachineDoorClassifier $machineDoors,
+        ErrorCodeResolverContract $resolver,
+        ApiRouteClassifier $apiRoutes,
         ?ProblemDetailsErrorRenderer $problemDetails = null,
     ): \Closure {
-        return (new self($resolver, $machineDoors, problemDetails: $problemDetails))->respond(...);
+        return (new self($resolver, $apiRoutes, problemDetails: $problemDetails))->respond(...);
     }
 
     public function respond(Response $response, \Throwable $exception, Request $request): Response
     {
-        if (! $this->machineDoors->isMachineDoor($request) || $response->getStatusCode() < 400) {
+        if (! $this->apiRoutes->isApiRoute($request) || $response->getStatusCode() < 400) {
             return $response;
         }
 

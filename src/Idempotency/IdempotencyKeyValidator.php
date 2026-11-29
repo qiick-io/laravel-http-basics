@@ -24,11 +24,11 @@ final class IdempotencyKeyValidator
     private const string QUOTED_SF_STRING_PATTERN = '/\A"((?:[\x20\x21\x23-\x5B\x5D-\x7E]|\\\\["\\\\])*)"\z/';
 
     public function __construct(
-        private IdempotencyKeyFormat $format,
+        private IdempotencyKeyFormatEnum $format,
         private int $maxLength = 128,
     ) {}
 
-    public function format(): IdempotencyKeyFormat
+    public function format(): IdempotencyKeyFormatEnum
     {
         return $this->format;
     }
@@ -56,8 +56,8 @@ final class IdempotencyKeyValidator
         $bareSfString = preg_match(self::SF_STRING_PATTERN, $headerValue) === 1 ? $headerValue : null;
 
         $key = match ($this->format) {
-            IdempotencyKeyFormat::Uuid => preg_match(self::UUID_PATTERN, $unquoted ?? $headerValue) === 1 ? $unquoted ?? $headerValue : null,
-            IdempotencyKeyFormat::SfString => $unquoted ?? $bareSfString,
+            IdempotencyKeyFormatEnum::Uuid => preg_match(self::UUID_PATTERN, $unquoted ?? $headerValue) === 1 ? $unquoted ?? $headerValue : null,
+            IdempotencyKeyFormatEnum::SfString => $unquoted ?? $bareSfString,
         };
 
         return $key !== null && $key !== '' && strlen($key) <= $this->maxLength ? $key : null;
