@@ -244,10 +244,9 @@ it('leaves pruning unscheduled when its switch is off or the cache adapter is se
     'cache adapter' => ['cache', true],
 ]);
 
-it('prunes the configured table', function (): void {
-    Schema::rename('idempotency_records', 'idempotency_custom');
+it('prunes the fixed table', function (): void {
     config(['http-basics.idempotency.database.table' => 'idempotency_custom']);
-    DB::table('idempotency_custom')->insert([
+    DB::table('idempotency_records')->insert([
         'public_id' => (string) Str::uuid7(),
         'key_format' => 'uuid',
         'bucket' => 'bucket-a',
@@ -264,7 +263,7 @@ it('prunes the configured table', function (): void {
         ->expectsOutput('Deleted 1 expired idempotency record(s).')
         ->assertSuccessful();
 
-    expect(DB::table('idempotency_custom')->count())->toBe(0);
+    expect(DB::table('idempotency_records')->count())->toBe(0);
 });
 
 it('reads --hours as whole hours', function (): void {

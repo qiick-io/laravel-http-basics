@@ -57,8 +57,7 @@
             "Qiick\\HttpBasics\\": "src/"
         },
         "files": [
-            "src/Testing/functions.php",
-            "src/deprecated_class_aliases.php"
+            "src/Testing/functions.php"
         ]
     },
     "autoload-dev": {

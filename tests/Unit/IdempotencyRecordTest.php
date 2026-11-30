@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
 
-it('uses the configured table name, or the default for an unusable one', function (mixed $configured, string $expected): void {
+it('always uses the migration table, whatever a published config says', function (mixed $configured): void {
     config(['http-basics.idempotency.database.table' => $configured]);
 
-    expect((new IdempotencyRecord)->getTable())->toBe($expected);
+    expect((new IdempotencyRecord)->getTable())->toBe('idempotency_records');
 })->with([
-    'custom' => ['idempotency_custom', 'idempotency_custom'],
-    'empty' => ['', 'idempotency_records'],
-    'not a string' => [['idempotency_custom'], 'idempotency_records'],
+    'custom' => ['idempotency_custom'],
+    'empty' => [''],
+    'not a string' => [['idempotency_custom']],
 ]);
 
 it('uses the configured connection, or the default for an unusable one', function (mixed $configured, ?string $expected): void {

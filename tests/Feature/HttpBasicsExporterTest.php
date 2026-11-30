@@ -1,0 +1,189 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * F37 export contract: the exporter mirrors the eraser's store inventory and
+ * subject filter, reads only, and returns JSON-encodable values without secrets.
+ */
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
+use Qiick\HttpBasics\Erasure\OrganisationScopeUnsupportedException;
+use Qiick\HttpBasics\Export\HttpBasicsExporter;
+
+beforeEach(function (): void {
+    Schema::dropIfExists('idempotency_records');
+    /** @var Migration $migration */
+    $migration = require dirname(__DIR__, 2).'/database/migrations/2026_11_22_000001_create_idempotency_records_table.php';
+    $migration->up();
+
+    config([
+        'http-basics.idempotency.store' => 'database',
+        'http-basics.idempotency.cache_store' => 'array',
+    ]);
+});
+
+/**
+ * @param  array<string, mixed>  $overrides
+ */
+function seedExportRow(array $overrides = []): array
+{
+    $row = array_merge([
+        'public_id' => (string) Str::uuid7(),
+        'bucket' => 'session:user-1',
+        'user_id' => 'user-1',
+        'organisation_id' => null,
+        'bucket_version' => 1,
+        'credential_public_id' => null,
+        'key_hash' => hash('sha256', (string) Str::uuid()),
+        'key_hash_algorithm' => 'sha256',
+        'key_format' => 'uuid',
+        'method' => 'POST',
+        'path' => '/items',
+        'fingerprint' => hash('sha256', 'request'),
+        'fingerprint_algorithm' => 'sha256',
+        'fingerprint_version' => 2,
+        'lease' => str_repeat('a', 64),
+        'status' => 'completed',
+        'status_code' => 201,
+        'headers_json' => '{"Location":"/items/1"}',
+        'body' => '{"id":1}',
+        'body_encoding' => 'utf-8',
+        'request_id' => str_repeat('r', 128),
+        'trace_id' => str_repeat('a', 32),
+        'metadata' => '{"subject.email":"person@example.test"}',
+        'schema_version' => 1,
+        'completed_at' => '2026-11-30 10:00:00',
+        'expires_at' => '2026-12-01 10:00:00',
+    ], $overrides);
+
+    DB::table('idempotency_records')->insert($row);
+
+    return $row;
+}
+
+it('resolves from the container without arguments and covers the eraser stores', function (): void {
+    $exporter = app(HttpBasicsExporter::class);
+    $report = app(HttpBasicsEraser::class)->erase(
+        'user-1',
+        (string) Str::uuid(),
+        HttpBasicsEraser::DELETE,
+        dryRun: true,
+    );
+
+    expect($exporter)->toBeInstanceOf(HttpBasicsExporter::class)
+        ->and(array_keys($exporter->export('user-1', (string) Str::uuid())))->toBe(array_keys($report->stores));
+});
+
+it('exports only the subject rows, using the fixed table name', function (): void {
+    $userPublicId = (string) Str::uuid();
+    $credentialPublicId = (string) Str::uuid();
+    $organisationId = (string) Str::uuid();
+
+    seedExportRow(['user_id' => 'subject', 'path' => '/by-user', 'organisation_id' => $organisationId]);
+    seedExportRow(['user_id' => 'subject', 'credential_public_id' => $credentialPublicId, 'path' => '/by-key']);
+    seedExportRow(['user_id' => 'other', 'credential_public_id' => (string) Str::uuid(), 'path' => '/other']);
+    config(['http-basics.idempotency.database.table' => 'idempotency_custom']);
+
+    $export = app(HttpBasicsExporter::class)->export(
+        'subject',
+        $userPublicId,
+        [strtoupper($credentialPublicId)],
+    );
+
+    expect(array_keys($export))->toBe(['idempotency_records', 'cache:array'])
+        ->and($export['idempotency_records']['basis'])->toBe('observed')
+        ->and(array_column($export['idempotency_records']['rows'], 'path'))->toBe(['/by-user', '/by-key'])
+        ->and($export['cache:array'])->toBe(['basis' => 'observed', 'rows' => []]);
+});
+
+it('exports a credential-only match as a reference without the other subject values', function (): void {
+    $subjectPublicId = (string) Str::uuid();
+    $seeded = seedExportRow([
+        'user_id' => 'other-user',
+        'credential_public_id' => $subjectPublicId,
+        'bucket' => 'session:other-user',
+        'organisation_id' => (string) Str::uuid(),
+        'path' => '/other/private',
+        'metadata' => '{"other.secret":"value"}',
+        'request_id' => str_repeat('x', 128),
+        'trace_id' => str_repeat('b', 32),
+    ]);
+
+    $export = app(HttpBasicsExporter::class)->export('subject', strtoupper($subjectPublicId));
+
+    expect($export['idempotency_records']['rows'])->toBe([[
+        'type' => 'idempotency_record_reference',
+        'public_id' => $seeded['public_id'],
+        'method' => 'POST',
+        'status' => 'completed',
+        'completed_at' => '2026-11-30 10:00:00',
+        'created_at' => null,
+    ]])
+        ->and(json_encode($export, flags: JSON_THROW_ON_ERROR))->toBeString();
+});
+
+it('narrows an export to one organisation', function (): void {
+    $userPublicId = (string) Str::uuid();
+    $organisationId = (string) Str::uuid();
+
+    seedExportRow(['user_id' => 'subject', 'path' => '/in-scope', 'organisation_id' => $organisationId]);
+    seedExportRow(['user_id' => 'subject', 'path' => '/out-of-scope', 'organisation_id' => (string) Str::uuid()]);
+    seedExportRow(['user_id' => 'subject', 'path' => '/unscoped']);
+
+    $export = app(HttpBasicsExporter::class)->export('subject', $userPublicId, [], strtoupper($organisationId));
+
+    expect(array_column($export['idempotency_records']['rows'], 'path'))->toBe(['/in-scope']);
+});
+
+it('returns plain JSON values without lookup hashes, leases or replay content', function (): void {
+    seedExportRow();
+    $before = DB::table('idempotency_records')->get()->all();
+
+    $export = app(HttpBasicsExporter::class)->export('user-1', (string) Str::uuid());
+    $row = $export['idempotency_records']['rows'][0];
+
+    expect(json_encode($export, flags: JSON_THROW_ON_ERROR))->toBeString()
+        ->and(array_keys($row))->toBe([
+            'public_id', 'bucket', 'user_id', 'organisation_id', 'credential_public_id',
+            'bucket_version', 'key_format', 'method', 'path', 'fingerprint_version',
+            'status', 'status_code', 'body_encoding', 'request_id', 'trace_id',
+            'schema_version', 'completed_at', 'created_at', 'updated_at', 'expires_at', 'metadata',
+        ])
+        ->and($row['request_id'])->toBe(str_repeat('r', 128))
+        ->and($row['metadata'])->toBe('{"subject.email":"person@example.test"}')
+        ->and(DB::table('idempotency_records')->get()->all())->toEqual($before);
+});
+
+it('refuses malformed subject and organisation identifiers', function (string $argument, mixed $value): void {
+    $exporter = app(HttpBasicsExporter::class);
+    $userPublicId = (string) Str::uuid();
+
+    expect(fn () => match ($argument) {
+        'user_public_id' => $exporter->export('user-1', $value),
+        'public_ids' => $exporter->export('user-1', $userPublicId, [$value]),
+        'organisation_id' => $exporter->export('user-1', $userPublicId, [], $value),
+    })->toThrow(InvalidArgumentException::class);
+})->with([
+    'user public id' => ['user_public_id', 'not-a-uuid'],
+    'public id' => ['public_ids', 42],
+    'organisation id' => ['organisation_id', 'not-a-uuid'],
+]);
+
+it('returns an empty cache-only export and refuses an organisation filter', function (): void {
+    config(['http-basics.idempotency.store' => 'cache']);
+    $exporter = app(HttpBasicsExporter::class);
+    $userPublicId = (string) Str::uuid();
+
+    expect($exporter->export('user-1', $userPublicId))->toBe([
+        'idempotency_records' => ['basis' => 'observed', 'rows' => []],
+        'cache:array' => ['basis' => 'observed', 'rows' => []],
+    ]);
+
+    expect(fn () => $exporter->export('user-1', $userPublicId, [], (string) Str::uuid()))
+        ->toThrow(OrganisationScopeUnsupportedException::class);
+});

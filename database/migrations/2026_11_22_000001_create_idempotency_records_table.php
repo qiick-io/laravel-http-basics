@@ -24,7 +24,8 @@ return new class extends Migration
             $table->uuid('public_id')->nullable()->unique();
             $bucket = $table->string('bucket', 128)->nullable();
             $userId = $table->string('user_id')->nullable()->index();
-            $table->uuid('organisation_id')->nullable();
+            // The eraser filters by organisation; index it before 1.0 freezes the table.
+            $table->uuid('organisation_id')->nullable()->index();
 
             // Buckets are opaque identifiers: on PostgreSQL and SQLite they compare byte for
             // byte. MySQL and MariaDB default to a case- and accent-insensitive collation,
@@ -69,10 +70,11 @@ return new class extends Migration
             $table->json('metadata')->nullable();
             // Row format, including how headers_json is serialised.
             $table->unsignedSmallInteger('schema_version')->default(1);
-            // A past event: Laravel's default type (C11).
-            $table->timestamp('completed_at')->nullable();
-            $table->timestamps();
-            // Future-dated: dateTime (C11), never MySQL TIMESTAMP.
+            // Every date column is dateTime: MySQL TIMESTAMP stops working in 2038.
+            // Stamps are written in UTC by PHP; no column carries a database default.
+            $table->dateTime('completed_at')->nullable();
+            $table->dateTime('created_at')->nullable();
+            $table->dateTime('updated_at')->nullable();
             $table->dateTime('expires_at');
 
             $table->unique(['bucket', 'key_hash']);

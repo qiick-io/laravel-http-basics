@@ -63,14 +63,12 @@ it('keeps the safe security header when its env var is blank or null', function 
     }
 })->with('security header keys');
 
-it('keeps the shipped table and fallback locale when their env vars are blank', function (): void {
-    setEnvironmentVariable('HTTP_BASICS_IDEMPOTENCY_TABLE', '');
+it('keeps the fixed table and the shipped fallback locale when the env var is blank', function (): void {
     setEnvironmentVariable('APP_FALLBACK_LOCALE', '');
 
     try {
         config([
             'http-basics.idempotency.store' => 'database',
-            'http-basics.idempotency.database.table' => '',
             'http-basics.locale.fallback' => '',
         ]);
 
@@ -78,7 +76,6 @@ it('keeps the shipped table and fallback locale when their env vars are blank', 
             ->and((new IdempotencyRecord)->getTable())->toBe('idempotency_records')
             ->and(wiredProperty(app(LocaleNegotiator::class), 'fallbackLocale'))->toBe('en');
     } finally {
-        clearEnvironmentVariable('HTTP_BASICS_IDEMPOTENCY_TABLE');
         clearEnvironmentVariable('APP_FALLBACK_LOCALE');
     }
 });
@@ -97,17 +94,16 @@ it('gives a security block published without its newer keys the shipped defaults
         ->and($policy->shouldApplyBaselineOnApiRoutes)->toBeTrue();
 });
 
-it('lets a runtime override of a previous config key win over the shipped default', function (): void {
+it('ignores a published previous config key', function (): void {
     config([
         'http-basics.security.hsts.max_age' => 600,
         'http-basics.security.baseline_on_machine_doors' => false,
+        'http-basics.locale.machine_doors' => ['api/v2'],
     ]);
     app()->forgetInstance(SecurityHeadersPolicy::class);
 
-    $policy = app(SecurityHeadersPolicy::class);
-
-    expect($policy->hstsMaxAgeSeconds)->toBe(600)
-        ->and($policy->shouldApplyBaselineOnApiRoutes)->toBeFalse();
+    expect(app(SecurityHeadersPolicy::class)->hstsMaxAgeSeconds)->toBe(0)
+        ->and(app(SecurityHeadersPolicy::class)->shouldApplyBaselineOnApiRoutes)->toBeTrue();
 });
 
 it('gives the other blocks published without their newer keys the shipped defaults', function (): void {
@@ -164,7 +160,7 @@ it('reads an hsts max age only from an integer or a numeric string', function ()
     expect(app(SecurityHeadersPolicy::class)->hstsMaxAgeSeconds)->toBe(0);
 });
 
-it('accepts the previous env names when the renamed ones are unset', function (string $variable, string $key, mixed $expected): void {
+it('reads the current env name for every renamed value', function (string $variable, string $key, mixed $expected): void {
     setEnvironmentVariable($variable, (string) $expected);
 
     try {
@@ -176,26 +172,44 @@ it('accepts the previous env names when the renamed ones are unset', function (s
         clearEnvironmentVariable($variable);
     }
 })->with([
-    'baseline on API routes' => ['HTTP_BASICS_BASELINE_ON_API', 'security.baseline_on_api_routes', false],
-    'HSTS max age' => ['HTTP_BASICS_HSTS_MAX_AGE', 'security.hsts.max_age_seconds', 31536000],
-    'idempotency TTL' => ['HTTP_BASICS_IDEMPOTENCY_TTL', 'idempotency.ttl_seconds', 600],
-    'idempotency lock TTL' => ['HTTP_BASICS_IDEMPOTENCY_LOCK_TTL', 'idempotency.lock_ttl_seconds', 30],
-    'idempotency handler budget' => ['HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER', 'idempotency.max_handler_seconds', 25],
-    'idempotency stale after' => ['HTTP_BASICS_IDEMPOTENCY_STALE_AFTER', 'idempotency.stale_after_seconds', 45],
+    'baseline on API routes' => ['HTTP_BASICS_BASELINE_ON_API_ROUTES', 'security.baseline_on_api_routes', false],
+    'HSTS max age' => ['HTTP_BASICS_HSTS_MAX_AGE_SECONDS', 'security.hsts.max_age_seconds', 31536000],
+    'idempotency TTL' => ['HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS', 'idempotency.ttl_seconds', 600],
+    'idempotency lock TTL' => ['HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS', 'idempotency.lock_ttl_seconds', 30],
+    'idempotency handler budget' => ['HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS', 'idempotency.max_handler_seconds', 25],
+    'idempotency stale after' => ['HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS', 'idempotency.stale_after_seconds', 45],
 ]);
 
-it('prefers the renamed env name when both the old and new one are set', function (): void {
-    setEnvironmentVariable('HTTP_BASICS_HSTS_MAX_AGE_SECONDS', '60');
-    setEnvironmentVariable('HTTP_BASICS_HSTS_MAX_AGE', '31536000');
+it('ignores a previous env name', function (string $variable, string $key, mixed $shippedDefault): void {
+    setEnvironmentVariable($variable, 'false');
 
     try {
         /** @var array<string, mixed> $shippedConfig */
         $shippedConfig = require __DIR__.'/../../config/http-basics.php';
 
-        expect(data_get($shippedConfig, 'security.hsts.max_age_seconds'))->toBe(60);
+        expect(data_get($shippedConfig, $key))->toBe($shippedDefault);
     } finally {
-        clearEnvironmentVariable('HTTP_BASICS_HSTS_MAX_AGE_SECONDS');
-        clearEnvironmentVariable('HTTP_BASICS_HSTS_MAX_AGE');
+        clearEnvironmentVariable($variable);
+    }
+})->with([
+    'baseline on API routes' => ['HTTP_BASICS_BASELINE_ON_API', 'security.baseline_on_api_routes', true],
+    'HSTS max age' => ['HTTP_BASICS_HSTS_MAX_AGE', 'security.hsts.max_age_seconds', 0],
+    'idempotency TTL' => ['HTTP_BASICS_IDEMPOTENCY_TTL', 'idempotency.ttl_seconds', 86400],
+    'idempotency lock TTL' => ['HTTP_BASICS_IDEMPOTENCY_LOCK_TTL', 'idempotency.lock_ttl_seconds', 60],
+    'idempotency handler budget' => ['HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER', 'idempotency.max_handler_seconds', 55],
+    'idempotency stale after' => ['HTTP_BASICS_IDEMPOTENCY_STALE_AFTER', 'idempotency.stale_after_seconds', 60],
+]);
+
+it('does not publish a configurable idempotency table', function (): void {
+    setEnvironmentVariable('HTTP_BASICS_IDEMPOTENCY_TABLE', 'idempotency_custom');
+
+    try {
+        /** @var array<string, mixed> $shippedConfig */
+        $shippedConfig = require __DIR__.'/../../config/http-basics.php';
+
+        expect($shippedConfig['idempotency']['database'])->toBe(['connection' => null]);
+    } finally {
+        clearEnvironmentVariable('HTTP_BASICS_IDEMPOTENCY_TABLE');
     }
 });
 

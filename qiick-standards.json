@@ -3,5 +3,8 @@
     "ref": "v0.15.0",
     "php": true,
     "package": true,
-    "erasure": true
+    "erasure": true,
+    "conventions": {
+        "adopted": ["F37"]
+    }
 }

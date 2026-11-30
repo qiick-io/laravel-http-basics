@@ -51,6 +51,10 @@ case names and backing values (backing values are wire values).
 
 - `SubjectErasedEvent` (class)
 
+### `Qiick\HttpBasics\Export`
+
+- `HttpBasicsExporter` (class)
+
 ### `Qiick\HttpBasics\Idempotency`
 
 - `AnonymousBucketResolver` (class)
@@ -144,14 +148,13 @@ case names and backing values (backing values are wire values).
 - `assertIdempotentReplay()`
 - `assertNoSensitiveBucketData()`
 
-### Deprecated names
+### Removed beta names
 
-The names before the 1.0 naming pass stay deprecated aliases until 2.0, listed with
-their current names in `src/deprecated_class_aliases.php` and `UPGRADING.md`: a
-previous class, interface or enum name still resolves, can still be implemented and
-type-hinted, and a container binding under it is still used.
-`ApiRouteClassifier::isMachineDoor()` stays as an alias of `isApiRoute()`. The previous
-config keys and environment variables in `UPGRADING.md` remain fallbacks.
+The names before the 1.0 naming pass are removed before the first stable tag; the
+full beta-to-1.0 table is in `UPGRADING.md`. A previous class, interface or enum
+name does not resolve, `ApiRouteClassifier::isMachineDoor()` does not exist, and
+a container binding under a previous name is not used. The previous config keys
+and environment variables in `UPGRADING.md` are not read.
 
 ## Config keys
 
@@ -192,7 +195,6 @@ file documents each one.
 - `idempotency.schedule`
 - `idempotency.cache_store`
 - `idempotency.database.connection`
-- `idempotency.database.table`
 - `idempotency.ttl_seconds`
 - `idempotency.lock_ttl_seconds`
 - `idempotency.max_handler_seconds`
@@ -245,7 +247,6 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 - `HTTP_BASICS_IDEMPOTENCY_REPLAY_HEADER`
 - `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_STORE`
-- `HTTP_BASICS_IDEMPOTENCY_TABLE`
 - `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS`
 - `HTTP_BASICS_LOCALE_MAX_HEADER_BYTES`
 - `HTTP_BASICS_LOCALE_MAX_LANGUAGES`
@@ -293,9 +294,90 @@ counts and retention reasons. The eraser dispatches it after a successful real
 run and after the transaction commits when a transaction is active. Dry runs
 only return the report.
 
+## Data export (F37)
+
+`Qiick\HttpBasics\Export\HttpBasicsExporter` resolves from the container without
+arguments. The product's export orchestrator calls:
+
+```php
+public function export(
+    string $userId,
+    string $userPublicId,
+    array $publicIds = [],
+    ?string $organisationId = null,
+): array;
+```
+
+The result is JSON-encodable and keyed by the same stores as
+`ErasureReport::toArray()`:
+
+```json
+{
+  "idempotency_records": {
+    "basis": "observed",
+    "rows": [
+      {
+        "public_id": "0199…",
+        "bucket": "session:…",
+        "user_id": "123456",
+        "organisation_id": null,
+        "credential_public_id": null,
+        "bucket_version": 1,
+        "key_format": "uuid",
+        "method": "POST",
+        "path": "/items",
+        "fingerprint_version": 2,
+        "status": "completed",
+        "status_code": 201,
+        "body_encoding": "utf-8",
+        "request_id": "…",
+        "trace_id": null,
+        "schema_version": 1,
+        "completed_at": "2026-11-30 10:00:00",
+        "created_at": "2026-11-30 10:00:00",
+        "updated_at": "2026-11-30 10:00:00",
+        "expires_at": "2026-12-01 10:00:00",
+        "metadata": null
+      },
+      {
+        "type": "idempotency_record_reference",
+        "public_id": "0199…",
+        "method": "POST",
+        "status": "completed",
+        "completed_at": "2026-11-30 11:00:00",
+        "created_at": null
+      }
+    ]
+  },
+  "cache:<name>": {"basis": "observed", "rows": []}
+}
+```
+
+Every store is `observed`: this package stores operational metadata, not data the
+person provided under consent or contract. Full rows are returned only when the
+record's `user_id` is the subject. A row matched only through a supplied
+`credential_public_id` belongs to another person: it is returned as a
+`idempotency_record_reference` carrying the operation's public id, method,
+status and timestamps, never the other subject's bucket, path, scope, metadata,
+request ids or replay content.
+
+The sealed cache markers are keyed by irreversible hashes and carry only a
+boolean, so no subject-readable row is exported from them; TTL remains their
+retention mechanism. The export never writes, dispatches events, or returns
+`key_hash`, `fingerprint`, `lease`, replay headers, replay bodies, or secrets.
+Internal security digests are omitted entirely, without presence markers.
+Row selection mirrors the eraser (authenticated user id or supplied public UUIDs,
+optionally narrowed to one organisation). Malformed public ids and an
+organisation-scoped request against a cache-only store throw.
+
 ## Deprecation policy
 
 This package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Adding a method to a contract a product implements (`*Contract`) is a breaking
+change and requires a major release, because product implementations would no
+longer satisfy the interface. Before 1.0 such changes may land in a minor
+pre-release and must be recorded in `UPGRADING.md`.
 
 - **Deprecation in minor releases.** Mark deprecated PHP symbols with
   `@deprecated`, issue a runtime notice where appropriate, and document the

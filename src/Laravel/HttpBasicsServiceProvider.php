@@ -6,7 +6,6 @@ namespace Qiick\HttpBasics\Laravel;
 
 use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Console\Scheduling\Schedule;
-use Illuminate\Container\Container;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Events\Dispatcher;
@@ -31,6 +30,7 @@ use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\FrameworkErrorCodeResolver;
 use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
 use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
+use Qiick\HttpBasics\Export\HttpBasicsExporter;
 use Qiick\HttpBasics\Idempotency\AnonymousBucketResolver;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
@@ -38,6 +38,7 @@ use Qiick\HttpBasics\Idempotency\Fingerprinter;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
+use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
 use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
 use Qiick\HttpBasics\Idempotency\NullCredentialBucketResolver;
 use Qiick\HttpBasics\Idempotency\ReplayHeaderSanitizer;
@@ -68,8 +69,6 @@ use Symfony\Component\Console\Exception\ExceptionInterface as ConsoleException;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Input\InputOption;
 
-use function Qiick\HttpBasics\previousClassNames;
-
 /**
  * @api Registers the package in a Laravel app. Auto-discovered through
  * `extra.laravel.providers` in composer.json.
@@ -88,7 +87,6 @@ final class HttpBasicsServiceProvider extends ServiceProvider
         $this->registerUploads();
         $this->registerErrors();
         $this->registerIdempotency();
-        $this->registerPreviousClassNames();
     }
 
     private function registerRequestId(): void
@@ -302,7 +300,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             return new DatabaseIdempotencyStore(
                 $app->make('db')->connection($settings->optionalString('idempotency.database.connection')),
                 $cache,
-                $settings->string('idempotency.database.table'),
+                IdempotencyRecord::TABLE_NAME,
                 $ttl,
                 $lockTtl,
                 $staleAfter,
@@ -319,11 +317,23 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 $app->make(Dispatcher::class),
                 $cache->getStore(),
                 is_string($cacheName) ? $cacheName : 'default',
-                $settings->string('idempotency.database.table'),
+                IdempotencyRecord::TABLE_NAME,
                 $isDatabaseStore
                     ? $app->make('db')->connection($settings->optionalString('idempotency.database.connection'))
                     : null,
                 ! $isDatabaseStore && $app->bound('db') ? $app->make('db')->connection() : null,
+            );
+        });
+
+        $this->app->bind(HttpBasicsExporter::class, function (Application $app): HttpBasicsExporter {
+            $settings = $this->settings($app);
+            $cache = $this->cacheRepository($app->make(CacheFactory::class)->store($settings->optionalString('idempotency.cache_store')));
+            $cacheName = $cache->getName();
+            $isDatabaseStore = $settings->value('idempotency.store') === 'database';
+
+            return new HttpBasicsExporter(
+                $isDatabaseStore ? $app->make('db')->connection($settings->optionalString('idempotency.database.connection')) : null,
+                is_string($cacheName) ? $cacheName : 'default',
             );
         });
 
@@ -353,39 +363,6 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 $settings->optionalString('idempotency.replay_header'),
             );
         });
-    }
-
-    /**
-     * Keeps the deprecated previous class names working in the container: resolving a
-     * previous name gives the current binding, and a contract a product still binds under
-     * its previous name (its own malware scanner, say) is used for the current contract
-     * too. Without this, the rename would silently swap such a product binding for the
-     * package default. A binding under the current name always wins.
-     */
-    private function registerPreviousClassNames(): void
-    {
-        $container = $this->app;
-
-        // Laravel's application is always a Container; the check only narrows the type.
-        if (! $container instanceof Container) {
-            return;
-        }
-
-        foreach (previousClassNames() as $previousName => $currentName) {
-            $binding = $container->getBindings()[$currentName] ?? null;
-            $defaultConcrete = is_array($binding) ? ($binding['concrete'] ?? null) : null;
-
-            if (! $defaultConcrete instanceof \Closure) {
-                continue;
-            }
-
-            $container->alias($currentName, $previousName);
-
-            // Binding the previous name removes this alias, so its absence means a product binding.
-            $container->singleton($currentName, static fn (Container $app, array $parameters): mixed => $app->isAlias($previousName)
-                ? $defaultConcrete($app, $parameters)
-                : $app->make($previousName, $parameters));
-        }
     }
 
     public function boot(): void
@@ -451,18 +428,9 @@ final class HttpBasicsServiceProvider extends ServiceProvider
         return $input->getArgument('command') === 'http-basics:check';
     }
 
-    /**
-     * The optional product resolver for problem `instance`, bound under its current name or,
-     * from a beta product, its deprecated previous one.
-     */
+    /** The optional product resolver for problem `instance`, bound under its current name. */
     private function problemInstanceResolver(Application $app): ?ProblemInstanceResolverContract
     {
-        $previousName = 'Qiick\\HttpBasics\\Errors\\ProblemInstanceResolver';
-
-        if (! $app->bound(ProblemInstanceResolverContract::class) && $app->bound($previousName)) {
-            $app->bind(ProblemInstanceResolverContract::class, static fn (Application $app): mixed => $app->make($previousName));
-        }
-
         return $app->bound(ProblemInstanceResolverContract::class) ? $app->make(ProblemInstanceResolverContract::class) : null;
     }
 

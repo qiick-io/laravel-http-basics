@@ -17,6 +17,7 @@ use Qiick\HttpBasics\Contracts\ErrorRendererContract;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Contracts\SupportedLocalesContract;
 use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
+use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
 use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
@@ -238,7 +239,7 @@ it('builds the cache store from config', function (): void {
         ->and(wiredProperty($store, 'staleAfterSeconds'))->toBe(10);
 });
 
-it('builds the database store from config', function (): void {
+it('builds the database store from config and the fixed table', function (): void {
     config([
         'database.connections.idempotency' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''],
         'http-basics.idempotency.store' => 'database',
@@ -254,10 +255,31 @@ it('builds the database store from config', function (): void {
     expect($store)->toBeInstanceOf(DatabaseIdempotencyStore::class)
         ->and(wiredProperty($store, 'connection')->getName())->toBe('idempotency')
         ->and(wiredProperty($store, 'cache'))->toBe(cache()->store('array'))
-        ->and(wiredProperty($store, 'table'))->toBe('idempotency_custom')
+        ->and(wiredProperty($store, 'table'))->toBe('idempotency_records')
         ->and(wiredProperty($store, 'ttlSeconds'))->toBe(100)
         ->and(wiredProperty($store, 'lockTtlSeconds'))->toBe(20)
         ->and(wiredProperty($store, 'staleAfterSeconds'))->toBe(10);
+});
+
+it('does not resolve the database twice for a database eraser', function (): void {
+    config(['http-basics.idempotency.store' => 'database']);
+    $databaseManager = $this->app->make('db');
+    $resolutions = 0;
+    $this->app->bind('db', function () use ($databaseManager, &$resolutions): mixed {
+        $resolutions++;
+
+        if ($resolutions > 1) {
+            throw new RuntimeException('The eraser must use the same database connection only once.');
+        }
+
+        return $databaseManager;
+    });
+
+    $eraser = app(HttpBasicsEraser::class);
+
+    expect($eraser)->toBeInstanceOf(HttpBasicsEraser::class)
+        ->and($resolutions)->toBe(1)
+        ->and(wiredProperty($eraser, 'cacheTransactionConnection'))->toBeNull();
 });
 
 it('wires the idempotency middleware from config', function (): void {

@@ -3,119 +3,109 @@
 declare(strict_types=1);
 
 /*
- * A beta product written against the names before the 1.0 naming pass keeps working:
- * every previous name is an alias of its current class, a product class can still
- * implement and type-hint it, and a container binding made under it is still used.
+ * The beta naming aliases were removed before 1.0. A product must use the
+ * current class, interface and enum names: previous names no longer resolve,
+ * are not container aliases, and only a binding under a current contract name
+ * is used by the package.
  */
 
 use Illuminate\Http\Request;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
-use Qiick\HttpBasics\Errors\ProblemInstanceResolver;
+use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
-use Qiick\HttpBasics\Locale\MachineDoorClassifier;
-use Qiick\HttpBasics\Uploads\MalwareScanner;
 use Qiick\HttpBasics\Uploads\MalwareScannerContract;
-use Qiick\HttpBasics\Uploads\ScanResult;
 use Qiick\HttpBasics\Uploads\ScanResultEnum;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 
-/** A product scanner written against the previous names. */
-function previousNameScanner(): MalwareScanner
+/** A product scanner written against the current names. */
+function currentNameScanner(): MalwareScannerContract
 {
-    return new class implements MalwareScanner
+    return new class implements MalwareScannerContract
     {
-        public function scanPath(string $absolutePath): ScanResult
+        public function scanPath(string $absolutePath): ScanResultEnum
         {
-            return ScanResult::Clean;
+            return ScanResultEnum::Clean;
         }
 
-        public function scanBytes(string $bytes): ScanResult
+        public function scanBytes(string $bytes): ScanResultEnum
         {
-            return ScanResult::Clean;
+            return ScanResultEnum::Clean;
         }
     };
 }
 
 // Every public name 1.0.0-beta.2 shipped that the naming pass changed.
-dataset('previous class names', [
-    'CredentialBucketResolver' => ['Qiick\HttpBasics\Contracts\CredentialBucketResolver', 'Qiick\HttpBasics\Contracts\CredentialBucketResolverContract'],
-    'DefaultLocaleResolver' => ['Qiick\HttpBasics\Contracts\DefaultLocaleResolver', 'Qiick\HttpBasics\Contracts\DefaultLocaleResolverContract'],
-    'ErrorRenderer' => ['Qiick\HttpBasics\Contracts\ErrorRenderer', 'Qiick\HttpBasics\Contracts\ErrorRendererContract'],
-    'IdGenerator' => ['Qiick\HttpBasics\Contracts\IdGenerator', 'Qiick\HttpBasics\Contracts\IdGeneratorContract'],
-    'IdempotencyStore' => ['Qiick\HttpBasics\Contracts\IdempotencyStore', 'Qiick\HttpBasics\Contracts\IdempotencyStoreContract'],
-    'SupportedLocales' => ['Qiick\HttpBasics\Contracts\SupportedLocales', 'Qiick\HttpBasics\Contracts\SupportedLocalesContract'],
-    'TrustedProxyDetector' => ['Qiick\HttpBasics\Contracts\TrustedProxyDetector', 'Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract'],
-    'AllowedOriginsResolver' => ['Qiick\HttpBasics\Cors\AllowedOriginsResolver', 'Qiick\HttpBasics\Cors\AllowedOriginsResolverContract'],
-    'ErrorCode' => ['Qiick\HttpBasics\Errors\ErrorCode', 'Qiick\HttpBasics\Errors\ErrorCodeEnum'],
-    'ErrorCodeAugmentor' => ['Qiick\HttpBasics\Errors\ErrorCodeAugmentor', 'Qiick\HttpBasics\Errors\ErrorCodeAugmenter'],
-    'ErrorCodeResolver' => ['Qiick\HttpBasics\Errors\ErrorCodeResolver', 'Qiick\HttpBasics\Errors\ErrorCodeResolverContract'],
-    'ExceptionRespondBinder' => ['Qiick\HttpBasics\Errors\ExceptionRespondBinder', 'Qiick\HttpBasics\Errors\ExceptionRespondBinderContract'],
-    'MachineDoorJson' => ['Qiick\HttpBasics\Errors\MachineDoorJson', 'Qiick\HttpBasics\Errors\ApiRouteJson'],
-    'ProblemInstanceResolver' => ['Qiick\HttpBasics\Errors\ProblemInstanceResolver', 'Qiick\HttpBasics\Errors\ProblemInstanceResolverContract'],
-    'ClaimOutcome' => ['Qiick\HttpBasics\Idempotency\ClaimOutcome', 'Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum'],
-    'FleetErrorRenderer' => ['Qiick\HttpBasics\Idempotency\FleetErrorRenderer', 'Qiick\HttpBasics\Idempotency\JsonErrorRenderer'],
-    'IdempotencyKeyFormat' => ['Qiick\HttpBasics\Idempotency\IdempotencyKeyFormat', 'Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum'],
-    'LocaleSource' => ['Qiick\HttpBasics\Locale\LocaleSource', 'Qiick\HttpBasics\Locale\LocaleSourceEnum'],
-    'MachineDoorClassifier' => ['Qiick\HttpBasics\Locale\MachineDoorClassifier', 'Qiick\HttpBasics\Locale\ApiRouteClassifier'],
-    'RequestIdAcceptFrom' => ['Qiick\HttpBasics\RequestId\RequestIdAcceptFrom', 'Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum'],
-    'RequestIdSource' => ['Qiick\HttpBasics\RequestId\RequestIdSource', 'Qiick\HttpBasics\RequestId\RequestIdSourceEnum'],
-    'CspMode' => ['Qiick\HttpBasics\Security\CspMode', 'Qiick\HttpBasics\Security\CspModeEnum'],
-    'CspNonceProvider' => ['Qiick\HttpBasics\Security\CspNonceProvider', 'Qiick\HttpBasics\Security\CspNonceProviderContract'],
-    'CspPolicyBuilder' => ['Qiick\HttpBasics\Security\CspPolicyBuilder', 'Qiick\HttpBasics\Security\CspPolicyBuilderContract'],
-    'MalwareScanner' => ['Qiick\HttpBasics\Uploads\MalwareScanner', 'Qiick\HttpBasics\Uploads\MalwareScannerContract'],
-    'MismatchMode' => ['Qiick\HttpBasics\Uploads\MismatchMode', 'Qiick\HttpBasics\Uploads\MismatchModeEnum'],
-    'ScanResult' => ['Qiick\HttpBasics\Uploads\ScanResult', 'Qiick\HttpBasics\Uploads\ScanResultEnum'],
-    'UploadPolicy' => ['Qiick\HttpBasics\Uploads\UploadPolicy', 'Qiick\HttpBasics\Uploads\UploadPolicyContract'],
-    'UploadPolicyResolver' => ['Qiick\HttpBasics\Uploads\UploadPolicyResolver', 'Qiick\HttpBasics\Uploads\UploadPolicyResolverContract'],
+dataset('removed class names', [
+    'CredentialBucketResolver' => 'Qiick\HttpBasics\Contracts\CredentialBucketResolver',
+    'DefaultLocaleResolver' => 'Qiick\HttpBasics\Contracts\DefaultLocaleResolver',
+    'ErrorRenderer' => 'Qiick\HttpBasics\Contracts\ErrorRenderer',
+    'IdGenerator' => 'Qiick\HttpBasics\Contracts\IdGenerator',
+    'IdempotencyStore' => 'Qiick\HttpBasics\Contracts\IdempotencyStore',
+    'SupportedLocales' => 'Qiick\HttpBasics\Contracts\SupportedLocales',
+    'TrustedProxyDetector' => 'Qiick\HttpBasics\Contracts\TrustedProxyDetector',
+    'AllowedOriginsResolver' => 'Qiick\HttpBasics\Cors\AllowedOriginsResolver',
+    'ErrorCode' => 'Qiick\HttpBasics\Errors\ErrorCode',
+    'ErrorCodeAugmentor' => 'Qiick\HttpBasics\Errors\ErrorCodeAugmentor',
+    'ErrorCodeResolver' => 'Qiick\HttpBasics\Errors\ErrorCodeResolver',
+    'ExceptionRespondBinder' => 'Qiick\HttpBasics\Errors\ExceptionRespondBinder',
+    'MachineDoorJson' => 'Qiick\HttpBasics\Errors\MachineDoorJson',
+    'ProblemInstanceResolver' => 'Qiick\HttpBasics\Errors\ProblemInstanceResolver',
+    'ClaimOutcome' => 'Qiick\HttpBasics\Idempotency\ClaimOutcome',
+    'FleetErrorRenderer' => 'Qiick\HttpBasics\Idempotency\FleetErrorRenderer',
+    'IdempotencyKeyFormat' => 'Qiick\HttpBasics\Idempotency\IdempotencyKeyFormat',
+    'LocaleSource' => 'Qiick\HttpBasics\Locale\LocaleSource',
+    'MachineDoorClassifier' => 'Qiick\HttpBasics\Locale\MachineDoorClassifier',
+    'RequestIdAcceptFrom' => 'Qiick\HttpBasics\RequestId\RequestIdAcceptFrom',
+    'RequestIdSource' => 'Qiick\HttpBasics\RequestId\RequestIdSource',
+    'CspMode' => 'Qiick\HttpBasics\Security\CspMode',
+    'CspNonceProvider' => 'Qiick\HttpBasics\Security\CspNonceProvider',
+    'CspPolicyBuilder' => 'Qiick\HttpBasics\Security\CspPolicyBuilder',
+    'MalwareScanner' => 'Qiick\HttpBasics\Uploads\MalwareScanner',
+    'MismatchMode' => 'Qiick\HttpBasics\Uploads\MismatchMode',
+    'ScanResult' => 'Qiick\HttpBasics\Uploads\ScanResult',
+    'UploadPolicy' => 'Qiick\HttpBasics\Uploads\UploadPolicy',
+    'UploadPolicyResolver' => 'Qiick\HttpBasics\Uploads\UploadPolicyResolver',
 ]);
 
-it('resolves every previous name to its current class', function (string $previousName, string $currentName): void {
-    expect((new ReflectionClass($previousName))->getName())->toBe($currentName);
-})->with('previous class names');
+it('does not resolve a removed class name', function (string $removedName): void {
+    expect(class_exists($removedName) || interface_exists($removedName) || enum_exists($removedName))->toBeFalse();
+})->with('removed class names');
 
-it('lets a product class implement and type-hint a previous name', function (): void {
-    $scanner = previousNameScanner();
-
-    expect($scanner)->toBeInstanceOf(MalwareScannerContract::class)
-        ->and($scanner->scanBytes(''))->toBe(ScanResultEnum::Clean);
+it('does not expose the removed classifier and rejection methods', function (): void {
+    expect(method_exists(ApiRouteClassifier::class, 'isMachineDoor'))->toBeFalse()
+        ->and(method_exists(IdempotencyRejection::class, 'idempotencyErrorCode'))->toBeFalse()
+        ->and(app(ApiRouteClassifier::class)->isApiRoute(Request::create('/api/users')))->toBeTrue();
 });
 
-it('uses a product scanner bound under the previous interface name', function (): void {
-    $scanner = previousNameScanner();
-    app()->singleton(MalwareScanner::class, static fn () => $scanner);
+it('does not alias a removed name in the container', function (): void {
+    expect(app()->isAlias('Qiick\HttpBasics\Uploads\MalwareScanner'))->toBeFalse()
+        ->and(app()->isAlias('Qiick\HttpBasics\Contracts\IdempotencyStore'))->toBeFalse()
+        ->and(app(MalwareScannerContract::class))->toBe(app(MalwareScannerContract::class))
+        ->and(app(IdempotencyStoreContract::class))->toBe(app(IdempotencyStoreContract::class));
+});
+
+it('uses a product scanner bound under the current interface name', function (): void {
+    $scanner = currentNameScanner();
+    app()->instance(MalwareScannerContract::class, $scanner);
     app()->forgetInstance(UploadValidator::class);
 
     expect(app(MalwareScannerContract::class))->toBe($scanner)
         ->and(wiredProperty(app(UploadValidator::class), 'scanner'))->toBe($scanner);
 });
 
-it('prefers a binding under the current name over the previous one', function (): void {
-    $previousScanner = previousNameScanner();
-    $currentScanner = previousNameScanner();
-    app()->instance(MalwareScanner::class, $previousScanner);
-    app()->instance(MalwareScannerContract::class, $currentScanner);
-
-    expect(app(MalwareScannerContract::class))->toBe($currentScanner);
-});
-
-it('resolves a previous name from the container to the current binding', function (): void {
-    expect(app(MalwareScanner::class))->toBe(app(MalwareScannerContract::class))
-        ->and(app('Qiick\HttpBasics\Contracts\IdempotencyStore'))->toBe(app(IdempotencyStoreContract::class))
-        ->and(app(MachineDoorClassifier::class))->toBe(app(ApiRouteClassifier::class))
-        ->and(app(MachineDoorClassifier::class)->isMachineDoor(Request::create('/api/users')))->toBeTrue();
-});
-
-it('uses a problem instance resolver bound under the previous name', function (): void {
+it('uses a problem instance resolver bound under the current name', function (): void {
     config(['http-basics.errors.format' => 'problem_details']);
-    $instances = new class implements ProblemInstanceResolver
+    $instances = new class implements ProblemInstanceResolverContract
     {
         public function instance(Request $request, string $errorCode): ?string
         {
             return null;
         }
     };
-    app()->instance(ProblemInstanceResolver::class, $instances);
+    app()->instance(ProblemInstanceResolverContract::class, $instances);
+    app()->forgetInstance(ProblemDetailsErrorRenderer::class);
 
     expect(wiredProperty(app(ProblemDetailsErrorRenderer::class), 'instances'))->toBe($instances);
 });

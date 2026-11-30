@@ -33,12 +33,4 @@ final class IdempotencyRejection extends HttpException
     {
         return $this->error;
     }
-
-    /**
-     * @deprecated Use {@see fleetErrorCode()} — kept for call sites mid-migration.
-     */
-    public function idempotencyErrorCode(): ErrorCodeEnum
-    {
-        return $this->error;
-    }
 }

@@ -164,12 +164,12 @@ return [
             'script_hashes' => [],
         ],
         'hsts' => [
-            'max_age_seconds' => (int) env('HTTP_BASICS_HSTS_MAX_AGE_SECONDS', env('HTTP_BASICS_HSTS_MAX_AGE', 0)),
+            'max_age_seconds' => (int) env('HTTP_BASICS_HSTS_MAX_AGE_SECONDS', 0),
             'include_subdomains' => (bool) env('HTTP_BASICS_HSTS_SUBDOMAINS', false),
             'preload' => (bool) env('HTTP_BASICS_HSTS_PRELOAD', false),
         ],
         // API and MCP routes keep the baseline headers even without a full CSP/HSTS policy.
-        'baseline_on_api_routes' => (bool) env('HTTP_BASICS_BASELINE_ON_API_ROUTES', env('HTTP_BASICS_BASELINE_ON_API', true)),
+        'baseline_on_api_routes' => (bool) env('HTTP_BASICS_BASELINE_ON_API_ROUTES', true),
     ],
 
     'idempotency' => [
@@ -179,12 +179,11 @@ return [
         'cache_store' => env('HTTP_BASICS_IDEMPOTENCY_CACHE_STORE'),
         'database' => [
             'connection' => env('HTTP_BASICS_IDEMPOTENCY_CONNECTION'),
-            'table' => env('HTTP_BASICS_IDEMPOTENCY_TABLE', 'idempotency_records'),
         ],
-        'ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS', env('HTTP_BASICS_IDEMPOTENCY_TTL', 86400)),
-        'lock_ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS', env('HTTP_BASICS_IDEMPOTENCY_LOCK_TTL', 60)),
-        'max_handler_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS', env('HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER', 55)),
-        'stale_after_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS', env('HTTP_BASICS_IDEMPOTENCY_STALE_AFTER', 60)),
+        'ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS', 86400),
+        'lock_ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS', 60),
+        'max_handler_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS', 55),
+        'stale_after_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS', 60),
         /*
          * uuid | sf-string
          */
