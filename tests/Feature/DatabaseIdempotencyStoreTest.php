@@ -1113,28 +1113,24 @@ it('releases the lock when the read under the lock fails', function (): void {
 });
 
 it('falls back to created_at when an in-progress row has no updated_at', function (): void {
-    $store = databaseIdempotencyStore(staleAfterSeconds: 5);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
-    $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
-    $key = '550e8400-e29b-41d4-a716-446655440029';
-
-    DB::table('idempotency_records')->insert([
-        'public_id' => (string) Str::uuid7(),
-        'key_format' => 'uuid',
-        'bucket' => $scope->bucket,
-        'key_hash' => hash('sha256', $key),
-        'method' => 'POST',
-        'path' => '/items',
-        'fingerprint' => 'fp',
-        'lease' => str_repeat('c', 64),
+    // A legacy row from before both stamps were required: the reader still handles it.
+    $row = (object) [
         'status' => 'in_progress',
         'created_at' => '2025-12-31 23:59:58',
-        'updated_at' => null,
         'expires_at' => '2026-01-02 00:00:00',
-    ]);
+    ];
+    $connection = Mockery::mock(ConnectionInterface::class);
+    $builder = Mockery::mock();
+    $builder->shouldReceive('where')->andReturnSelf();
+    $builder->shouldReceive('first')->andReturn($row);
+    $connection->shouldReceive('table')->andReturn($builder);
+    $store = new DatabaseIdempotencyStore($connection, new Repository(new ArrayStore), 'idempotency_records', 60, 30, 5);
+    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
 
     // Started two seconds ago by created_at: still in flight, so no takeover.
-    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Conflict);
+    expect($store->claim($scope, '550e8400-e29b-41d4-a716-446655440029', 'fp', $now, idempotencyContext())->outcome)
+        ->toBe(ClaimOutcomeEnum::Conflict);
 });
 
 it('casts a numeric status code returned as a string by the driver', function (): void {

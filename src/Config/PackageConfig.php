@@ -22,20 +22,6 @@ use Qiick\HttpBasics\Security\CspModeEnum;
 final class PackageConfig
 {
     /**
-     * Previous names of keys a beta product may already have published. A current
-     * key wins when it holds a non-default value; a previous name still wins when
-     * the current one carries only the shipped default, which is what a product
-     * overriding the old key at runtime sees after the shipped file is merged.
-     *
-     * @var array<string, string>
-     */
-    private const array RENAMED_KEYS = [
-        'locale.api_routes' => 'locale.machine_doors',
-        'security.baseline_on_api_routes' => 'security.baseline_on_machine_doors',
-        'security.hsts.max_age_seconds' => 'security.hsts.max_age',
-    ];
-
-    /**
      * The shipped default of every key that has one, by its path under `http-basics.`.
      *
      * @return array<string, string|int|bool|list<string>>
@@ -69,7 +55,6 @@ final class PackageConfig
             'security.baseline_on_api_routes' => true,
             'idempotency.store' => 'cache',
             'idempotency.schedule' => true,
-            'idempotency.database.table' => 'idempotency_records',
             'idempotency.ttl_seconds' => 86400,
             'idempotency.lock_ttl_seconds' => 60,
             'idempotency.max_handler_seconds' => 55,
@@ -214,24 +199,10 @@ final class PackageConfig
     /**
      * The value as configured, or the default when the key is missing, for keys with
      * their own validation: a value that is present stays as it is, even null.
-     *
-     * The shipped file always writes the current name with its default, so a product
-     * that overrides a previous name at runtime would otherwise be masked by that
-     * untouched default. A current value equal to the shipped default therefore does
-     * not outrank a present previous name; any other current value still wins.
      */
     public function value(string $key): mixed
     {
         $path = 'http-basics.'.$key;
-        $previousName = self::RENAMED_KEYS[$key] ?? null;
-
-        if ($previousName !== null && $this->config->has('http-basics.'.$previousName)) {
-            $previousValue = $this->config->get('http-basics.'.$previousName);
-
-            if (! $this->config->has($path) || $this->config->get($path) === (self::defaults()[$key] ?? null)) {
-                return $previousValue;
-            }
-        }
 
         return $this->config->has($path) ? $this->config->get($path) : self::defaults()[$key] ?? null;
     }

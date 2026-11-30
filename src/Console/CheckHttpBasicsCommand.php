@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Qiick\HttpBasics\Config\PackageConfig;
 use Qiick\HttpBasics\Config\PackageConfigValidator;
+use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Throwable;
 
@@ -81,7 +82,7 @@ final class CheckHttpBasicsCommand extends Command
         }
 
         $connection = $settings->optionalString('idempotency.database.connection');
-        $table = $settings->string('idempotency.database.table');
+        $table = IdempotencyRecord::TABLE_NAME;
 
         try {
             // A replica can answer while the primary used for idempotency claims is down.
@@ -89,7 +90,7 @@ final class CheckHttpBasicsCommand extends Command
         } catch (Throwable) {
             $resource = ($connection ?? 'default').'.'.$table;
 
-            return "http-basics.idempotency.database.table ({$resource}) is unreachable.";
+            return "idempotency table ({$resource}) is unreachable.";
         }
 
         return null;

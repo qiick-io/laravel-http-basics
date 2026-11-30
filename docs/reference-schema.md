@@ -1,14 +1,22 @@
 # Reference schema: idempotency records
 
-Optional database store for `Idempotency-Key`. Publish the package migration:
+Optional database store for `Idempotency-Key`. The package migration loads with
+`php artisan migrate` by default:
 
 ```bash
-php artisan vendor:publish --tag=http-basics-migrations
 php artisan migrate
 ```
 
-The migration is **not** auto-loaded (cache store remains the default). Until `1.0.0`
-the create migration is edited in place. Tests load the same migration.
+A product that wants to own the migration publishes it and turns package loading
+off, so Laravel runs only one copy:
+
+```bash
+php artisan vendor:publish --tag=http-basics-migrations
+# set HTTP_BASICS_MIGRATIONS_LOAD=false in .env
+php artisan migrate
+```
+
+Until `1.0.0` the create migration is edited in place. Tests load the same migration.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -16,7 +24,7 @@ the create migration is edited in place. Tests load the same migration.
 | `public_id` | `uuid` null, unique | UUIDv7 stamped with the claim time and exposed as the operation ID. A takeover gets a new one. Erasure clears it when anonymising a row. |
 | `bucket` | `varchar(128)` null, binary NO PAD collation on MySQL (`utf8mb4_0900_bin`, MySQL 8.0+) and MariaDB (`utf8mb4_nopad_bin`) | Server-side credential or anonymous bucket, compared byte for byte on every engine. Buckets over 128 characters become `sha256:<hex>`. Null detaches an anonymised row from replay. |
 | `user_id` | `varchar(255)` null, indexed | Authenticated user's key, without a user-table dependency. Uses the same comparison as `bucket`. |
-| `organisation_id` | UUID null | Lowercase server-resolved scope for erasure. Null marks an unscoped claim. |
+| `organisation_id` | UUID null, indexed | Lowercase server-resolved scope for erasure and export. Null marks an unscoped claim. |
 | `bucket_version` | `smallint`, default `1` | Versions the bucket scheme (anonymous HMAC components) |
 | `credential_public_id` | `uuid` null, indexed | Canonical lowercase principal or key UUID from `IdempotencyContext::$credentialPublicId`. |
 | `key_hash` | `varchar(64)` | SHA-256 of the client key |
@@ -37,16 +45,23 @@ the create migration is edited in place. Tests load the same migration.
 | `trace_id` | `char(32)` null, indexed | W3C trace-id, lowercase hex; empty until a trace-context module fills it (indexed now so 1.0 needs no later index on a hot table) |
 | `metadata` | Laravel `json()` null | Namespaced keys with plain values, up to 4 KiB. Limited to non-secret values and excludes `tracestate`. |
 | `schema_version` | `smallint`, default `1` | Row format, including how `headers_json` is serialised |
-| `completed_at` | timestamp null | Set when the response is stored or the key sealed (UTC) |
-| `created_at`, `updated_at` | timestamp null | Laravel defaults; store writes UTC |
-| `expires_at` | `datetime` | Future-dated (C11 `dateTime`); enforced on read; index for prune |
+| `completed_at` | `datetime` null | Set when the response is stored or the key sealed (UTC) |
+| `created_at`, `updated_at` | `datetime` NOT NULL | Written as UTC by PHP; no database default |
+| `expires_at` | `datetime` | Future-dated; enforced on read; index for prune |
 
 `key_hash`, `fingerprint` and `lease` are `varchar(64)`, not the `char(64)` of the
 standards review: PostgreSQL right-pads `CHAR` values shorter than the column, so
 equality comparisons on them break. Every value the store writes is exactly 64
 characters, so nothing else changes.
 
-**Unique** `(bucket, key_hash)`. **Index** `expires_at`.
+The package's cache keys stay `http-basics:v1:<bucket>:<key_hash>` and seals add
+the `:sealed` suffix. `v1` is the key-format version, not a row schema version;
+it stays through 1.0 so a cache written before an upgrade remains readable.
+
+**Unique** `(bucket, key_hash)`. **Indexes** `expires_at`, `organisation_id`,
+`user_id`, `credential_public_id`, `trace_id`. Every date column is `dateTime` on
+all engines: MySQL `TIMESTAMP` stops working in 2038. `created_at` and `updated_at`
+are NOT NULL with no database default; the store supplies UTC timestamps from PHP.
 
 Completed rows with `body` and `status_code` both null are **unreplayable**: the
 handler ran but the response could not be stored (or exceeded `max_response_bytes`).

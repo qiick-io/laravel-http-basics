@@ -181,7 +181,7 @@ jobs:
         env:
           DB_CONNECTION: sqlite
           DB_DATABASE: ':memory:'
-        run: vendor/bin/pest --filter='DatabaseIdempotency|ForeignKeyIndexTest'
+        run: vendor/bin/pest --filter='DatabaseIdempotency|ForeignKeyIndexTest|PreFreezeSchemaTest|HttpBasicsExporterTest'
 
       # Keep the required erasure proof on every PR, including docs-only PRs.
       - run: node tests/Erasure/run.mjs
@@ -242,7 +242,7 @@ jobs:
           DB_PORT: ${{ matrix.database.port }}
           DB_USERNAME: ${{ matrix.database.username }}
           DB_PASSWORD: ${{ matrix.database.password }}
-        run: vendor/bin/pest --filter='DatabaseIdempotency|ForeignKeyIndexTest'
+        run: vendor/bin/pest --filter='DatabaseIdempotency|ForeignKeyIndexTest|PreFreezeSchemaTest|HttpBasicsExporterTest'
 
       - name: Pest (erasure on the server database)
         if: *run-server-database

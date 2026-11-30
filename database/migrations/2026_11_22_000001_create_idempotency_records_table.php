@@ -10,8 +10,9 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Optional idempotency table for DatabaseIdempotencyStore.
  *
- * Publish with `php artisan vendor:publish --tag=http-basics-migrations`.
- * Not auto-loaded: products that use the cache store never need this table.
+ * Loaded by default so `php artisan migrate` creates it; a product that publishes
+ * it with `php artisan vendor:publish --tag=http-basics-migrations` sets
+ * `HTTP_BASICS_MIGRATIONS_LOAD=false` so Laravel does not run it twice.
  * Edited in place until 1.0.0 (package migrations freeze at the first stable tag).
  */
 return new class extends Migration
@@ -24,7 +25,8 @@ return new class extends Migration
             $table->uuid('public_id')->nullable()->unique();
             $bucket = $table->string('bucket', 128)->nullable();
             $userId = $table->string('user_id')->nullable()->index();
-            $table->uuid('organisation_id')->nullable();
+            // The eraser filters by organisation; index it before 1.0 freezes the table.
+            $table->uuid('organisation_id')->nullable()->index();
 
             // Buckets are opaque identifiers: on PostgreSQL and SQLite they compare byte for
             // byte. MySQL and MariaDB default to a case- and accent-insensitive collation,
@@ -69,10 +71,13 @@ return new class extends Migration
             $table->json('metadata')->nullable();
             // Row format, including how headers_json is serialised.
             $table->unsignedSmallInteger('schema_version')->default(1);
-            // A past event: Laravel's default type (C11).
-            $table->timestamp('completed_at')->nullable();
-            $table->timestamps();
-            // Future-dated: dateTime (C11), never MySQL TIMESTAMP.
+            // Every date column is dateTime: MySQL TIMESTAMP stops working in 2038.
+            // Stamps are written in UTC by PHP; no column carries a database default.
+            $table->dateTime('completed_at')->nullable();
+            // A claim always has both stamps: NOT NULL keeps stale detection and
+            // retention from silently skipping a row written without one.
+            $table->dateTime('created_at');
+            $table->dateTime('updated_at');
             $table->dateTime('expires_at');
 
             $table->unique(['bucket', 'key_hash']);

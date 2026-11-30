@@ -41,9 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `should…`, including `$shouldSupportCredentials` and `$shouldCallerWin`.
 - Config keys: `locale.machine_doors` → `locale.api_routes`,
   `security.baseline_on_machine_doors` → `security.baseline_on_api_routes`,
-  and `security.hsts.max_age` → `security.hsts.max_age_seconds`. A published
-  copy with only the previous key keeps working; the current key wins when both
-  are present, unless the current key still holds the shipped default. Environment variables: `HTTP_BASICS_BASELINE_ON_API` →
+  and `security.hsts.max_age` → `security.hsts.max_age_seconds`. Environment variables: `HTTP_BASICS_BASELINE_ON_API` →
   `HTTP_BASICS_BASELINE_ON_API_ROUTES`, `HTTP_BASICS_HSTS_MAX_AGE` →
   `HTTP_BASICS_HSTS_MAX_AGE_SECONDS`, `HTTP_BASICS_IDEMPOTENCY_TTL` →
   `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS`, `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL` →
@@ -51,20 +49,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER` →
   `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS`, and
   `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER` →
-  `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS`; the previous names remain
-  fallbacks. See [UPGRADING.md](./UPGRADING.md).
+  `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS`. The previous names are no
+  longer read. See [UPGRADING.md](./UPGRADING.md).
+- `http-basics.idempotency.database.table` and `HTTP_BASICS_IDEMPOTENCY_TABLE`
+  are removed; the fixed table is `idempotency_records`.
+- Removed the beta aliases: every renamed class, interface and enum name,
+  `ApiRouteClassifier::isMachineDoor()` and
+  `IdempotencyRejection::idempotencyErrorCode()`. Container bindings under a
+  previous name are no longer used.
+- Froze the idempotency schema in the `create_` migration: every date column is
+  `dateTime` with no database default, `created_at` and `updated_at` are NOT NULL,
+  `organisation_id` is indexed, `request_id` remains `string(128)`, and
+  MySQL/MariaDB keep NO PAD binary collations. Products that published the old
+  migration must recreate the table before 1.0; see [UPGRADING.md](./UPGRADING.md).
+- The fleet migration switch is now `http-basics.migrations.load`
+  (`HTTP_BASICS_MIGRATIONS_LOAD`). Unset, the package migration loads during
+  `migrate` only for the database idempotency store (F3); `true` or `false`
+  overrides that, and a product that publishes it must turn loading off.
 - Readability: the service provider's `register()` is split per feature, the
   long idempotency, upload and erasure methods are split into named
   helpers, and ZIP record sizes are named constants. `pint.json` now enforces a
   blank line before control-flow statements.
 
-### Deprecated
+### Added
 
-- Every previous class, interface and enum name above stays a deprecated alias of
-  its current name until 2.0, and so does `ApiRouteClassifier::isMachineDoor()`.
-  A product class can still implement and type-hint a previous name, and a
-  container binding made under one (such as a product `MalwareScanner`) is still
-  used instead of the package default.
+- F37: `Qiick\HttpBasics\Export\HttpBasicsExporter` exports the same stores as the
+  eraser, read-only and JSON-encodable, for Art. 15 / 20 answers. Owned claims are
+  full rows; a claim matched only by the person's credential is a reference, so
+  another subject's values are never disclosed. Internal digests are omitted.
+  The exact JSON shape is documented in `docs/public-api.md`.
 
 ## [1.0.0-beta.2] - 2026-11-29
 

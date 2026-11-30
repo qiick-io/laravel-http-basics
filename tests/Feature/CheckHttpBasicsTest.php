@@ -109,7 +109,7 @@ it('keeps cache diagnostics on one line', function (): void {
         ->assertExitCode(1);
 });
 
-it('checks the configured database connection and table', function (): void {
+it('checks the database connection and the fixed table', function (): void {
     config([
         'cache.default' => 'array',
         'database.connections.check-database' => ['driver' => 'sqlite', 'database' => ':memory:'],
@@ -119,10 +119,10 @@ it('checks the configured database connection and table', function (): void {
     ]);
 
     $this->artisan('http-basics:check')
-        ->expectsOutput('http-basics.idempotency.database.table (check-database.custom_idempotency_records) is unreachable.')
+        ->expectsOutput('idempotency table (check-database.idempotency_records) is unreachable.')
         ->assertExitCode(1);
 
-    Schema::connection('check-database')->create('custom_idempotency_records', static function (Blueprint $table): void {
+    Schema::connection('check-database')->create('idempotency_records', static function (Blueprint $table): void {
         $table->id();
     });
 

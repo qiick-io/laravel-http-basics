@@ -13,14 +13,16 @@ use Qiick\HttpBasics\Config\PackageConfig;
 /**
  * @api Optional Eloquent model for the published idempotency migration.
  *
- * Publish with `--tag=http-basics-migrations`. Configure the table name via
- * `http-basics.idempotency.database.table` (default `idempotency_records`).
+ * Publish with `--tag=http-basics-migrations`. The table name is fixed by the
+ * published migration; only the connection remains configurable.
  *
  * @property string|null $expires_at
  */
 class IdempotencyRecord extends Model
 {
     use MassPrunable;
+
+    public const string TABLE_NAME = 'idempotency_records';
 
     /**
      * @var list<string>
@@ -29,7 +31,7 @@ class IdempotencyRecord extends Model
 
     public function getTable(): string
     {
-        return $this->settings()->string('idempotency.database.table');
+        return self::TABLE_NAME;
     }
 
     /**

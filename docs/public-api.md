@@ -51,6 +51,10 @@ case names and backing values (backing values are wire values).
 
 - `SubjectErasedEvent` (class)
 
+### `Qiick\HttpBasics\Export`
+
+- `HttpBasicsExporter` (class)
+
 ### `Qiick\HttpBasics\Idempotency`
 
 - `AnonymousBucketResolver` (class)
@@ -144,20 +148,20 @@ case names and backing values (backing values are wire values).
 - `assertIdempotentReplay()`
 - `assertNoSensitiveBucketData()`
 
-### Deprecated names
+### Removed beta names
 
-The names before the 1.0 naming pass stay deprecated aliases until 2.0, listed with
-their current names in `src/deprecated_class_aliases.php` and `UPGRADING.md`: a
-previous class, interface or enum name still resolves, can still be implemented and
-type-hinted, and a container binding under it is still used.
-`ApiRouteClassifier::isMachineDoor()` stays as an alias of `isApiRoute()`. The previous
-config keys and environment variables in `UPGRADING.md` remain fallbacks.
+The names before the 1.0 naming pass are removed before the first stable tag; the
+full beta-to-1.0 table is in `UPGRADING.md`. A previous class, interface or enum
+name does not resolve, `ApiRouteClassifier::isMachineDoor()` does not exist, and
+a container binding under a previous name is not used. The previous config keys
+and environment variables in `UPGRADING.md` are not read.
 
 ## Config keys
 
 Every key below sits under `http-basics.` in `config/http-basics.php`; the published
 file documents each one.
 
+- `migrations.load` (default `null`: load the migration only when `idempotency.store` is `database`; `true` or `false` overrides it; set `false` after publishing the migration)
 - `errors.format`
 - `errors.problem_type_base_uri`
 - `uploads.magic_signatures`
@@ -192,7 +196,6 @@ file documents each one.
 - `idempotency.schedule`
 - `idempotency.cache_store`
 - `idempotency.database.connection`
-- `idempotency.database.table`
 - `idempotency.ttl_seconds`
 - `idempotency.lock_ttl_seconds`
 - `idempotency.max_handler_seconds`
@@ -245,10 +248,10 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 - `HTTP_BASICS_IDEMPOTENCY_REPLAY_HEADER`
 - `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_STORE`
-- `HTTP_BASICS_IDEMPOTENCY_TABLE`
 - `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS`
 - `HTTP_BASICS_LOCALE_MAX_HEADER_BYTES`
 - `HTTP_BASICS_LOCALE_MAX_LANGUAGES`
+- `HTTP_BASICS_MIGRATIONS_LOAD`
 - `HTTP_BASICS_OUTBOUND_HOSTS`
 - `HTTP_BASICS_PROBLEM_TYPE_BASE_URI`
 - `HTTP_BASICS_REFERRER_POLICY`
@@ -272,8 +275,11 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 ## Migrations
 
 - `2026_11_22_000001_create_idempotency_records_table`: optional, for the database
-  idempotency store. Schema in `docs/reference-schema.md`. Edited in place until 1.0,
-  forward-only after.
+  idempotency store. Loaded during `migrate` when `http-basics.migrations.load`
+  (env `HTTP_BASICS_MIGRATIONS_LOAD`) is `true`, or, while it is unset, when
+  `http-basics.idempotency.store` is `database`; publish with `http-basics-migrations`
+  and set the switch to `false` to own it in the product instead. Schema in
+  `docs/reference-schema.md`. Edited in place until 1.0, forward-only after.
 
 ## Translations
 
@@ -292,6 +298,100 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 counts and retention reasons. The eraser dispatches it after a successful real
 run and after the transaction commits when a transaction is active. Dry runs
 only return the report.
+
+## Data export (F37)
+
+`Qiick\HttpBasics\Export\HttpBasicsExporter` resolves from the container without
+arguments. The product's export orchestrator calls:
+
+```php
+public function export(
+    string $userId,
+    string $userPublicId,
+    array $publicIds = [],
+    ?string $organisationId = null,
+): array;
+```
+
+The result is JSON-encodable and keyed by the same stores as
+`ErasureReport::toArray()`:
+
+```json
+{
+  "idempotency_records": {
+    "basis": "observed",
+    "rows": [
+      {
+        "public_id": "0199…",
+        "bucket": "session:…",
+        "user_id": "123456",
+        "organisation_id": null,
+        "credential_public_id": null,
+        "bucket_version": 1,
+        "key_format": "uuid",
+        "method": "POST",
+        "path": "/items",
+        "fingerprint_version": 2,
+        "status": "completed",
+        "status_code": 201,
+        "body_encoding": "utf-8",
+        "request_id": "…",
+        "trace_id": null,
+        "schema_version": 1,
+        "completed_at": "2026-11-30 10:00:00",
+        "created_at": "2026-11-30 10:00:00",
+        "updated_at": "2026-11-30 10:00:00",
+        "expires_at": "2026-12-01 10:00:00",
+        "metadata": null
+      },
+      {
+        "type": "idempotency_record_reference",
+        "public_id": "0199…",
+        "method": "POST",
+        "status": "completed",
+        "completed_at": "2026-11-30 11:00:00",
+        "created_at": null
+      }
+    ]
+  },
+  "cache:<name>": {"basis": "observed", "rows": []}
+}
+```
+
+Every store is `observed`: this package stores operational metadata, not data the
+person provided under consent or contract. Rows come in `id` order. Full rows are
+returned when the record's `user_id` is the subject, or when it has no `user_id`
+and matched a supplied `credential_public_id` (the eraser treats both as the
+subject's). A credential match on a row with another `user_id` belongs to that
+person: it is returned as a
+`idempotency_record_reference` carrying the operation's public id, method,
+status and timestamps, never the other subject's bucket, path, scope, metadata,
+request ids or replay content.
+
+The sealed cache markers are keyed by irreversible hashes and carry only a
+boolean, so no subject-readable row is exported from them; TTL remains their
+retention mechanism. The export never writes, dispatches events, or returns
+`key_hash`, `fingerprint`, `lease`, replay headers, replay bodies, or secrets.
+Internal security digests are omitted entirely, without presence markers.
+Row selection mirrors the eraser (authenticated user id or supplied public UUIDs,
+optionally narrowed to one organisation). Malformed public ids and an
+organisation-scoped request against a cache-only store throw.
+
+## Interface evolution
+
+Every interface above (each `*Contract`) can be implemented by the app. A
+product implements its own `CredentialBucketResolverContract`,
+`AllowedOriginsResolverContract`, `ProblemInstanceResolverContract` or
+`MalwareScannerContract` (a ClamAV or cloud scanner, say), and may rebind the
+store, error renderer, error code resolver, id generator, locale, trusted proxy,
+CSP and upload policy contracts the package ships defaults for. Adding a method,
+or a parameter (even an optional one), to any of them breaks every implementer,
+so it is a **breaking change** and waits for a major release. A new capability
+ships as a new, optional interface that the package detects with `instanceof`;
+the existing interface stays unchanged. Removing a method, widening a parameter
+type the package passes or narrowing a return type the package expects is
+breaking for the same reason. Before 1.0.0 such a change may land in a
+pre-release and is recorded in `UPGRADING.md`.
 
 ## Deprecation policy
 

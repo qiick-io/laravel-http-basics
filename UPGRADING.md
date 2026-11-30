@@ -5,12 +5,11 @@ Check these notes before upgrading between betas.
 
 ## Unreleased
 
-This release only changes names, comments and formatting; it changes no
-behaviour and no schema. Update imports, type hints and published keys. Every
-previous class name below still works as a deprecated alias until 2.0: a product
-class can still import, implement and type-hint it, and a container binding made
-under it (a product `MalwareScanner`, say) is still used in place of the package
-default. A binding under the current name wins over one under the previous name.
+This release removes the beta compatibility aliases before the first stable tag,
+freezes the idempotency schema and adds the F37 export contract. Update imports,
+type hints, published keys and environment variables. The previous class names
+below no longer resolve: a product class must implement and type-hint a current
+name, and a container binding made under a previous name is no longer used.
 
 ### Renamed types
 
@@ -60,8 +59,9 @@ named classifier arguments changed with their classes:
 `ExceptionErrorCodeAugmenter` (constructor and `callback()`) `$machineDoors`
 → `$apiRoutes`.
 
-`ApiRouteClassifier::isMachineDoor()` also stays as a deprecated alias of
-`isApiRoute()` until 2.0. Move product bindings to the current names, for example:
+`ApiRouteClassifier::isMachineDoor()` is removed; use `isApiRoute()`.
+`IdempotencyRejection::idempotencyErrorCode()` is removed; use `fleetErrorCode()`.
+Move product bindings to the current names, for example:
 
 ```php
 use Qiick\HttpBasics\Uploads\MalwareScannerContract;
@@ -99,12 +99,49 @@ construction is unchanged; only named arguments need updating.
 | `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS` | `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER` |
 
 Rename the keys in a published `config/http-basics.php` and the variables in the
-product's `.env`. Until then, a previous config key works when the current key
-is absent or still holds the shipped default (which the published file writes
-for both names), and a previous env variable works when the current one is
-unset; a current name with a non-default value wins. The defaults, accepted
+product's `.env`. The previous names are no longer read; the defaults, accepted
 values and runtime behaviour are identical. Clear the config cache after
 changing either source.
+
+`http-basics.idempotency.database.table` and `HTTP_BASICS_IDEMPOTENCY_TABLE` are
+removed: the published migration and every store, command and eraser now use the
+fixed table `idempotency_records`. Only `http-basics.idempotency.database.connection`
+(`HTTP_BASICS_IDEMPOTENCY_CONNECTION`) remains configurable.
+
+### Frozen idempotency schema
+
+The `create_idempotency_records_table` migration now carries the 1.0 schema. Every
+date column is `dateTime` (never MySQL `TIMESTAMP`) and has no database default;
+`created_at` and `updated_at` are NOT NULL and written as UTC from PHP.
+`organisation_id` is indexed, case-exact identifiers keep their NO PAD binary
+collation on MySQL and MariaDB, and `request_id` remains `string(128)`. The
+migration now loads during `migrate` when the idempotency store is `database`;
+`http-basics.migrations.load` (`HTTP_BASICS_MIGRATIONS_LOAD`) set to `true` or
+`false` overrides that, and a product on the cache store gets no table. Set it to
+`false` when the product publishes its own copy, so the table is not created twice. A product that published
+an older migration must republish it with
+`php artisan vendor:publish --tag=http-basics-migrations --force` and recreate the
+table on a disposable database:
+
+```bash
+php artisan migrate:fresh --seed
+```
+
+If the product must retain live idempotency rows, reconcile the published
+migration and table with [docs/reference-schema.md](./docs/reference-schema.md)
+instead; after 1.0 migrations are forward-only.
+
+### Data export
+
+`Qiick\HttpBasics\Export\HttpBasicsExporter` is now part of the public API. An
+export orchestrator resolves it from the container without arguments and calls
+`export($userId, $userPublicId, $publicIds, $organisationId)`. It returns the
+same stores as the eraser's report (`idempotency_records` and `cache:<name>`),
+read-only and JSON-encodable. Every row is marked `observed`: this package holds
+operational metadata, not data the person provided under consent or contract.
+Full rows cover claims the person owns; a claim matched only by their credential
+is returned as a reference without the other subject's values. See
+[docs/public-api.md](./docs/public-api.md) for the shape.
 
 ## 1.0.0-beta.2
 

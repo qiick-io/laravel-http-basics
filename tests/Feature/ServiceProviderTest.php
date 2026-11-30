@@ -6,6 +6,7 @@ use Illuminate\Support\ServiceProvider;
 use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
 
 it('merges the package defaults into the http-basics config', function (): void {
+    expect(config('http-basics.migrations.load'))->toBeNull();
     expect(config('http-basics.request_id.accept_from'))->toBe('trusted_proxy');
     expect(config('http-basics.request_id.outbound.allowed_hosts'))->toBe([]);
     expect(config('http-basics.request_id.trust_wildcard_proxies'))->toBeFalse();
@@ -31,6 +32,42 @@ it('publishes the idempotency migration under http-basics-migrations', function 
         ->and(realpath((string) $source))->toBe(realpath(
             dirname(__DIR__, 1).'/../database/migrations/2026_11_22_000001_create_idempotency_records_table.php',
         ));
+});
+
+it('loads the package migration only for the database store by default', function (array $environment, bool $shouldLoad): void {
+    $migrationsPath = realpath(dirname(__DIR__, 2).'/database/migrations');
+
+    foreach ($environment as $name => $value) {
+        putenv("{$name}={$value}");
+    }
+
+    try {
+        $this->refreshApplication();
+        $loadedPaths = array_map(realpath(...), $this->app->make('migrator')->paths());
+    } finally {
+        foreach (array_keys($environment) as $name) {
+            putenv($name);
+        }
+    }
+
+    expect(in_array($migrationsPath, $loadedPaths, true))->toBe($shouldLoad);
+})->with([
+    'cache store, switch unset' => [[], false],
+    'database store, switch unset' => [['HTTP_BASICS_IDEMPOTENCY_STORE' => 'database'], true],
+    'cache store, switch on' => [['HTTP_BASICS_MIGRATIONS_LOAD' => 'true'], true],
+    'database store, switch off' => [['HTTP_BASICS_IDEMPOTENCY_STORE' => 'database', 'HTTP_BASICS_MIGRATIONS_LOAD' => 'false'], false],
+]);
+
+it('follows a runtime config override of the switch', function (): void {
+    expect(array_map(realpath(...), $this->app->make('migrator')->paths()))
+        ->not->toContain(realpath(dirname(__DIR__, 2).'/database/migrations'));
+
+    config(['http-basics.migrations.load' => true]);
+
+    (new HttpBasicsServiceProvider($this->app))->boot();
+
+    expect(array_map(realpath(...), $this->app->make('migrator')->paths()))
+        ->toContain(realpath(dirname(__DIR__, 2).'/database/migrations'));
 });
 
 it('publishes the config source into a temporary directory outside vendor', function (): void {
