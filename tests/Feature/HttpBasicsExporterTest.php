@@ -58,6 +58,8 @@ function seedExportRow(array $overrides = []): array
         'metadata' => '{"subject.email":"person@example.test"}',
         'schema_version' => 1,
         'completed_at' => '2026-11-30 10:00:00',
+        'created_at' => '2026-11-30 09:00:00',
+        'updated_at' => '2026-11-30 09:30:00',
         'expires_at' => '2026-12-01 10:00:00',
     ], $overrides);
 
@@ -112,6 +114,7 @@ it('exports a credential-only match as a reference without the other subject val
         'metadata' => '{"other.secret":"value"}',
         'request_id' => str_repeat('x', 128),
         'trace_id' => str_repeat('b', 32),
+        'created_at' => '2026-11-30 11:00:00',
     ]);
 
     $export = app(HttpBasicsExporter::class)->export('subject', strtoupper($subjectPublicId));
@@ -122,7 +125,7 @@ it('exports a credential-only match as a reference without the other subject val
         'method' => 'POST',
         'status' => 'completed',
         'completed_at' => '2026-11-30 10:00:00',
-        'created_at' => null,
+        'created_at' => '2026-11-30 11:00:00',
     ]])
         ->and(json_encode($export, flags: JSON_THROW_ON_ERROR))->toBeString();
 });

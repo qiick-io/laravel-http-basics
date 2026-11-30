@@ -161,6 +161,7 @@ and environment variables in `UPGRADING.md` are not read.
 Every key below sits under `http-basics.` in `config/http-basics.php`; the published
 file documents each one.
 
+- `migrations.load` (default `true`; set to `false` after publishing the migration)
 - `errors.format`
 - `errors.problem_type_base_uri`
 - `uploads.magic_signatures`
@@ -250,6 +251,7 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 - `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS`
 - `HTTP_BASICS_LOCALE_MAX_HEADER_BYTES`
 - `HTTP_BASICS_LOCALE_MAX_LANGUAGES`
+- `HTTP_BASICS_MIGRATIONS_LOAD`
 - `HTTP_BASICS_OUTBOUND_HOSTS`
 - `HTTP_BASICS_PROBLEM_TYPE_BASE_URI`
 - `HTTP_BASICS_REFERRER_POLICY`
@@ -273,8 +275,10 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 ## Migrations
 
 - `2026_11_22_000001_create_idempotency_records_table`: optional, for the database
-  idempotency store. Schema in `docs/reference-schema.md`. Edited in place until 1.0,
-  forward-only after.
+  idempotency store. Loaded during `migrate` while `http-basics.migrations.load` is
+  `true` (env `HTTP_BASICS_MIGRATIONS_LOAD`); publish with `http-basics-migrations`
+  and set the switch to `false` to own it in the product instead. Schema in
+  `docs/reference-schema.md`. Edited in place until 1.0, forward-only after.
 
 ## Translations
 

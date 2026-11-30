@@ -11,6 +11,15 @@ declare(strict_types=1);
 
 return [
 
+    'migrations' => [
+        /*
+         * Load the package's idempotency migration during `php artisan migrate`.
+         * Turn off after publishing it with `vendor:publish --tag=http-basics-migrations`,
+         * so the product's own migration copy runs instead of the package one.
+         */
+        'load' => (bool) env('HTTP_BASICS_MIGRATIONS_LOAD', true),
+    ],
+
     'errors' => [
         /*
          * fleet | problem_details

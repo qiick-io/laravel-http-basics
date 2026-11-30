@@ -374,6 +374,12 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             }
         }
 
+        $migrationsPath = __DIR__.'/../../database/migrations';
+
+        if ($this->settings($this->app)->bool('migrations.load')) {
+            $this->loadMigrationsFrom($migrationsPath);
+        }
+
         $this->loadTranslationsFrom(__DIR__.'/../../lang', 'http-basics');
 
         if ($this->app->runningInConsole()) {
@@ -381,8 +387,8 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 __DIR__.'/../../config/http-basics.php' => config_path('http-basics.php'),
             ], 'http-basics-config');
 
-            $this->publishes([
-                __DIR__.'/../../database/migrations/2026_11_22_000001_create_idempotency_records_table.php' => database_path('migrations/2026_11_22_000001_create_idempotency_records_table.php'),
+            $this->publishesMigrations([
+                $migrationsPath.'/2026_11_22_000001_create_idempotency_records_table.php' => database_path('migrations/2026_11_22_000001_create_idempotency_records_table.php'),
             ], 'http-basics-migrations');
 
             $this->publishes([

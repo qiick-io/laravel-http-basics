@@ -1,14 +1,22 @@
 # Reference schema: idempotency records
 
-Optional database store for `Idempotency-Key`. Publish the package migration:
+Optional database store for `Idempotency-Key`. The package migration loads with
+`php artisan migrate` by default:
 
 ```bash
-php artisan vendor:publish --tag=http-basics-migrations
 php artisan migrate
 ```
 
-The migration is **not** auto-loaded (cache store remains the default). Until `1.0.0`
-the create migration is edited in place. Tests load the same migration.
+A product that wants to own the migration publishes it and turns package loading
+off, so Laravel runs only one copy:
+
+```bash
+php artisan vendor:publish --tag=http-basics-migrations
+# set HTTP_BASICS_MIGRATIONS_LOAD=false in .env
+php artisan migrate
+```
+
+Until `1.0.0` the create migration is edited in place. Tests load the same migration.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -38,7 +46,7 @@ the create migration is edited in place. Tests load the same migration.
 | `metadata` | Laravel `json()` null | Namespaced keys with plain values, up to 4 KiB. Limited to non-secret values and excludes `tracestate`. |
 | `schema_version` | `smallint`, default `1` | Row format, including how `headers_json` is serialised |
 | `completed_at` | `datetime` null | Set when the response is stored or the key sealed (UTC) |
-| `created_at`, `updated_at` | `datetime` null | Written as UTC by PHP; no database default |
+| `created_at`, `updated_at` | `datetime` NOT NULL | Written as UTC by PHP; no database default |
 | `expires_at` | `datetime` | Future-dated; enforced on read; index for prune |
 
 `key_hash`, `fingerprint` and `lease` are `varchar(64)`, not the `char(64)` of the
@@ -52,8 +60,8 @@ it stays through 1.0 so a cache written before an upgrade remains readable.
 
 **Unique** `(bucket, key_hash)`. **Indexes** `expires_at`, `organisation_id`,
 `user_id`, `credential_public_id`, `trace_id`. Every date column is `dateTime` on
-all engines: MySQL `TIMESTAMP` stops working in 2038. No column has a database
-default for `created_at`; the store supplies UTC timestamps from PHP.
+all engines: MySQL `TIMESTAMP` stops working in 2038. `created_at` and `updated_at`
+are NOT NULL with no database default; the store supplies UTC timestamps from PHP.
 
 Completed rows with `body` and `status_code` both null are **unreplayable**: the
 handler ran but the response could not be stored (or exceeded `max_response_bytes`).

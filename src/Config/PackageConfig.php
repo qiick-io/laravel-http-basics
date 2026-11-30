@@ -29,6 +29,7 @@ final class PackageConfig
     public static function defaults(): array
     {
         return [
+            'migrations.load' => true,
             'errors.format' => 'fleet',
             'request_id.hidden_context_keys' => ['http_basics.request_id'],
             'request_id.accept_pattern' => '/\A(?=[A-Za-z0-9\-_.:]{8,128}$)(?=.*[A-Za-z0-9])[A-Za-z0-9\-_.:]+\z/D',

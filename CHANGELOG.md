@@ -58,10 +58,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IdempotencyRejection::idempotencyErrorCode()`. Container bindings under a
   previous name are no longer used.
 - Froze the idempotency schema in the `create_` migration: every date column is
-  `dateTime` with no database default for `created_at`, `organisation_id` is
-  indexed, `request_id` remains `string(128)`, and MySQL/MariaDB keep NO PAD
-  binary collations. Products that published the old migration must recreate the
-  table before 1.0; see [UPGRADING.md](./UPGRADING.md).
+  `dateTime` with no database default, `created_at` and `updated_at` are NOT NULL,
+  `organisation_id` is indexed, `request_id` remains `string(128)`, and
+  MySQL/MariaDB keep NO PAD binary collations. Products that published the old
+  migration must recreate the table before 1.0; see [UPGRADING.md](./UPGRADING.md).
+- The fleet migration switch is now `http-basics.migrations.load`
+  (`HTTP_BASICS_MIGRATIONS_LOAD`, default `true`). The package migration loads
+  during `migrate`; a product that publishes it must turn loading off.
 - Readability: the service provider's `register()` is split per feature, the
   long idempotency, upload and erasure methods are split into named
   helpers, and ZIP record sizes are named constants. `pint.json` now enforces a

@@ -112,10 +112,13 @@ fixed table `idempotency_records`. Only `http-basics.idempotency.database.connec
 
 The `create_idempotency_records_table` migration now carries the 1.0 schema. Every
 date column is `dateTime` (never MySQL `TIMESTAMP`) and has no database default;
-Laravel writes `created_at` and `updated_at` as UTC from PHP. `organisation_id`
-is indexed, case-exact identifiers keep their NO PAD binary collation on MySQL
-and MariaDB, and `request_id` remains `string(128)`. A product that published an
-older migration must republish it with
+`created_at` and `updated_at` are NOT NULL and written as UTC from PHP.
+`organisation_id` is indexed, case-exact identifiers keep their NO PAD binary
+collation on MySQL and MariaDB, and `request_id` remains `string(128)`. The
+migration now loads during `migrate` unless `http-basics.migrations.load`
+(`HTTP_BASICS_MIGRATIONS_LOAD`) is `false`; set it to `false` when the product
+publishes its own copy, so the table is not created twice. A product that published
+an older migration must republish it with
 `php artisan vendor:publish --tag=http-basics-migrations --force` and recreate the
 table on a disposable database:
 

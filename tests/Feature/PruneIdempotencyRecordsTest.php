@@ -256,6 +256,8 @@ it('prunes the fixed table', function (): void {
         'fingerprint' => 'fp',
         'lease' => str_repeat('a', 64),
         'status' => 'completed',
+        'created_at' => '2026-01-01 10:00:00',
+        'updated_at' => '2026-01-01 10:00:00',
         'expires_at' => '2026-01-01 11:00:00',
     ]);
 

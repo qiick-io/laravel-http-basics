@@ -149,6 +149,12 @@ it('writes created_at from PHP instead of a database default', function (): void
     }
 });
 
+it('requires both UTC stamps on every stored record', function (): void {
+    foreach (['created_at', 'updated_at'] as $columnName) {
+        expect(idempotencyColumn($columnName)['nullable'] ?? null)->toBeFalse("{$columnName} must be NOT NULL.");
+    }
+});
+
 it('indexes the organisation lookup used by erasure and export', function (): void {
     $expectedName = 'idempotency_records_organisation_id_index';
 

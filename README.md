@@ -40,6 +40,10 @@ composer require qiick/laravel-http-basics:1.0.0-beta.2
 php artisan vendor:publish --tag=http-basics-config
 ```
 
+The optional idempotency migration loads with `migrate` by default. To own it in
+the product, run `php artisan vendor:publish --tag=http-basics-migrations` and set
+`HTTP_BASICS_MIGRATIONS_LOAD=false`; leaving both on runs the table twice.
+
 Register request-id, locale and security middleware **globally**. Idempotency is
 per-route after throttle / auth / scope / cost. Products wire
 `ExceptionErrorCodeAugmenter` through their own bootstrap (no Foundation types in
