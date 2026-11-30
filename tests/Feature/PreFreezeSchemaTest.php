@@ -94,7 +94,9 @@ it('never uses a MySQL TIMESTAMP column', function (): void {
     $driver = DB::connection()->getDriverName();
 
     foreach (['completed_at', 'created_at', 'updated_at', 'expires_at'] as $columnName) {
-        $declaredType = idempotencySqlType($columnName);
+        // PostgreSQL reports a precision suffix such as "timestamp(0)"; MySQL
+        // can report "datetime(0)". Neither changes the type being pinned here.
+        $declaredType = (string) preg_replace('/\(\d+\)\s+/', '', idempotencySqlType($columnName));
 
         // Laravel's dateTime is MySQL DATETIME and PostgreSQL TIMESTAMP WITHOUT
         // TIME ZONE. Only MySQL's TIMESTAMP has the 2038 limit this pins down.
