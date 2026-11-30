@@ -91,26 +91,27 @@ function idempotencySqlType(string $name): string
 }
 
 it('never uses a MySQL TIMESTAMP column', function (): void {
-    $isPostgres = DB::connection()->getDriverName() === 'pgsql';
-    $mysqlTimestampColumns = [];
+    $driver = DB::connection()->getDriverName();
 
-    foreach (Schema::getColumns('idempotency_records') as $column) {
-        $type = strtolower((string) ($column['type'] ?? '').' '.(string) ($column['type_name'] ?? ''));
+    foreach (['completed_at', 'created_at', 'updated_at', 'expires_at'] as $columnName) {
+        $declaredType = idempotencySqlType($columnName);
 
-        if (! str_contains($type, 'timestamp')) {
+        // Laravel's dateTime is MySQL DATETIME and PostgreSQL TIMESTAMP WITHOUT
+        // TIME ZONE. Only MySQL's TIMESTAMP has the 2038 limit this pins down.
+        $expectedType = match ($driver) {
+            'mysql', 'mariadb' => 'datetime',
+            'pgsql' => 'timestamp without time zone',
+            default => null,
+        };
+
+        if ($expectedType === null) {
+            expect(str_contains($declaredType, 'datetime'))->toBeTrue("{$columnName} must be a dateTime column.");
+
             continue;
         }
 
-        // Laravel's dateTime maps to PostgreSQL's timestamp without time zone,
-        // which has no 2038 limit; MySQL's TIMESTAMP is the type this forbids.
-        if ($isPostgres && str_contains($type, 'timestamp without')) {
-            continue;
-        }
-
-        $mysqlTimestampColumns[] = (string) ($column['name'] ?? 'unknown');
+        expect($declaredType)->toBe($expectedType, "{$columnName} must be {$expectedType}, not MySQL TIMESTAMP.");
     }
-
-    expect($mysqlTimestampColumns)->toBe([], 'Every date column must be dateTime, not MySQL TIMESTAMP.');
 });
 
 it('keeps the request id wide enough for every X-Request-Id in the fleet', function (): void {
@@ -134,8 +135,15 @@ it('keeps the row format version named schema_version', function (): void {
 it('writes created_at from PHP instead of a database default', function (): void {
     foreach (['created_at', 'updated_at', 'completed_at'] as $columnName) {
         $definition = idempotencyColumn($columnName);
+        $default = $definition['default'] ?? null;
 
-        expect($definition['default'] ?? null)->toBeNull("{$columnName} must have no database default.");
+        // MariaDB reports "NULL" for a column with no default; a real default
+        // (including CURRENT_TIMESTAMP) still reaches this assertion unchanged.
+        if (is_string($default) && strcasecmp($default, 'NULL') === 0) {
+            $default = null;
+        }
+
+        expect($default)->toBeNull("{$columnName} must have no database default.");
     }
 });
 
