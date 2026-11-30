@@ -374,14 +374,25 @@ Row selection mirrors the eraser (authenticated user id or supplied public UUIDs
 optionally narrowed to one organisation). Malformed public ids and an
 organisation-scoped request against a cache-only store throw.
 
+## Interface evolution
+
+Every interface above (each `*Contract`) can be implemented by the app. A
+product implements its own `CredentialBucketResolverContract`,
+`AllowedOriginsResolverContract`, `ProblemInstanceResolverContract` or
+`MalwareScannerContract` (a ClamAV or cloud scanner, say), and may rebind the
+store, error renderer, error code resolver, id generator, locale, trusted proxy,
+CSP and upload policy contracts the package ships defaults for. Adding a method,
+or a parameter (even an optional one), to any of them breaks every implementer,
+so it is a **breaking change** and waits for a major release. A new capability
+ships as a new, optional interface that the package detects with `instanceof`;
+the existing interface stays unchanged. Removing a method, widening a parameter
+type the package passes or narrowing a return type the package expects is
+breaking for the same reason. Before 1.0.0 such a change may land in a
+pre-release and is recorded in `UPGRADING.md`.
+
 ## Deprecation policy
 
 This package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-Adding a method to a contract a product implements (`*Contract`) is a breaking
-change and requires a major release, because product implementations would no
-longer satisfy the interface. Before 1.0 such changes may land in a minor
-pre-release and must be recorded in `UPGRADING.md`.
 
 - **Deprecation in minor releases.** Mark deprecated PHP symbols with
   `@deprecated`, issue a runtime notice where appropriate, and document the

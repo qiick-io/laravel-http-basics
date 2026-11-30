@@ -158,7 +158,8 @@ it('returns plain JSON values without lookup hashes, leases or replay content', 
             'schema_version', 'completed_at', 'created_at', 'updated_at', 'expires_at', 'metadata',
         ])
         ->and($row['request_id'])->toBe(str_repeat('r', 128))
-        ->and($row['metadata'])->toBe('{"subject.email":"person@example.test"}')
+        // MySQL re-serialises JSON columns with a space after the colon; compare the decoded value.
+        ->and(json_decode((string) $row['metadata'], true, flags: JSON_THROW_ON_ERROR))->toBe(['subject.email' => 'person@example.test'])
         ->and(DB::table('idempotency_records')->get()->all())->toEqual($before);
 });
 
