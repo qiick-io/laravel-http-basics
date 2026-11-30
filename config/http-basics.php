@@ -14,10 +14,12 @@ return [
     'migrations' => [
         /*
          * Load the package's idempotency migration during `php artisan migrate`.
-         * Turn off after publishing it with `vendor:publish --tag=http-basics-migrations`,
-         * so the product's own migration copy runs instead of the package one.
+         * null (the default) follows the idempotency store: the optional table is
+         * created only when `idempotency.store` is `database` (F3: off means off).
+         * true or false overrides that. Set false after publishing the migration with
+         * `vendor:publish --tag=http-basics-migrations`, so only the product's copy runs.
          */
-        'load' => (bool) env('HTTP_BASICS_MIGRATIONS_LOAD', true),
+        'load' => env('HTTP_BASICS_MIGRATIONS_LOAD'),
     ],
 
     'errors' => [

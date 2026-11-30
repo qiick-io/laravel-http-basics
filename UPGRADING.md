@@ -115,9 +115,10 @@ date column is `dateTime` (never MySQL `TIMESTAMP`) and has no database default;
 `created_at` and `updated_at` are NOT NULL and written as UTC from PHP.
 `organisation_id` is indexed, case-exact identifiers keep their NO PAD binary
 collation on MySQL and MariaDB, and `request_id` remains `string(128)`. The
-migration now loads during `migrate` unless `http-basics.migrations.load`
-(`HTTP_BASICS_MIGRATIONS_LOAD`) is `false`; set it to `false` when the product
-publishes its own copy, so the table is not created twice. A product that published
+migration now loads during `migrate` when the idempotency store is `database`;
+`http-basics.migrations.load` (`HTTP_BASICS_MIGRATIONS_LOAD`) set to `true` or
+`false` overrides that, and a product on the cache store gets no table. Set it to
+`false` when the product publishes its own copy, so the table is not created twice. A product that published
 an older migration must republish it with
 `php artisan vendor:publish --tag=http-basics-migrations --force` and recreate the
 table on a disposable database:

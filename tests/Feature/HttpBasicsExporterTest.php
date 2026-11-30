@@ -130,6 +130,18 @@ it('exports a credential-only match as a reference without the other subject val
         ->and(json_encode($export, flags: JSON_THROW_ON_ERROR))->toBeString();
 });
 
+it('exports a credential match without a user id as the subject own row', function (): void {
+    $credentialPublicId = (string) Str::uuid();
+    seedExportRow(['user_id' => null, 'credential_public_id' => $credentialPublicId, 'path' => '/by-key-only']);
+
+    $rows = app(HttpBasicsExporter::class)->export('subject', (string) Str::uuid(), [$credentialPublicId])['idempotency_records']['rows'];
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows[0])->not->toHaveKey('type')
+        ->and($rows[0]['path'])->toBe('/by-key-only')
+        ->and($rows[0]['credential_public_id'])->toBe($credentialPublicId);
+});
+
 it('narrows an export to one organisation', function (): void {
     $userPublicId = (string) Str::uuid();
     $organisationId = (string) Str::uuid();

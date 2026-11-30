@@ -50,8 +50,10 @@ package returns UTF-8 JSON, one object per store:
 Every store is `observed`: it holds operational metadata the package recorded,
 not data the person provided under consent or contract, so it serves an Art. 15
 access answer but not an Art. 20 portability answer. Full rows are returned only
-for records the person owns (`user_id`). A claim matched only by the person's
-credential public id belongs to someone else: the exporter returns a reference
+for records the person owns: their `user_id`, or no `user_id` and their credential
+public id (API-key traffic without a signed-in user). A claim matched by the
+person's credential but carrying another `user_id` belongs to someone else: the
+exporter returns a reference
 with the operation id, method, status and timestamps, never the other subject's
 bucket, path, scope, metadata or request ids.
 

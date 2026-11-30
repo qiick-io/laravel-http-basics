@@ -30,8 +30,10 @@ final class PackageConfigValidator
      */
     public function problems(bool $shouldNormalizeCors = false): Generator
     {
-        if (! is_bool($this->settings->value('migrations.load'))) {
-            yield new InvalidArgumentException('http-basics.migrations.load must be a boolean.');
+        $migrationsLoad = $this->settings->value('migrations.load');
+
+        if ($migrationsLoad !== null && ! is_bool($migrationsLoad)) {
+            yield new InvalidArgumentException('http-basics.migrations.load must be a boolean or null.');
         }
 
         yield from $this->idempotencyProblems();

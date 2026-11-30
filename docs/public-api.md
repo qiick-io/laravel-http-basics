@@ -161,7 +161,7 @@ and environment variables in `UPGRADING.md` are not read.
 Every key below sits under `http-basics.` in `config/http-basics.php`; the published
 file documents each one.
 
-- `migrations.load` (default `true`; set to `false` after publishing the migration)
+- `migrations.load` (default `null`: load the migration only when `idempotency.store` is `database`; `true` or `false` overrides it; set `false` after publishing the migration)
 - `errors.format`
 - `errors.problem_type_base_uri`
 - `uploads.magic_signatures`
@@ -275,8 +275,9 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 ## Migrations
 
 - `2026_11_22_000001_create_idempotency_records_table`: optional, for the database
-  idempotency store. Loaded during `migrate` while `http-basics.migrations.load` is
-  `true` (env `HTTP_BASICS_MIGRATIONS_LOAD`); publish with `http-basics-migrations`
+  idempotency store. Loaded during `migrate` when `http-basics.migrations.load`
+  (env `HTTP_BASICS_MIGRATIONS_LOAD`) is `true`, or, while it is unset, when
+  `http-basics.idempotency.store` is `database`; publish with `http-basics-migrations`
   and set the switch to `false` to own it in the product instead. Schema in
   `docs/reference-schema.md`. Edited in place until 1.0, forward-only after.
 
@@ -358,9 +359,11 @@ The result is JSON-encodable and keyed by the same stores as
 ```
 
 Every store is `observed`: this package stores operational metadata, not data the
-person provided under consent or contract. Full rows are returned only when the
-record's `user_id` is the subject. A row matched only through a supplied
-`credential_public_id` belongs to another person: it is returned as a
+person provided under consent or contract. Rows come in `id` order. Full rows are
+returned when the record's `user_id` is the subject, or when it has no `user_id`
+and matched a supplied `credential_public_id` (the eraser treats both as the
+subject's). A credential match on a row with another `user_id` belongs to that
+person: it is returned as a
 `idempotency_record_reference` carrying the operation's public id, method,
 status and timestamps, never the other subject's bucket, path, scope, metadata,
 request ids or replay content.

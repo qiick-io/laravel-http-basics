@@ -40,8 +40,10 @@ composer require qiick/laravel-http-basics:1.0.0-beta.2
 php artisan vendor:publish --tag=http-basics-config
 ```
 
-The optional idempotency migration loads with `migrate` by default. To own it in
-the product, run `php artisan vendor:publish --tag=http-basics-migrations` and set
+The optional idempotency migration loads with `migrate` only when
+`HTTP_BASICS_IDEMPOTENCY_STORE=database`; `HTTP_BASICS_MIGRATIONS_LOAD=true` or
+`false` overrides that. To own it in the product, run
+`php artisan vendor:publish --tag=http-basics-migrations` and set
 `HTTP_BASICS_MIGRATIONS_LOAD=false`; leaving both on runs the table twice.
 
 Register request-id, locale and security middleware **globally**. Idempotency is

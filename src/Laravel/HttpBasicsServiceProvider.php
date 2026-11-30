@@ -376,7 +376,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
 
         $migrationsPath = __DIR__.'/../../database/migrations';
 
-        if ($this->settings($this->app)->bool('migrations.load')) {
+        if ($this->shouldLoadMigrations($this->settings($this->app))) {
             $this->loadMigrationsFrom($migrationsPath);
         }
 
@@ -432,6 +432,21 @@ final class HttpBasicsServiceProvider extends ServiceProvider
         }
 
         return $input->getArgument('command') === 'http-basics:check';
+    }
+
+    /**
+     * The idempotency table is optional (F3): unless the product sets the switch
+     * explicitly, it is created only for the database store that uses it.
+     */
+    private function shouldLoadMigrations(PackageConfig $settings): bool
+    {
+        $migrationsLoad = $settings->value('migrations.load');
+
+        if (is_bool($migrationsLoad)) {
+            return $migrationsLoad;
+        }
+
+        return $settings->value('idempotency.store') === 'database';
     }
 
     /** The optional product resolver for problem `instance`, bound under its current name. */

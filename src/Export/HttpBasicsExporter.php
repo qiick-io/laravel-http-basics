@@ -15,9 +15,9 @@ use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
  * @api GDPR Art. 15 / 20 export of one person's data held by this package.
  *
  * The store list and the subject filter mirror HttpBasicsEraser: every row the
- * eraser can reach is exported here. Only rows the subject owns carry their full
- * values; a credential match on another owner's row becomes a reference, because
- * that row belongs to someone else. Irreversible hashes, leases, replay headers
+ * eraser can reach is exported here. Only rows the subject owns (their user id, or
+ * no user id and their credential) carry their full values; a credential match on
+ * another user's row becomes a reference, because that row belongs to someone else. Irreversible hashes, leases, replay headers
  * and response bodies are left out entirely.
  */
 final class HttpBasicsExporter
@@ -52,7 +52,9 @@ final class HttpBasicsExporter
         }
 
         $query = $this->connection->table(IdempotencyRecord::TABLE_NAME)
-            ->where(static fn (Builder $builder): Builder => $builder->where('user_id', $userId)->orWhereIn('credential_public_id', $credentialPublicIds));
+            ->where(static fn (Builder $builder): Builder => $builder->where('user_id', $userId)->orWhereIn('credential_public_id', $credentialPublicIds))
+            // PostgreSQL returns rows in no guaranteed order; an export must be reproducible.
+            ->orderBy('id');
 
         if ($organisationId !== null) {
             $query->where('organisation_id', $organisationId);
@@ -90,14 +92,18 @@ final class HttpBasicsExporter
     }
 
     /**
-     * A subject owns a claim when the record's user id is theirs. A match through
-     * a credential public id alone means they acted on another person's claim.
+     * A subject owns a claim when the record's user id is theirs, or when it has no
+     * user id and was matched through the subject's credential (API-key traffic
+     * without a signed-in user): the eraser treats both as the subject's. Only a
+     * credential match on a row with another user id is someone else's claim.
      *
      * @param  array<string, mixed>  $row
      */
     private function isOwnedBySubject(array $row, string $userId): bool
     {
-        return $this->scalar($row, 'user_id') === $userId;
+        $rowUserId = $this->scalar($row, 'user_id');
+
+        return $rowUserId === null || $rowUserId === $userId;
     }
 
     /**

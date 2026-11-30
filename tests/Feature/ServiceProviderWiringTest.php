@@ -341,7 +341,7 @@ it('refuses idempotency config that cannot work, at boot', function (array $conf
     'anon unknown component' => [['http-basics.idempotency.anonymous.enabled' => true, 'http-basics.idempotency.anonymous.secret' => str_repeat('s', 32), 'http-basics.idempotency.anonymous.components' => ['ip', 'cookie']], 'may only contain ip, user_agent, and route.'],
     'anon no component' => [['http-basics.idempotency.anonymous.enabled' => true, 'http-basics.idempotency.anonymous.secret' => str_repeat('s', 32), 'http-basics.idempotency.anonymous.components' => ['']], 'must contain at least one valid component.'],
     'unknown error format' => [['http-basics.errors.format' => 'xml'], 'http-basics.errors.format must be fleet or problem_details.'],
-    'migration loading not boolean' => [['http-basics.migrations.load' => 'false'], 'http-basics.migrations.load must be a boolean.'],
+    'migration loading not boolean' => [['http-basics.migrations.load' => 'false'], 'http-basics.migrations.load must be a boolean or null.'],
 ]);
 
 it('accepts the smallest valid idempotency config, and skips anonymous checks when it is off', function (): void {
