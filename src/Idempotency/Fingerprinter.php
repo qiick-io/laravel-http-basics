@@ -10,7 +10,7 @@ use JsonException;
 /**
  * @api Canonical request fingerprint for idempotency claims.
  *
- * SHA-256 over method, raw path + canonical query, media type, credential/anonymous
+ * Tagged SHA-256 (`v2:sha256:<hex>`) over method, raw path + canonical query, media type, credential/anonymous
  * bucket, canonical JSON body, and optional Accept-Language suffix when API route
  * locale negotiation applies.
  *
@@ -27,6 +27,9 @@ final class Fingerprinter
      * space, `%2B` a plus), plus the media type (lower case, without parameters).
      */
     public const int VERSION = 2;
+
+    /** The stored form names the material version and the digest: `v2:sha256:<hex>`. */
+    private const string PREFIX = 'v'.self::VERSION.':sha256:';
 
     /**
      * @throws JsonException When the body is not valid JSON.
@@ -56,7 +59,38 @@ final class Fingerprinter
 
         $material = $method."\n".$pathLine."\n".$mediaType."\n".$bucket."\n".$canonicalBody."\n".$acceptLanguageSuffix;
 
-        return hash('sha256', $material);
+        return self::PREFIX.hash('sha256', $material);
+    }
+
+    /**
+     * Whether a stored fingerprint is this request's, or null when either value is
+     * in a tagged form (`v<n>:…`) other than the current one, which this release
+     * cannot compute: the store then neither replays nor re-runs the operation
+     * (fail closed). An untagged value is a custom caller's opaque fingerprint and
+     * compares byte for byte (docs/stored-formats.md).
+     */
+    public static function matchesStored(string $requestFingerprint, mixed $storedFingerprint): ?bool
+    {
+        if (! is_string($storedFingerprint) || ! self::isReadable($storedFingerprint) || ! self::isReadable($requestFingerprint)) {
+            return null;
+        }
+
+        return hash_equals($storedFingerprint, $requestFingerprint);
+    }
+
+    /**
+     * Whether this release can compare the fingerprint: the current tagged form with
+     * a 64-character lowercase hex digest, or an untagged opaque value of a custom
+     * caller. Any other `v<n>:` value fails closed.
+     */
+    public static function isReadable(string $fingerprint): bool
+    {
+        if (preg_match('/^v[0-9]+:/', $fingerprint) !== 1) {
+            return true;
+        }
+
+        return str_starts_with($fingerprint, self::PREFIX)
+            && preg_match('/^[0-9a-f]{64}$/D', substr($fingerprint, strlen(self::PREFIX))) === 1;
     }
 
     private function canonicalQueryString(Request $request): string

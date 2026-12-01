@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Idempotency `key_hash` and request fingerprints name their version and algorithm
+  (`v2:sha256:<hex>`) in `varchar(255)` columns (as is `bucket`), so a later digest
+  needs no migration. A row or fingerprint in a form this release cannot read fails
+  closed: a live unreadable row blocks new claims in its bucket until it expires, and
+  an unknown fingerprint tag is never replayed nor taken over, also while in progress.
+  Erasure keeps a non-personal tombstone, an HMAC keyed with `APP_KEY`, until expiry,
+  so an erased key is refused instead of run again. A takeover is conditional on the
+  row it read, so it never revives a tombstone or a newer claim, and an unreadable
+  fingerprint passed in is never written. The cache namespace, the oversized-bucket form and the
+  anonymous HMAC bucket are pinned (`docs/stored-formats.md`). Deploy every instance
+  at once; no rollback across this release.
+
 ### Changed
 
 - Require PHP 8.4 or later.

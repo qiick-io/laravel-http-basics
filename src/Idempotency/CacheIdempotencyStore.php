@@ -45,6 +45,11 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         DateTimeImmutable $now,
         IdempotencyContext $context,
     ): IdempotencyClaim {
+        // A fingerprint this release cannot compute is never written as a claim.
+        if (! Fingerprinter::isReadable($fingerprint)) {
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+        }
+
         if ($this->sealedKeys->isMarked($scope, $key)) {
             return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
@@ -372,6 +377,14 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
+        $isSameRequest = Fingerprinter::matchesStored($fingerprint, $existing['fingerprint'] ?? null);
+
+        // A fingerprint form this release cannot compute, on a completed record or on an
+        // in-progress one whose handler may have run: never replay, never take over.
+        if ($isSameRequest === null) {
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+        }
+
         if (($existing['status'] ?? null) !== 'completed') {
             return null;
         }
@@ -384,7 +397,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
-        if (($existing['fingerprint'] ?? null) === $fingerprint) {
+        if ($isSameRequest) {
             $replay = new ReplayableResponse(
                 $statusCode,
                 $this->headersValue($existing['headers'] ?? null),

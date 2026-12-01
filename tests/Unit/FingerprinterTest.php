@@ -76,8 +76,8 @@ it('includes accept language suffix when provided', function (): void {
     $withGerman = $fingerprinter->fingerprint($request, 1048576, 'de-DE,de;q=0.9,en;q=0.8');
 
     expect($withGerman)->not->toBe($without)
-        ->and($withGerman)->toBe(hash('sha256', "POST\n/api/widgets\napplication/x-www-form-urlencoded\n\n{}\nde-DE,de;q=0.9,en;q=0.8"))
-        ->and($without)->toBe(hash('sha256', "POST\n/api/widgets\napplication/x-www-form-urlencoded\n\n{}\n"));
+        ->and($withGerman)->toBe('v2:sha256:'.hash('sha256', "POST\n/api/widgets\napplication/x-www-form-urlencoded\n\n{}\nde-DE,de;q=0.9,en;q=0.8"))
+        ->and($without)->toBe('v2:sha256:'.hash('sha256', "POST\n/api/widgets\napplication/x-www-form-urlencoded\n\n{}\n"));
 });
 
 it('rejects oversize bodies', function (): void {
@@ -92,7 +92,7 @@ it('uppercases the method and joins path with a sorted query marker', function (
     $request = Request::create('/items?b=2&a=1', 'post', [], [], [], [], '{}');
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items?a=1&b=2\napplication/x-www-form-urlencoded\n\n{}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items?a=1&b=2\napplication/x-www-form-urlencoded\n\n{}\n"));
 });
 
 it('omits the query marker when the query string is empty', function (): void {
@@ -100,7 +100,7 @@ it('omits the query marker when the query string is empty', function (): void {
     $request = Request::create('/items', 'POST', [], [], [], [], '{}');
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{}\n"));
 });
 
 it('rejects bodies that equal the max byte limit only when over', function (): void {
@@ -109,7 +109,7 @@ it('rejects bodies that equal the max byte limit only when over', function (): v
     $request = Request::create('/items', 'POST', [], [], [], [], $body);
 
     expect($fingerprinter->fingerprint($request, strlen($body)))
-        ->toBe(hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{\"a\":1}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{\"a\":1}\n"));
 });
 
 it('encodes scalar and non-scalar query values', function (): void {
@@ -123,7 +123,7 @@ it('encodes scalar and non-scalar query values', function (): void {
     ]);
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items?list=a&list=&object=&plain=x%20y\napplication/x-www-form-urlencoded\n\n{}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items?list=a&list=&object=&plain=x%20y\napplication/x-www-form-urlencoded\n\n{}\n"));
 });
 
 it('returns an empty canonical body for empty content', function (): void {
@@ -131,7 +131,7 @@ it('returns an empty canonical body for empty content', function (): void {
     $request = Request::create('/items', 'POST', [], [], [], [], '');
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n\n"));
 });
 
 it('sorts nested objects and preserves list order', function (): void {
@@ -147,7 +147,7 @@ it('sorts nested objects and preserves list order', function (): void {
     );
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{\"a\":true,\"z\":[{\"a\":2,\"b\":1},{\"c\":3}]}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{\"a\":true,\"z\":[{\"a\":2,\"b\":1},{\"c\":3}]}\n"));
 });
 
 it('preserves zero fractions in encoded json', function (): void {
@@ -155,7 +155,7 @@ it('preserves zero fractions in encoded json', function (): void {
     $request = Request::create('/items', 'POST', [], [], [], [], '{"n":1.0}');
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{\"n\":1.0}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{\"n\":1.0}\n"));
 });
 
 it('uppercases methods that the request object leaves lowercase', function (): void {
@@ -174,7 +174,7 @@ it('uppercases methods that the request object leaves lowercase', function (): v
     $request->server->set('REQUEST_URI', '/items');
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items\n\n\n{}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items\n\n\n{}\n"));
 });
 
 it('stringifies integer query values in the canonical query', function (): void {
@@ -187,7 +187,7 @@ it('stringifies integer query values in the canonical query', function (): void 
     ]);
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items?n=2&tags=1&tags=2\napplication/x-www-form-urlencoded\n\n{}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items?n=2&tags=1&tags=2\napplication/x-www-form-urlencoded\n\n{}\n"));
 });
 
 it('keeps unicode and slashes unescaped in the canonical json body', function (): void {
@@ -195,7 +195,7 @@ it('keeps unicode and slashes unescaped in the canonical json body', function ()
     $request = Request::create('/items', 'POST', [], [], [], [], '{"p":"a/b","t":"café"}');
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{\"p\":\"a/b\",\"t\":\"café\"}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{\"p\":\"a/b\",\"t\":\"café\"}\n"));
 });
 
 it('accepts json at depth 511 which fails if the decode limit is decremented', function (): void {
@@ -222,7 +222,7 @@ it('includes the credential bucket in the fingerprint material', function (): vo
     expect($fingerprinter->fingerprint($request, 1048576, '', 'tenant:a'))
         ->not->toBe($fingerprinter->fingerprint($request, 1048576, '', 'tenant:b'))
         ->and($fingerprinter->fingerprint($request, 1048576, '', 'tenant:a'))
-        ->toBe(hash('sha256', "POST\n/api/widgets\napplication/json\ntenant:a\n{}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/api/widgets\napplication/json\ntenant:a\n{}\n"));
 });
 
 it('canonicalizes nested query bags when QUERY_STRING is absent', function (): void {
@@ -237,7 +237,7 @@ it('canonicalizes nested query bags when QUERY_STRING is absent', function (): v
     ]);
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items?a%5Bb%5D=1&a%5Bc%5D%5Bd%5D=2&empty=&list=x&list%5By%5D=z\napplication/x-www-form-urlencoded\n\n{}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items?a%5Bb%5D=1&a%5Bc%5D%5Bd%5D=2&empty=&list=x&list%5By%5D=z\napplication/x-www-form-urlencoded\n\n{}\n"));
 });
 
 it('indexes the items of a nested list and ignores empty list items at the same version', function (): void {
@@ -252,9 +252,9 @@ it('indexes the items of a nested list and ignores empty list items at the same 
 
     // Version 2 records index a nested list's items under its parent (matrix[0]) and add no pair for [].
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items?list=x&list%5By%5D=z&matrix%5B0%5D=a&matrix%5B0%5D=c&matrix%5B1%5D=b\napplication/x-www-form-urlencoded\n\n{}\n"))
-        ->not->toBe(hash('sha256', "POST\n/items?list=x&list%5By%5D=z&matrix=a&matrix=b&matrix=c\napplication/x-www-form-urlencoded\n\n{}\n"))
-        ->not->toBe(hash('sha256', "POST\n/items?list=&list=x&list%5By%5D=z&matrix=a&matrix=b&matrix=c\napplication/x-www-form-urlencoded\n\n{}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items?list=x&list%5By%5D=z&matrix%5B0%5D=a&matrix%5B0%5D=c&matrix%5B1%5D=b\napplication/x-www-form-urlencoded\n\n{}\n"))
+        ->not->toBe('v2:sha256:'.hash('sha256', "POST\n/items?list=x&list%5By%5D=z&matrix=a&matrix=b&matrix=c\napplication/x-www-form-urlencoded\n\n{}\n"))
+        ->not->toBe('v2:sha256:'.hash('sha256', "POST\n/items?list=&list=x&list%5By%5D=z&matrix=a&matrix=b&matrix=c\napplication/x-www-form-urlencoded\n\n{}\n"));
 });
 
 it('skips empty raw query segments and treats a bare key as an empty value', function (): void {
@@ -262,7 +262,7 @@ it('skips empty raw query segments and treats a bare key as an empty value', fun
     $fingerprintFor = static fn (string $uri): string => $fingerprinter->fingerprint(Request::create($uri, 'POST', [], [], [], [], '{}'), 1048576);
 
     expect($fingerprintFor('/items?&flag&&a=1&'))
-        ->toBe(hash('sha256', "POST\n/items?a=1&flag=\napplication/x-www-form-urlencoded\n\n{}\n"))
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items?a=1&flag=\napplication/x-www-form-urlencoded\n\n{}\n"))
         ->and($fingerprintFor('/items?flag'))->toBe($fingerprintFor('/items?flag='));
 });
 
@@ -279,7 +279,7 @@ it('keeps walking the query bag after an empty array, a nested list item and a n
     ]);
 
     expect($fingerprinter->fingerprint($request, 1048576))
-        ->toBe(hash('sha256', "POST\n/items?0=zero&empty=&list=x&list%5By%5D=z&tail=t\napplication/x-www-form-urlencoded\n\n{}\n"));
+        ->toBe('v2:sha256:'.hash('sha256', "POST\n/items?0=zero&empty=&list=x&list%5By%5D=z&tail=t\napplication/x-www-form-urlencoded\n\n{}\n"));
 });
 
 it('reads the raw query the way the app does: + is a space, %2B a plus', function (): void {
@@ -312,4 +312,15 @@ it('fingerprints the media type, lower-cased and without its parameters', functi
     expect($fingerprintOf('application/json'))->not->toBe($fingerprintOf('application/merge-patch+json'))
         ->and($fingerprintOf('application/json'))->toBe($fingerprintOf('Application/JSON; charset=utf-8'))
         ->and($fingerprintOf('application/merge-patch+json'))->toBe($fingerprintOf(' application/merge-patch+json ;charset=UTF-8'));
+});
+
+it('compares stored fingerprints by their form and fails closed on an unknown tag', function (): void {
+    $current = 'v2:sha256:'.hash('sha256', 'request');
+
+    expect(Fingerprinter::matchesStored($current, $current))->toBeTrue()
+        ->and(Fingerprinter::matchesStored($current, 'v2:sha256:'.hash('sha256', 'other')))->toBeFalse()
+        ->and(Fingerprinter::matchesStored('opaque', 'opaque'))->toBeTrue()
+        ->and(Fingerprinter::matchesStored($current, 'v3:sha512:'.hash('sha512', 'request')))->toBeNull()
+        ->and(Fingerprinter::matchesStored('v3:sha512:x', 'v3:sha512:x'))->toBeNull()
+        ->and(Fingerprinter::matchesStored($current, null))->toBeNull();
 });

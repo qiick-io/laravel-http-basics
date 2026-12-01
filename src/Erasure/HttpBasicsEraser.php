@@ -12,6 +12,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 use PDOException;
 use Qiick\HttpBasics\Events\SubjectErasedEvent;
+use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 use Qiick\HttpBasics\Idempotency\SealedKeyMarker;
 use RuntimeException;
 use Throwable;
@@ -21,6 +22,8 @@ use Throwable;
  *
  * The product revokes access before calling this eraser. Matching uses ownership
  * columns because an opaque bucket cannot safely identify its subject or organisation.
+ * Both modes leave a non-personal tombstone until the row expires, so a retry of an
+ * erased key that still reaches the store is refused instead of run again.
  */
 final class HttpBasicsEraser
 {
@@ -131,8 +134,8 @@ final class HttpBasicsEraser
 
                 $subjectRows->select(['id', 'bucket', 'key_hash'])->chunkById(
                     self::CHUNK_SIZE,
-                    function ($rows) use ($connection, $mode, $dryRun, &$changedRows, &$sealedKeys): void {
-                        $this->eraseChunk($connection, $rows, $mode, $dryRun, $changedRows, $sealedKeys);
+                    function ($rows) use ($connection, $dryRun, &$changedRows, &$sealedKeys): void {
+                        $this->eraseChunk($connection, $rows, $dryRun, $changedRows, $sealedKeys);
                     },
                 );
 
@@ -187,43 +190,64 @@ final class HttpBasicsEraser
     private function eraseChunk(
         Connection $connection,
         iterable $rows,
-        string $mode,
         bool $dryRun,
         int &$changedRows,
         array &$sealedKeys,
     ): void {
-        $recordIds = [];
+        $tombstoneHashesById = [];
 
         foreach ($rows as $row) {
             $record = (array) $row;
-            $recordIds[] = $record['id'];
+            $recordId = $record['id'] ?? null;
 
-            if (is_string($record['bucket'] ?? null) && is_string($record['key_hash'] ?? null)) {
-                $sealedKey = SealedKeyMarker::key($record['bucket'], $record['key_hash']);
+            if (! is_numeric($recordId)) {
+                continue;
+            }
 
-                if ($this->hasSeal($sealedKey)) {
-                    $sealedKeys[] = $sealedKey;
-                }
+            $bucket = is_string($record['bucket'] ?? null) ? $record['bucket'] : '';
+            $keyHash = is_string($record['key_hash'] ?? null) ? $record['key_hash'] : '';
+            // A key hash this release cannot read keeps blocking its whole bucket, as the row did.
+            $tombstoneHashes = IdempotencyScope::isReadableKeyHash($keyHash)
+                ? IdempotencyScope::tombstoneHashes($bucket, $keyHash)
+                : IdempotencyScope::bucketTombstoneHashes($bucket);
+
+            // Writes need the active APP_KEY: previous keys only match tombstones written before a
+            // rotation, and one written under them could not be found once they are retired.
+            $activeAppKey = config('app.key');
+
+            if (! is_string($activeAppKey) || $activeAppKey === '' || $tombstoneHashes === []) {
+                throw new RuntimeException('Erasing idempotency records requires APP_KEY.');
+            }
+
+            $tombstoneHashesById[(int) $recordId] = $tombstoneHashes[0];
+
+            // Null for a key_hash form this release does not know: the row is still erased, its seal expires with cache_ttl.
+            $sealedKey = SealedKeyMarker::key($bucket, $keyHash);
+
+            if ($sealedKey !== null && $this->hasSeal($sealedKey)) {
+                $sealedKeys[] = $sealedKey;
             }
         }
 
         if ($dryRun) {
-            $changedRows += count($recordIds);
+            $changedRows += count($tombstoneHashesById);
 
             return;
         }
 
-        $records = $connection->table($this->table)->whereIn('id', $recordIds);
-        $changedRows += $mode === self::DELETE
-            ? $records->delete()
-            // A null bucket cannot be looked up by a retry and allows multiple detached rows.
-            : $records->update([
+        // Both modes keep a tombstone until expires_at instead of the row: without
+        // it a retry of the same bucket and key would run the operation again. It
+        // holds no personal value: no bucket, and an HMAC keyed with the app key, so
+        // stored data and guessable buckets or keys alone cannot link it to anyone.
+        // Prune removes it with the other expired rows.
+        foreach ($tombstoneHashesById as $recordId => $tombstoneHash) {
+            $changedRows += $connection->table($this->table)->where('id', $recordId)->update([
                 'public_id' => null,
                 'bucket' => null,
                 'user_id' => null,
                 'organisation_id' => null,
                 'credential_public_id' => null,
-                'key_hash' => '',
+                'key_hash' => $tombstoneHash,
                 'path' => '',
                 'fingerprint' => '',
                 'lease' => '',
@@ -235,6 +259,7 @@ final class HttpBasicsEraser
                 'trace_id' => null,
                 'metadata' => null,
             ]);
+        }
     }
 
     /**

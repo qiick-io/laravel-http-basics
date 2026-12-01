@@ -347,8 +347,10 @@ final class HandleIdempotencyMiddleware
     }
 
     /**
-     * The bucket column holds 128 characters: a longer bucket from a product resolver
-     * is stored as its SHA-256, which keeps it unique and never truncated.
+     * A bucket over 128 characters from a product resolver is stored as its SHA-256,
+     * which keeps it unique, never truncated, and short enough for cache keys. The
+     * `sha256:` tag names the digest and is pinned (docs/stored-formats.md): a new
+     * digest must still look up this form until every claim of the old release expires.
      */
     private function storableBucket(string $bucket): string
     {

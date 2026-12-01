@@ -113,7 +113,7 @@ return new class implements ErasureFixture
             $key = (string) Str::uuid();
             $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContext(IdempotencyKeyFormatEnum::Uuid));
             $store->complete($claim, new ReplayableResponse(201, ['Location' => $scope->path], $person->identifiers[0]), $now);
-            $sealKey = SealedKeyMarker::key($scope->bucket, hash('sha256', $key));
+            $sealKey = SealedKeyMarker::key($scope->bucket, IdempotencyScope::keyHash($key));
             (new SealedKeyMarker(Cache::store('array'), 86400))->mark($scope, $key);
             $this->cacheKeysByUser[$person->userId] = [$scope->cacheKey($key), $sealKey];
 
@@ -139,7 +139,7 @@ return new class implements ErasureFixture
             if (! isset($this->cacheKeysByUser[$person->userId])) {
                 $marker = new SealedKeyMarker(Cache::store('array'), 86400);
                 $marker->mark($scope, $key);
-                $this->cacheKeysByUser[$person->userId] = [SealedKeyMarker::key($scope->bucket, hash('sha256', $key))];
+                $this->cacheKeysByUser[$person->userId] = [SealedKeyMarker::key($scope->bucket, IdempotencyScope::keyHash($key))];
             }
         }
     }

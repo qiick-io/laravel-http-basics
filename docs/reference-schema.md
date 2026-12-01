@@ -22,17 +22,17 @@ Until `1.0.0` the create migration is edited in place. Tests load the same migra
 | --- | --- | --- |
 | `id` | bigint PK | Internal only |
 | `public_id` | `uuid` null, unique | UUIDv7 stamped with the claim time and exposed as the operation ID. A takeover gets a new one. Erasure clears it when anonymising a row. |
-| `bucket` | `varchar(128)` null, binary NO PAD collation on MySQL (`utf8mb4_0900_bin`, MySQL 8.0+) and MariaDB (`utf8mb4_nopad_bin`) | Server-side credential or anonymous bucket, compared byte for byte on every engine. Buckets over 128 characters become `sha256:<hex>`. Null detaches an anonymised row from replay. |
+| `bucket` | `varchar(255)` null, binary NO PAD collation on MySQL (`utf8mb4_0900_bin`, MySQL 8.0+) and MariaDB (`utf8mb4_nopad_bin`) | Server-side credential or anonymous bucket, compared byte for byte on every engine. Buckets over 128 characters become `sha256:<hex>`; the column leaves room for a longer tagged digest. Null marks an erased row (a tombstone that a retry still finds by its `key_hash`). |
 | `user_id` | `varchar(255)` null, indexed | Authenticated user's key, without a user-table dependency. Uses the same comparison as `bucket`. |
 | `organisation_id` | UUID null, indexed | Lowercase server-resolved scope for erasure and export. Null marks an unscoped claim. |
-| `bucket_version` | `smallint`, default `1` | Versions the bucket scheme (anonymous HMAC components) |
+| `bucket_version` | `smallint`, default `1` | Versions the bucket scheme; `1` = raw product bucket, `sha256:<hex>` over 128 characters, or `anon:` + HMAC-SHA-256 (see [stored-formats.md](./stored-formats.md)) |
 | `credential_public_id` | `uuid` null, indexed | Canonical lowercase principal or key UUID from `IdempotencyContext::$credentialPublicId`. |
-| `key_hash` | `varchar(64)` | SHA-256 of the client key |
+| `key_hash` | `varchar(255)` | `v2:sha256:<hex>` of the client key, or `v2:tombstone:sha256:<hex>` once erased ([stored-formats.md](./stored-formats.md)) |
 | `key_hash_algorithm` | `varchar(32)`, default `sha256` | |
 | `key_format` | `varchar(16)` | `uuid` or `sf-string`, from the claim context |
 | `method` | `varchar(16)` | HTTP method |
 | `path` | `varchar(2048)` | Raw `getPathInfo()` |
-| `fingerprint` | `varchar(64)` | Request fingerprint (method, path+query, normalized media type, bucket, body, served locale on API routes) |
+| `fingerprint` | `varchar(255)` | `v2:sha256:<hex>` request fingerprint (method, path+query, normalized media type, bucket, body, served locale on API routes) |
 | `fingerprint_algorithm` | `varchar(32)`, default `sha256` | |
 | `fingerprint_version` | `smallint`, default `2` | `IdempotencyContext::$fingerprintVersion` (`Fingerprinter::VERSION`); version 2 uses form query semantics and includes the media type in lower case, without parameters |
 | `lease` | `varchar(64)` | Opaque owner token (NOT NULL) |
@@ -49,14 +49,16 @@ Until `1.0.0` the create migration is edited in place. Tests load the same migra
 | `created_at`, `updated_at` | `datetime` NOT NULL | Written as UTC by PHP; no database default |
 | `expires_at` | `datetime` | Future-dated; enforced on read; index for prune |
 
-`key_hash`, `fingerprint` and `lease` are `varchar(64)`, not the `char(64)` of the
-standards review: PostgreSQL right-pads `CHAR` values shorter than the column, so
-equality comparisons on them break. Every value the store writes is exactly 64
-characters, so nothing else changes.
+`key_hash`, `fingerprint` and `lease` are `varchar`, not `char`: PostgreSQL right-pads
+`CHAR` values shorter than the column, so equality comparisons on them break.
+`key_hash` and `fingerprint` hold tagged digests (`v2:sha256:<hex>`, 74 characters; an
+erased row's `key_hash` is the 84-character `v2:tombstone:sha256:<hex>`) in 255 characters,
+so a tagged SHA-512 (138) fits without a migration. `lease` is 64 hex characters.
 
-The package's cache keys stay `http-basics:v1:<bucket>:<key_hash>` and seals add
-the `:sealed` suffix. `v1` is the key-format version, not a row schema version;
-it stays through 1.0 so a cache written before an upgrade remains readable.
+The package's cache keys stay `http-basics:v1:<bucket>:<sha256 hex of the key>` (the
+bare digest, not the tagged `key_hash`); locks add `:lock` and seals `:sealed`. `v1`
+names the key-format version and SHA-256, not a row schema version
+([stored-formats.md](./stored-formats.md)).
 
 **Unique** `(bucket, key_hash)`. **Indexes** `expires_at`, `organisation_id`,
 `user_id`, `credential_public_id`, `trace_id`. Every date column is `dateTime` on

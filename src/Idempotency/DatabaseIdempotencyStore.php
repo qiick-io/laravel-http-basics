@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
@@ -51,14 +52,17 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         DateTimeImmutable $now,
         IdempotencyContext $context,
     ): IdempotencyClaim {
+        // A fingerprint this release cannot compute is never written as a claim.
+        if (! Fingerprinter::isReadable($fingerprint)) {
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+        }
+
         if ($this->sealedKeys->isMarked($scope, $key)) {
             return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
-        $keyHash = hash('sha256', $key);
-
         // A live completed row answers before contending for the lock.
-        $existing = $this->findRow($scope->bucket, $keyHash);
+        $existing = $this->findRow($scope->bucket, $key);
         $settled = $this->settledClaim($existing, $fingerprint, $scope, $key, $now);
 
         if ($settled !== null) {
@@ -72,7 +76,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         }
 
         try {
-            $claim = $this->claimUnderLock($scope, $key, $keyHash, $fingerprint, $now, $context, $lease);
+            $claim = $this->claimUnderLock($scope, $key, $fingerprint, $now, $context, $lease);
         } catch (IdempotencyStoreException $exception) {
             // Request fails closed either way; releasing spares retries the lock_ttl wait.
             $this->releaseLock($scope, $key, $lease);
@@ -95,14 +99,13 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
     private function claimUnderLock(
         IdempotencyScope $scope,
         string $key,
-        string $keyHash,
         string $fingerprint,
         DateTimeImmutable $now,
         IdempotencyContext $context,
         string $lease,
     ): IdempotencyClaim {
         $sealed = $this->sealedKeys->isMarked($scope, $key);
-        $existing = $this->findRow($scope->bucket, $keyHash);
+        $existing = $this->findRow($scope->bucket, $key);
 
         if ($sealed) {
             return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
@@ -118,7 +121,15 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
             return new IdempotencyClaim(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
         }
 
-        $this->writeClaim($scope, $keyHash, $fingerprint, $now, $context, $lease, $existing === null);
+        // This key may live in an unreadable row of the bucket, on every path that writes a claim.
+        if ($this->hasUnreadableLiveRow($scope->bucket, $now)) {
+            return new IdempotencyClaim(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
+        }
+
+        // The takeover lost a race (an erasure tombstoned the row, or another claim took it): never run.
+        if (! $this->writeClaim($scope, $key, $fingerprint, $now, $context, $lease, $existing)) {
+            return new IdempotencyClaim(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
+        }
 
         return new IdempotencyClaim(ClaimOutcomeEnum::New, null, $lease, $scope, $key);
     }
@@ -156,37 +167,55 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         ];
     }
 
+    /**
+     * Inserts a first claim, or takes the row over only while it is exactly the row
+     * read under the lock: the same id, bucket, key hash, lease and status. The eraser does
+     * not share the cache lock, so it may tombstone the row (new key hash, empty
+     * lease) between the read and this write; a takeover that matches no row then
+     * reports false instead of reviving the erased claim. A duplicate insert fails
+     * on the unique (bucket, key_hash) index.
+     *
+     * @param  array<mixed>|null  $existing  the row found under the lock, null for a first claim
+     * @return bool false when the row changed since it was read
+     *
+     * @throws IdempotencyStoreException when the write fails
+     */
     private function writeClaim(
         IdempotencyScope $scope,
-        string $keyHash,
+        string $key,
         string $fingerprint,
         DateTimeImmutable $now,
         IdempotencyContext $context,
         string $lease,
-        bool $isFirstClaim,
-    ): void {
-        $claimedColumns = $this->claimedColumns($scope, $fingerprint, $lease, $this->utc($now), $context);
+        ?array $existing,
+    ): bool {
+        // A takeover of an expired tombstone gives the row its bucket and key back.
+        $claimedColumns = $this->claimedColumns($scope, $fingerprint, $lease, $this->utc($now), $context)
+            + ['bucket' => $scope->bucket, 'key_hash' => IdempotencyScope::keyHash($key)];
 
         try {
-            if ($isFirstClaim) {
-                $this->connection->table($this->table)->insert([
-                    'bucket' => $scope->bucket,
-                    'key_hash' => $keyHash,
-                ] + $claimedColumns);
+            if ($existing === null) {
+                $this->connection->table($this->table)->insert($claimedColumns);
 
-                return;
+                return true;
             }
 
+            $existingBucket = $existing['bucket'] ?? null;
+
             // Taking over must also drop the old operation's payload.
-            $this->connection->table($this->table)
-                ->where('bucket', $scope->bucket)
-                ->where('key_hash', $keyHash)
+            return $this->connection->table($this->table)
+                ->where('id', $existing['id'] ?? null)
+                ->where('key_hash', $existing['key_hash'] ?? null)
+                ->where('lease', $existing['lease'] ?? null)
+                // The owner may have completed under the same lease since the read: never replace that.
+                ->where('status', $existing['status'] ?? null)
+                ->where(static fn (Builder $query): Builder => $existingBucket === null ? $query->whereNull('bucket') : $query->where('bucket', $existingBucket))
                 ->update($claimedColumns + [
                     'status_code' => null,
                     'headers_json' => null,
                     'body' => null,
                     'completed_at' => null,
-                ]);
+                ]) === 1;
         } catch (QueryException $exception) {
             throw new IdempotencyStoreException('Failed to write idempotency marker.', previous: $exception);
         }
@@ -270,7 +299,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         try {
             $this->connection->table($this->table)
                 ->where('bucket', $claim->scope->bucket)
-                ->where('key_hash', hash('sha256', $claim->key))
+                ->where('key_hash', IdempotencyScope::keyHash($claim->key))
                 ->where('lease', $claim->lease)
                 ->where('status', 'in_progress')
                 ->delete();
@@ -338,22 +367,50 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
     }
 
     /**
+     * The row of this key, or the tombstone erasure left of it.
+     *
      * @return array<mixed>|null
      *
      * @throws IdempotencyStoreException when the read fails
      */
-    private function findRow(string $bucket, string $keyHash): ?array
+    private function findRow(string $bucket, string $key): ?array
     {
         try {
             $row = $this->connection->table($this->table)
-                ->where('bucket', $bucket)
-                ->where('key_hash', $keyHash)
+                ->where(static fn (Builder $query): Builder => $query->where('bucket', $bucket)->where('key_hash', IdempotencyScope::keyHash($key)))
+                ->orWhere(static fn (Builder $query): Builder => $query->whereNull('bucket')->whereIn('key_hash', IdempotencyScope::tombstoneHashes($bucket, IdempotencyScope::keyHash($key))))
                 ->first();
         } catch (QueryException $exception) {
             throw new IdempotencyStoreException('Failed to read idempotency marker.', previous: $exception);
         }
 
         return is_object($row) ? get_object_vars($row) : null;
+    }
+
+    /**
+     * Whether the bucket holds a live row whose `key_hash` is not in the current
+     * form (a newer release wrote it before an unsupported rollback), or the bucket
+     * tombstone erasure left of such a row. Either may be this very key, so new
+     * claims in the bucket wait for it to expire rather than run the operation a
+     * second time (fail closed).
+     *
+     * @throws IdempotencyStoreException when the read fails
+     */
+    private function hasUnreadableLiveRow(string $bucket, DateTimeImmutable $now): bool
+    {
+        // `_` matches one character: anything but the prefix and a 64-character digest.
+        $readableKeyHashPattern = IdempotencyScope::KEY_HASH_PREFIX.str_repeat('_', 64);
+
+        try {
+            return $this->connection->table($this->table)
+                ->where('expires_at', '>', $this->utc($now))
+                ->where(static fn (Builder $query): Builder => $query
+                    ->where(static fn (Builder $unreadable): Builder => $unreadable->where('bucket', $bucket)->where('key_hash', 'not like', $readableKeyHashPattern))
+                    ->orWhere(static fn (Builder $erased): Builder => $erased->whereNull('bucket')->whereIn('key_hash', IdempotencyScope::bucketTombstoneHashes($bucket))))
+                ->exists();
+        } catch (QueryException $exception) {
+            throw new IdempotencyStoreException('Failed to read idempotency marker.', previous: $exception);
+        }
     }
 
     /**
@@ -389,7 +446,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
 
         return $this->connection->table($this->table)
             ->where('bucket', $claim->scope->bucket)
-            ->where('key_hash', hash('sha256', $claim->key))
+            ->where('key_hash', IdempotencyScope::keyHash($claim->key))
             ->where('lease', $lease)
             ->where('status', 'in_progress')
             ->update([
@@ -440,7 +497,19 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         string $key,
         DateTimeImmutable $now,
     ): ?IdempotencyClaim {
-        if ($row === null || ($row['status'] ?? null) !== 'completed' || $this->isExpired($row, $now)) {
+        if ($row === null || $this->isExpired($row, $now)) {
+            return null;
+        }
+
+        // A fingerprint form this release cannot compute, on a completed row or on an
+        // in-progress one whose handler may have run: never replay, never take over.
+        $isSameRequest = Fingerprinter::matchesStored($fingerprint, $row['fingerprint'] ?? null);
+
+        if ($isSameRequest === null) {
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+        }
+
+        if (($row['status'] ?? null) !== 'completed') {
             return null;
         }
 
@@ -452,7 +521,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
             return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
-        if (($row['fingerprint'] ?? null) !== $fingerprint) {
+        if (! $isSameRequest) {
             return new IdempotencyClaim(ClaimOutcomeEnum::Mismatch, null, null, $scope, $key);
         }
 

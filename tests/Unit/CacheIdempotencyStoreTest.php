@@ -876,3 +876,27 @@ it('never replays a completed record to another bucket (I7)', function (): void 
     expect($otherBucket->outcome)->toBe(ClaimOutcomeEnum::New)
         ->and($otherBucket->replay)->toBeNull();
 });
+
+it('never replays nor takes over a record whose fingerprint form it cannot compute', function (string $status, int $startedAt): void {
+    [$store, $repository] = cacheIdempotencyStore(staleAfterSeconds: 5);
+    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
+    $repository->put($scope->cacheKey('future'), [
+        'v' => 1, 'fingerprint' => 'v3:sha512:'.hash('sha512', 'request'), 'lease' => 'other', 'status' => $status,
+        'status_code' => 201, 'headers' => [], 'body' => 'done', 'started_at' => $startedAt, 'expires_at' => $now->getTimestamp() + 60,
+    ], 60);
+
+    expect($store->claim($scope, 'future', 'v2:sha256:'.hash('sha256', 'request'), $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and($repository->get($scope->cacheKey('future'))['lease'])->toBe('other');
+})->with([
+    'completed' => ['completed', 1_767_225_600],
+    'in progress and stale' => ['in_progress', 1_767_225_000],
+]);
+
+it('writes no claim for a fingerprint it cannot compute', function (): void {
+    [$store, $repository] = cacheIdempotencyStore();
+    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+
+    expect($store->claim($scope, 'first', 'v3:sha512:'.hash('sha512', 'request'), new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and($repository->get($scope->cacheKey('first')))->toBeNull();
+});
