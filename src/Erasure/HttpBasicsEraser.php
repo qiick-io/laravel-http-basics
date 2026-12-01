@@ -206,7 +206,17 @@ final class HttpBasicsEraser
 
             $bucket = is_string($record['bucket'] ?? null) ? $record['bucket'] : '';
             $keyHash = is_string($record['key_hash'] ?? null) ? $record['key_hash'] : '';
-            $tombstoneHashesById[(int) $recordId] = IdempotencyScope::tombstoneHash($bucket, $keyHash);
+            // A key hash this release cannot read keeps blocking its whole bucket, as the row did.
+            $tombstoneHashes = IdempotencyScope::isReadableKeyHash($keyHash)
+                ? IdempotencyScope::tombstoneHashes($bucket, $keyHash)
+                : IdempotencyScope::bucketTombstoneHashes($bucket);
+
+            // Without an app key no retry could find the tombstone: refuse rather than drop the barrier.
+            if ($tombstoneHashes === []) {
+                throw new RuntimeException('Erasing idempotency records requires APP_KEY.');
+            }
+
+            $tombstoneHashesById[(int) $recordId] = $tombstoneHashes[0];
 
             // Null for a key_hash form this release does not know: the row is still erased, its seal expires with cache_ttl.
             $sealedKey = SealedKeyMarker::key($bucket, $keyHash);
@@ -224,8 +234,9 @@ final class HttpBasicsEraser
 
         // Both modes keep a tombstone until expires_at instead of the row: without
         // it a retry of the same bucket and key would run the operation again. It
-        // holds no personal value: no bucket, and a digest that needs the client's
-        // key to be linked to anyone. Prune removes it with the other expired rows.
+        // holds no personal value: no bucket, and an HMAC keyed with the app key, so
+        // stored data and guessable buckets or keys alone cannot link it to anyone.
+        // Prune removes it with the other expired rows.
         foreach ($tombstoneHashesById as $recordId => $tombstoneHash) {
             $changedRows += $connection->table($this->table)->where('id', $recordId)->update([
                 'public_id' => null,

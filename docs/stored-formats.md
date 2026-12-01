@@ -7,13 +7,16 @@ Every digest the package stores names its algorithm and its format version, so a
 | Where | Form |
 | --- | --- |
 | database `key_hash` (`varchar(255)`) | `v2:sha256:<64 hex>` (74 characters) |
-| database `key_hash` of an erased row | `v2:tombstone:sha256:<64 hex>` of the bucket, LF and the `key_hash`, with a null `bucket` |
+| database `key_hash` of an erased row | `v2:tombstone:hmac-sha256:<64 hex>`: HMAC-SHA-256 of the bucket, LF and the `key_hash`, keyed with `APP_KEY`, with a null `bucket` |
+| database `key_hash` of an erased row whose key hash was unreadable | `v2:tombstone-bucket:hmac-sha256:<64 hex>`: HMAC-SHA-256 of the bucket alone, keyed with `APP_KEY` |
 | cache record, lock (`:lock`) and seal (`:sealed`) keys, both stores | `http-basics:v1:<bucket>:<64 hex>`, pinned (`v1` = SHA-256 of the key) |
 
 Fail closed:
 
-- A live row of the bucket whose `key_hash` is in any other form may be the requested key, so a new claim in that bucket answers `409` until the row expires.
-- Erasure (both modes) leaves the row as a tombstone until its `expires_at`: no bucket, owner, path, fingerprint, lease or response, and a `key_hash` that only the original key and bucket can rebuild. A retry finds it and is answered as not replayable instead of running again; after expiry the key may be claimed and prune removes what is left.
+- A live row of the bucket whose `key_hash` is in any other form (another tag, or the current tag without a 64-character digest), or a live bucket tombstone, may be the requested key, so every claim that would write in that bucket (first claim, stale or expired takeover) answers `409` until the row expires.
+- A takeover updates the row only while it still has the id, bucket, `key_hash` and lease the claim read under its lock. Erasure does not take that lock; if it tombstoned the row in between, or another claim took it, the update matches nothing and the claim answers `409` instead of running.
+- A fingerprint passed to `claim()` in a form this release cannot compute is answered as not replayable and never written.
+- Erasure (both modes) leaves the row as a tombstone until its `expires_at`: no bucket, owner, path, fingerprint, lease or response, and a keyed `key_hash` that only the app key, the bucket and the original key can rebuild, so guessable buckets and keys alone do not link it to anyone. A retry finds it (under `APP_KEY` or any of `APP_PREVIOUS_KEYS`) and is answered as not replayable instead of running again; after expiry the key may be claimed and prune removes what is left. Erasure refuses to run without `APP_KEY`. Rotating `APP_KEY` without keeping the old one in `APP_PREVIOUS_KEYS` lets a retry of a key erased in the last `ttl_seconds` run again.
 - The cache namespace has no index to scan, so a record written under another namespace cannot be detected: never roll back across a change of the cache key.
 
 ## Request fingerprint (`idempotency_records.fingerprint`, cache record `fingerprint`)

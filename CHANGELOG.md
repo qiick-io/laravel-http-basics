@@ -15,8 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   needs no migration. A row or fingerprint in a form this release cannot read fails
   closed: a live unreadable row blocks new claims in its bucket until it expires, and
   an unknown fingerprint tag is never replayed nor taken over, also while in progress.
-  Erasure keeps a non-personal tombstone until expiry, so an erased key is refused
-  instead of run again. The cache namespace, the oversized-bucket form and the
+  Erasure keeps a non-personal tombstone, an HMAC keyed with `APP_KEY`, until expiry,
+  so an erased key is refused instead of run again. A takeover is conditional on the
+  row it read, so it never revives a tombstone or a newer claim, and an unreadable
+  fingerprint passed in is never written. The cache namespace, the oversized-bucket form and the
   anonymous HMAC bucket are pinned (`docs/stored-formats.md`). Deploy every instance
   at once; no rollback across this release.
 

@@ -892,3 +892,11 @@ it('never replays nor takes over a record whose fingerprint form it cannot compu
     'completed' => ['completed', 1_767_225_600],
     'in progress and stale' => ['in_progress', 1_767_225_000],
 ]);
+
+it('writes no claim for a fingerprint it cannot compute', function (): void {
+    [$store, $repository] = cacheIdempotencyStore();
+    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+
+    expect($store->claim($scope, 'first', 'v3:sha512:'.hash('sha512', 'request'), new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and($repository->get($scope->cacheKey('first')))->toBeNull();
+});

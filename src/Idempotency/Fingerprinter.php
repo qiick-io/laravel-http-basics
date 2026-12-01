@@ -71,16 +71,26 @@ final class Fingerprinter
      */
     public static function matchesStored(string $requestFingerprint, mixed $storedFingerprint): ?bool
     {
-        if (! is_string($storedFingerprint) || self::isUnknownTag($storedFingerprint) || self::isUnknownTag($requestFingerprint)) {
+        if (! is_string($storedFingerprint) || ! self::isReadable($storedFingerprint) || ! self::isReadable($requestFingerprint)) {
             return null;
         }
 
         return hash_equals($storedFingerprint, $requestFingerprint);
     }
 
-    private static function isUnknownTag(string $fingerprint): bool
+    /**
+     * Whether this release can compare the fingerprint: the current tagged form with
+     * a 64-character lowercase hex digest, or an untagged opaque value of a custom
+     * caller. Any other `v<n>:` value fails closed.
+     */
+    public static function isReadable(string $fingerprint): bool
     {
-        return preg_match('/^v[0-9]+:/', $fingerprint) === 1 && ! str_starts_with($fingerprint, self::PREFIX);
+        if (preg_match('/^v[0-9]+:/', $fingerprint) !== 1) {
+            return true;
+        }
+
+        return str_starts_with($fingerprint, self::PREFIX)
+            && preg_match('/^[0-9a-f]{64}$/D', substr($fingerprint, strlen(self::PREFIX))) === 1;
     }
 
     private function canonicalQueryString(Request $request): string

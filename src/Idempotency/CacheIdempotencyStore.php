@@ -45,6 +45,11 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         DateTimeImmutable $now,
         IdempotencyContext $context,
     ): IdempotencyClaim {
+        // A fingerprint this release cannot compute is never written as a claim.
+        if (! Fingerprinter::isReadable($fingerprint)) {
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+        }
+
         if ($this->sealedKeys->isMarked($scope, $key)) {
             return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }

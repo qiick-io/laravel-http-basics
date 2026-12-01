@@ -379,7 +379,8 @@ erasure. Both boundaries normalize it to lowercase.
 
 `DELETE` and `ANONYMISE` both remove every personal value and leave a detached
 tombstone until the record's expiration time, so a retry of an erased key is refused
-instead of run again; prune deletes it after expiry
+instead of run again; prune deletes it after expiry. The tombstone is an HMAC keyed
+with `APP_KEY` (old keys in `APP_PREVIOUS_KEYS` still match), and erasure requires it
 ([docs/stored-formats.md](docs/stored-formats.md)). A `dryRun: true`
 predicts the counts. Real runs forget matching database fallback seals and dispatch
 `SubjectErasedEvent` after commit. The default cache adapter defers the event when

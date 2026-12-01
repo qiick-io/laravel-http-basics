@@ -19,8 +19,9 @@ The changes are folded into the create migration: rebuild the table as described
 the README. **Deploy every instance at once and never roll back across this release:**
 previous betas look up the bare digest and would miss a live claim, running its
 operation again. A row or a fingerprint in a form this release cannot read is refused,
-never run again. Erasure now leaves a tombstone until the row expires instead of
-deleting it. A custom caller of `IdempotencyStoreContract` may keep passing untagged
+never run again. Erasure now leaves a tombstone, keyed with `APP_KEY`, until the row
+expires instead of deleting it; keep a rotated key in `APP_PREVIOUS_KEYS` for
+`ttl_seconds`. A custom caller of `IdempotencyStoreContract` may keep passing untagged
 fingerprints; a value starting with `v<n>:` must be in the current form. Later format
 changes roll out reader first: see [docs/stored-formats.md](docs/stored-formats.md).
 
