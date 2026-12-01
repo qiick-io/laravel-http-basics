@@ -23,7 +23,9 @@ return new class extends Migration
             $table->id();
             // UUIDv7 written by the store and cleared when the row is anonymised.
             $table->uuid('public_id')->nullable()->unique();
-            $bucket = $table->string('bucket', 128)->nullable();
+            // 255 although the middleware hashes buckets over 128 characters: a longer
+            // tagged digest (`sha512:<hex>`) fits without a migration.
+            $bucket = $table->string('bucket', 255)->nullable();
             $userId = $table->string('user_id')->nullable()->index();
             // The eraser filters by organisation; index it before 1.0 freezes the table.
             $table->uuid('organisation_id')->nullable()->index();
@@ -42,16 +44,17 @@ return new class extends Migration
             // Versions the bucket scheme (the anonymous HMAC components).
             $table->unsignedSmallInteger('bucket_version')->default(1);
             $table->uuid('credential_public_id')->nullable()->index();
-            // string(64), not the char(64) of the standards review: PostgreSQL CHAR
-            // right-pads shorter values, so equality on them breaks. Same for the
-            // fingerprint and the lease below.
-            $table->string('key_hash', 64);
+            // string, not char: PostgreSQL CHAR right-pads shorter values, so equality
+            // on them breaks. The digest names its version and algorithm
+            // (`v2:sha256:<hex>`, 74 characters); 128 leaves room for a longer one
+            // without a migration. Same for the fingerprint (docs/stored-formats.md).
+            $table->string('key_hash', 128);
             $table->string('key_hash_algorithm', 32)->default('sha256');
             // uuid or sf-string, written by the store from the claim context.
             $table->string('key_format', 16);
             $table->string('method', 16);
             $table->string('path', 2048);
-            $table->string('fingerprint', 64);
+            $table->string('fingerprint', 128);
             $table->string('fingerprint_algorithm', 32)->default('sha256');
             $table->unsignedSmallInteger('fingerprint_version')->default(2);
             $table->string('lease', 64);

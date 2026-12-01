@@ -11,6 +11,19 @@ type hints, published keys and environment variables. The previous class names
 below no longer resolve: a product class must implement and type-hint a current
 name, and a container binding made under a previous name is no longer used.
 
+### Versioned digests
+
+`idempotency_records.key_hash` and `fingerprint` now name their version and algorithm
+(`v2:sha256:<hex>`) and are `varchar(128)`; `bucket` is `varchar(255)`. The changes are
+folded into the create migration: rebuild the table as described in the README
+(after outstanding keys have expired). Rows and cache records written by beta.2 and
+earlier are still matched, replayed and erased, so keys claimed just before the
+deploy keep their protection on the cache store. A custom `IdempotencyStoreContract`
+receives the tagged fingerprint; compare stored values through
+`Fingerprinter::matchesStored()` to keep matching bare-hex records. Rotation of every
+stored digest and of the anonymous secret is in
+[docs/stored-formats.md](docs/stored-formats.md).
+
 ### Renamed types
 
 Interfaces now carry the `Contract` suffix:

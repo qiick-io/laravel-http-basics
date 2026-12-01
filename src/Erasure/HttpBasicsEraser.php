@@ -199,9 +199,10 @@ final class HttpBasicsEraser
             $recordIds[] = $record['id'];
 
             if (is_string($record['bucket'] ?? null) && is_string($record['key_hash'] ?? null)) {
+                // Null for a key_hash form of a newer release: the row is still erased, its seal expires with cache_ttl.
                 $sealedKey = SealedKeyMarker::key($record['bucket'], $record['key_hash']);
 
-                if ($this->hasSeal($sealedKey)) {
+                if ($sealedKey !== null && $this->hasSeal($sealedKey)) {
                     $sealedKeys[] = $sealedKey;
                 }
             }

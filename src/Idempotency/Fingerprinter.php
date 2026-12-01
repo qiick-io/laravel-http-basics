@@ -10,7 +10,7 @@ use JsonException;
 /**
  * @api Canonical request fingerprint for idempotency claims.
  *
- * SHA-256 over method, raw path + canonical query, media type, credential/anonymous
+ * Tagged SHA-256 (`v2:sha256:<hex>`) over method, raw path + canonical query, media type, credential/anonymous
  * bucket, canonical JSON body, and optional Accept-Language suffix when API route
  * locale negotiation applies.
  *
@@ -27,6 +27,9 @@ final class Fingerprinter
      * space, `%2B` a plus), plus the media type (lower case, without parameters).
      */
     public const int VERSION = 2;
+
+    /** The stored form names the material version and the digest: `v2:sha256:<hex>`. */
+    private const string PREFIX = 'v'.self::VERSION.':sha256:';
 
     /**
      * @throws JsonException When the body is not valid JSON.
@@ -56,7 +59,43 @@ final class Fingerprinter
 
         $material = $method."\n".$pathLine."\n".$mediaType."\n".$bucket."\n".$canonicalBody."\n".$acceptLanguageSuffix;
 
-        return hash('sha256', $material);
+        return self::PREFIX.hash('sha256', $material);
+    }
+
+    /**
+     * Whether a stored fingerprint is this request's, read in its own stored form,
+     * or null when this release cannot compute that form (fail closed: the store
+     * neither replays nor re-runs the operation).
+     *
+     * Read side by side (docs/stored-formats.md): the current `v2:sha256:<hex>`, and
+     * the bare SHA-256 hex written by beta.2 and earlier, whose material version is
+     * the row's `fingerprint_version` (database) or 2, the only one any tagged
+     * release wrote (cache). Version 1 never shipped in a tag and is not computed.
+     *
+     * @param  string  $requestFingerprint  this request's fingerprint()
+     * @param  mixed  $storedVersion  the stored `fingerprint_version`, null when the store keeps none
+     */
+    public static function matchesStored(string $requestFingerprint, mixed $storedFingerprint, mixed $storedVersion = null): ?bool
+    {
+        if (! is_string($storedFingerprint)) {
+            return null;
+        }
+
+        if (preg_match('/^[0-9a-f]{64}$/D', $storedFingerprint) === 1) {
+            // Database drivers may return the version column as a numeric string.
+            $legacyVersion = is_numeric($storedVersion) ? (int) $storedVersion : self::VERSION;
+            $storedFingerprint = 'v'.$legacyVersion.':sha256:'.$storedFingerprint;
+        }
+
+        if (hash_equals($storedFingerprint, $requestFingerprint)) {
+            return true;
+        }
+
+        // A tagged form other than the current one cannot be recomputed here. An
+        // untagged value is a custom store's own opaque fingerprint: plainly different.
+        return preg_match('/^v[0-9]+:[a-z0-9-]+:/', $storedFingerprint) === 1 && ! str_starts_with($storedFingerprint, self::PREFIX)
+            ? null
+            : false;
     }
 
     private function canonicalQueryString(Request $request): string

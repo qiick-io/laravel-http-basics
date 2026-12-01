@@ -22,17 +22,17 @@ Until `1.0.0` the create migration is edited in place. Tests load the same migra
 | --- | --- | --- |
 | `id` | bigint PK | Internal only |
 | `public_id` | `uuid` null, unique | UUIDv7 stamped with the claim time and exposed as the operation ID. A takeover gets a new one. Erasure clears it when anonymising a row. |
-| `bucket` | `varchar(128)` null, binary NO PAD collation on MySQL (`utf8mb4_0900_bin`, MySQL 8.0+) and MariaDB (`utf8mb4_nopad_bin`) | Server-side credential or anonymous bucket, compared byte for byte on every engine. Buckets over 128 characters become `sha256:<hex>`. Null detaches an anonymised row from replay. |
+| `bucket` | `varchar(255)` null, binary NO PAD collation on MySQL (`utf8mb4_0900_bin`, MySQL 8.0+) and MariaDB (`utf8mb4_nopad_bin`) | Server-side credential or anonymous bucket, compared byte for byte on every engine. Buckets over 128 characters become `sha256:<hex>`; the column leaves room for a longer tagged digest. Null detaches an anonymised row from replay. |
 | `user_id` | `varchar(255)` null, indexed | Authenticated user's key, without a user-table dependency. Uses the same comparison as `bucket`. |
 | `organisation_id` | UUID null, indexed | Lowercase server-resolved scope for erasure and export. Null marks an unscoped claim. |
-| `bucket_version` | `smallint`, default `1` | Versions the bucket scheme (anonymous HMAC components) |
+| `bucket_version` | `smallint`, default `1` | Versions the bucket scheme; `1` = raw product bucket, `sha256:<hex>` over 128 characters, or `anon:` + HMAC-SHA-256 (see [stored-formats.md](./stored-formats.md)) |
 | `credential_public_id` | `uuid` null, indexed | Canonical lowercase principal or key UUID from `IdempotencyContext::$credentialPublicId`. |
-| `key_hash` | `varchar(64)` | SHA-256 of the client key |
+| `key_hash` | `varchar(128)` | `v2:sha256:<hex>` of the client key; rows from beta.2 and earlier hold the bare hex and are still matched ([stored-formats.md](./stored-formats.md)) |
 | `key_hash_algorithm` | `varchar(32)`, default `sha256` | |
 | `key_format` | `varchar(16)` | `uuid` or `sf-string`, from the claim context |
 | `method` | `varchar(16)` | HTTP method |
 | `path` | `varchar(2048)` | Raw `getPathInfo()` |
-| `fingerprint` | `varchar(64)` | Request fingerprint (method, path+query, normalized media type, bucket, body, served locale on API routes) |
+| `fingerprint` | `varchar(128)` | `v2:sha256:<hex>` request fingerprint (method, path+query, normalized media type, bucket, body, served locale on API routes) |
 | `fingerprint_algorithm` | `varchar(32)`, default `sha256` | |
 | `fingerprint_version` | `smallint`, default `2` | `IdempotencyContext::$fingerprintVersion` (`Fingerprinter::VERSION`); version 2 uses form query semantics and includes the media type in lower case, without parameters |
 | `lease` | `varchar(64)` | Opaque owner token (NOT NULL) |

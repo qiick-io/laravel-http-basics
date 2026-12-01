@@ -384,7 +384,14 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
-        if (($existing['fingerprint'] ?? null) === $fingerprint) {
+        $isSameRequest = Fingerprinter::matchesStored($fingerprint, $existing['fingerprint'] ?? null);
+
+        // A fingerprint form this release cannot compute: never replay, never re-run.
+        if ($isSameRequest === null) {
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+        }
+
+        if ($isSameRequest) {
             $replay = new ReplayableResponse(
                 $statusCode,
                 $this->headersValue($existing['headers'] ?? null),

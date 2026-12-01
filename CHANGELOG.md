@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Idempotency `key_hash` and request fingerprints name their version and algorithm
+  (`v2:sha256:<hex>`) in `varchar(128)` columns (`bucket` is `varchar(255)`), so a
+  later digest needs no migration. Legacy bare-hex rows and cache records are still
+  matched for claims, takeovers, completion, seals, abandon and erasure under one
+  lock per key; a tagged form this release cannot compute is never replayed nor
+  re-run. The cache key namespace, the oversized-bucket form and the anonymous HMAC
+  bucket are pinned, with rotation documented in `docs/stored-formats.md`.
+
 ### Changed
 
 - Require PHP 8.4 or later.
