@@ -29,7 +29,7 @@ installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADIN
 
 ## Requirements
 
-- PHP `^8.3` with `ext-fileinfo` (upload MIME sniffing)
+- PHP `^8.4` with `ext-fileinfo` (upload MIME sniffing)
 - Illuminate cache / contracts / http / support `^12.0 \|\| ^13.0` (never
   `laravel/framework`)
 
