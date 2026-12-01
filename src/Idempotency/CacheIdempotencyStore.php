@@ -372,6 +372,14 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
+        $isSameRequest = Fingerprinter::matchesStored($fingerprint, $existing['fingerprint'] ?? null);
+
+        // A fingerprint form this release cannot compute, on a completed record or on an
+        // in-progress one whose handler may have run: never replay, never take over.
+        if ($isSameRequest === null) {
+            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+        }
+
         if (($existing['status'] ?? null) !== 'completed') {
             return null;
         }
@@ -381,13 +389,6 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         // A completed record without a readable status code means the handler ran but
         // its response was not stored (sealed, or corrupt): never re-execute or guess.
         if ($statusCode === null) {
-            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
-        }
-
-        $isSameRequest = Fingerprinter::matchesStored($fingerprint, $existing['fingerprint'] ?? null);
-
-        // A fingerprint form this release cannot compute: never replay, never re-run.
-        if ($isSameRequest === null) {
             return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 

@@ -877,23 +877,18 @@ it('never replays a completed record to another bucket (I7)', function (): void 
         ->and($otherBucket->replay)->toBeNull();
 });
 
-it('replays a record holding a legacy bare-hex fingerprint for the same request', function (): void {
-    [$store, $repository] = cacheIdempotencyStore();
+it('never replays nor takes over a record whose fingerprint form it cannot compute', function (string $status, int $startedAt): void {
+    [$store, $repository] = cacheIdempotencyStore(staleAfterSeconds: 5);
     $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
-    $repository->put($scope->cacheKey('legacy'), [
-        'v' => 1, 'fingerprint' => hash('sha256', 'request'), 'status' => 'completed', 'status_code' => 201, 'headers' => [], 'body' => 'done',
-    ], 60);
-
-    expect($store->claim($scope, 'legacy', 'v2:sha256:'.hash('sha256', 'request'), new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Replay)
-        ->and($store->claim($scope, 'legacy', 'v2:sha256:'.hash('sha256', 'other'), new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Mismatch);
-});
-
-it('never replays nor re-runs a record whose fingerprint form it cannot compute', function (): void {
-    [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $repository->put($scope->cacheKey('future'), [
-        'v' => 1, 'fingerprint' => 'v3:sha512:'.hash('sha512', 'request'), 'status' => 'completed', 'status_code' => 201, 'headers' => [], 'body' => 'done',
+        'v' => 1, 'fingerprint' => 'v3:sha512:'.hash('sha512', 'request'), 'lease' => 'other', 'status' => $status,
+        'status_code' => 201, 'headers' => [], 'body' => 'done', 'started_at' => $startedAt, 'expires_at' => $now->getTimestamp() + 60,
     ], 60);
 
-    expect($store->claim($scope, 'future', 'v2:sha256:'.hash('sha256', 'request'), new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
-});
+    expect($store->claim($scope, 'future', 'v2:sha256:'.hash('sha256', 'request'), $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and($repository->get($scope->cacheKey('future'))['lease'])->toBe('other');
+})->with([
+    'completed' => ['completed', 1_767_225_600],
+    'in progress and stale' => ['in_progress', 1_767_225_000],
+]);

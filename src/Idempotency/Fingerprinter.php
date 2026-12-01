@@ -63,39 +63,24 @@ final class Fingerprinter
     }
 
     /**
-     * Whether a stored fingerprint is this request's, read in its own stored form,
-     * or null when this release cannot compute that form (fail closed: the store
-     * neither replays nor re-runs the operation).
-     *
-     * Read side by side (docs/stored-formats.md): the current `v2:sha256:<hex>`, and
-     * the bare SHA-256 hex written by beta.2 and earlier, whose material version is
-     * the row's `fingerprint_version` (database) or 2, the only one any tagged
-     * release wrote (cache). Version 1 never shipped in a tag and is not computed.
-     *
-     * @param  string  $requestFingerprint  this request's fingerprint()
-     * @param  mixed  $storedVersion  the stored `fingerprint_version`, null when the store keeps none
+     * Whether a stored fingerprint is this request's, or null when either value is
+     * in a tagged form (`v<n>:…`) other than the current one, which this release
+     * cannot compute: the store then neither replays nor re-runs the operation
+     * (fail closed). An untagged value is a custom caller's opaque fingerprint and
+     * compares byte for byte (docs/stored-formats.md).
      */
-    public static function matchesStored(string $requestFingerprint, mixed $storedFingerprint, mixed $storedVersion = null): ?bool
+    public static function matchesStored(string $requestFingerprint, mixed $storedFingerprint): ?bool
     {
-        if (! is_string($storedFingerprint)) {
+        if (! is_string($storedFingerprint) || self::isUnknownTag($storedFingerprint) || self::isUnknownTag($requestFingerprint)) {
             return null;
         }
 
-        if (preg_match('/^[0-9a-f]{64}$/D', $storedFingerprint) === 1) {
-            // Database drivers may return the version column as a numeric string.
-            $legacyVersion = is_numeric($storedVersion) ? (int) $storedVersion : self::VERSION;
-            $storedFingerprint = 'v'.$legacyVersion.':sha256:'.$storedFingerprint;
-        }
+        return hash_equals($storedFingerprint, $requestFingerprint);
+    }
 
-        if (hash_equals($storedFingerprint, $requestFingerprint)) {
-            return true;
-        }
-
-        // A tagged form other than the current one cannot be recomputed here. An
-        // untagged value is a custom store's own opaque fingerprint: plainly different.
-        return preg_match('/^v[0-9]+:[a-z0-9-]+:/', $storedFingerprint) === 1 && ! str_starts_with($storedFingerprint, self::PREFIX)
-            ? null
-            : false;
+    private static function isUnknownTag(string $fingerprint): bool
+    {
+        return preg_match('/^v[0-9]+:/', $fingerprint) === 1 && ! str_starts_with($fingerprint, self::PREFIX);
     }
 
     private function canonicalQueryString(Request $request): string

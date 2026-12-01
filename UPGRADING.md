@@ -14,15 +14,15 @@ name, and a container binding made under a previous name is no longer used.
 ### Versioned digests
 
 `idempotency_records.key_hash` and `fingerprint` now name their version and algorithm
-(`v2:sha256:<hex>`) and are `varchar(255)`, like `bucket`, so a tagged SHA-512 fits. The changes are
-folded into the create migration: rebuild the table as described in the README
-(after outstanding keys have expired). Rows and cache records written by beta.2 and
-earlier are still matched, replayed and erased, so keys claimed just before the
-deploy keep their protection on the cache store. A custom `IdempotencyStoreContract`
-receives the tagged fingerprint; compare stored values through
-`Fingerprinter::matchesStored()` to keep matching bare-hex records. Rotation of every
-stored digest and of the anonymous secret is in
-[docs/stored-formats.md](docs/stored-formats.md).
+(`v2:sha256:<hex>`) and are `varchar(255)`, like `bucket`, so a tagged SHA-512 fits.
+The changes are folded into the create migration: rebuild the table as described in
+the README. **Deploy every instance at once and never roll back across this release:**
+previous betas look up the bare digest and would miss a live claim, running its
+operation again. A row or a fingerprint in a form this release cannot read is refused,
+never run again. Erasure now leaves a tombstone until the row expires instead of
+deleting it. A custom caller of `IdempotencyStoreContract` may keep passing untagged
+fingerprints; a value starting with `v<n>:` must be in the current form. Later format
+changes roll out reader first: see [docs/stored-formats.md](docs/stored-formats.md).
 
 ### Renamed types
 

@@ -377,8 +377,10 @@ for organisation-scoped requests, and pass the same organisation key to
 `IdempotencyContext`. Supply an organisation UUID for both capture and scoped
 erasure. Both boundaries normalize it to lowercase.
 
-`DELETE` removes matching records. `ANONYMISE` leaves detached rows without replay
-payloads or identifiers and preserves their expiration times. A `dryRun: true`
+`DELETE` and `ANONYMISE` both remove every personal value and leave a detached
+tombstone until the record's expiration time, so a retry of an erased key is refused
+instead of run again; prune deletes it after expiry
+([docs/stored-formats.md](docs/stored-formats.md)). A `dryRun: true`
 predicts the counts. Real runs forget matching database fallback seals and dispatch
 `SubjectErasedEvent` after commit. The default cache adapter defers the event when
 the caller has a transaction on Laravel's default connection. The user's own row
@@ -414,7 +416,7 @@ after existing keys have expired.
 | Wildcard TrustProxies (`*` / `**`) | Common on Cloud/Forge/Vapor. Client ids are **not** trusted under `*` unless `trust_wildcard_proxies=true` (default false). |
 | Outbound leak | Allowlist decides at send time from the real URI; cross-host/port redirects strip `X-Request-Id`; caller-supplied header wins (no duplicate). |
 | Cross-credential replay | Server-side credential bucket + owner lease; unique `(bucket, key_hash)`; never a request-controlled bucket. |
-| Digest change | `key_hash` and fingerprints name their version and algorithm (`v2:sha256:…`); legacy rows are still matched and one lock covers every form of a key; an unknown tagged form is never replayed nor re-run ([docs/stored-formats.md](docs/stored-formats.md)). |
+| Digest change | `key_hash` and fingerprints name their version and algorithm (`v2:sha256:…`); a form this release cannot read is never replayed nor re-run, and an erased key keeps a tombstone until it expires ([docs/stored-formats.md](docs/stored-formats.md)). |
 | Anonymous bucket | Best-effort de-duplication, **not** an identity boundary; HMAC secret rotatable with an expiry drain (rotation invalidates anon records, see [docs/stored-formats.md](docs/stored-formats.md)); depends on TrustProxies. |
 | Secret replay | Route `replayable=false` + header deny-list + text/JSON only; API-key issuance must be non-replayable. |
 | Retry storms / double execution | 409 while lock held; lease-conditional complete. A cache store that evicts or loses the in-progress marker or the `:sealed` entry (an LRU cache under memory pressure, a restart without persistence) lets a retry run the handler again: use a shared, persistent cache (Redis with persistence and no eviction of these keys) or the database store for idempotency. Config requires `max_handler_seconds` **strictly less than** store `lock_ttl_seconds` so a route cannot claim a handler budget that outlives the lock. Soft overrun remains possible: `max_handler_seconds` is checked **after** `$next` returns, so a hung or wall-clock-skewed handler can still hold the request past lock expiry; once the lock and `stale_after` elapse, another worker may claim `New` (crash-recovery takeover by design). Bound handlers and keep lock TTL above real p99 latency. |

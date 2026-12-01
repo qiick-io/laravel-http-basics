@@ -11,12 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - Idempotency `key_hash` and request fingerprints name their version and algorithm
-  (`v2:sha256:<hex>`) in `varchar(255)` columns (as is `bucket`), so a
-  later digest needs no migration. Legacy bare-hex rows and cache records are still
-  matched for claims, takeovers, completion, seals, abandon and erasure under one
-  lock per key; a tagged form this release cannot compute is never replayed nor
-  re-run. The cache key namespace, the oversized-bucket form and the anonymous HMAC
-  bucket are pinned, with rotation documented in `docs/stored-formats.md`.
+  (`v2:sha256:<hex>`) in `varchar(255)` columns (as is `bucket`), so a later digest
+  needs no migration. A row or fingerprint in a form this release cannot read fails
+  closed: a live unreadable row blocks new claims in its bucket until it expires, and
+  an unknown fingerprint tag is never replayed nor taken over, also while in progress.
+  Erasure keeps a non-personal tombstone until expiry, so an erased key is refused
+  instead of run again. The cache namespace, the oversized-bucket form and the
+  anonymous HMAC bucket are pinned (`docs/stored-formats.md`). Deploy every instance
+  at once; no rollback across this release.
 
 ### Changed
 

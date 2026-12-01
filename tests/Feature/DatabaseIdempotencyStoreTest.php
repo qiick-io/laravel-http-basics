@@ -107,8 +107,8 @@ function databaseIdempotencyStore(
 
 it('uses the versioned cache namespace when rebuilding a stored claim key', function (): void {
     $scope = new IdempotencyScope('user:123456', 'POST', '/api/items');
-    $keyHash = hash('sha256', 'request-key');
-    $expectedKey = 'http-basics:v1:user:123456:'.$keyHash;
+    $keyHash = IdempotencyScope::keyHash('request-key');
+    $expectedKey = 'http-basics:v1:user:123456:'.hash('sha256', 'request-key');
 
     expect($scope->cacheKey('request-key'))->toBe($expectedKey)
         ->and(IdempotencyScope::cacheKeyFromHash('user:123456', $keyHash))->toBe($expectedKey);
@@ -174,14 +174,14 @@ it('anonymises completed and pending credential claims into detached rows with t
             'bucket' => null,
             'credential_public_id' => null,
             'path' => '',
-            'key_hash' => '',
             'fingerprint' => '',
             'lease' => '',
             'status' => 'completed',
             'status_code' => null,
             'headers_json' => null,
             'body' => null,
-        ]);
+        ])
+            ->and($row->key_hash)->toStartWith('v2:tombstone:sha256:');
     }
 });
 
@@ -195,7 +195,7 @@ it('ignores seals when a row has no string bucket or key hash', function (): voi
     $report = app(HttpBasicsEraser::class)->erase('123456', (string) Str::uuid(), HttpBasicsEraser::DELETE);
 
     expect($report->changed())->toBe(1)
-        ->and(DB::table('idempotency_records')->count())->toBe(0)
+        ->and(DB::table('idempotency_records')->sole()->key_hash)->toBe(IdempotencyScope::tombstoneHash('', IdempotencyScope::keyHash('request-key')))
         ->and($report->stores['cache:array'])->toBe(['deleted' => 0, 'anonymised' => 0, 'kept' => 0, 'reason' => null]);
 });
 
@@ -213,7 +213,7 @@ it('counts a seal as forgotten when the cache reports failure after removing it'
     $store = databaseIdempotencyStore(cache: new Repository($cache));
     $scope = new IdempotencyScope('user:123456', 'POST', '/api/items');
     $store->claim($scope, 'request-key', 'fingerprint', new DateTimeImmutable, new IdempotencyContext(IdempotencyKeyFormatEnum::SfString, userId: '123456'));
-    $sealKey = SealedKeyMarker::key($scope->bucket, hash('sha256', 'request-key'));
+    $sealKey = SealedKeyMarker::key($scope->bucket, IdempotencyScope::keyHash('request-key'));
     $cache->put($sealKey, true, 86400);
     $eraser = new HttpBasicsEraser(app(Dispatcher::class), $cache, 'array', 'idempotency_records', DB::connection());
 
@@ -297,7 +297,7 @@ it('retries seal forget failures, then reports any retained seals without losing
 
     foreach (['first', 'second'] as $key) {
         $store->claim($scope, $key, 'fingerprint', $now, new IdempotencyContext(IdempotencyKeyFormatEnum::SfString, userId: '123456'));
-        $sealKey = SealedKeyMarker::key($scope->bucket, hash('sha256', $key));
+        $sealKey = SealedKeyMarker::key($scope->bucket, IdempotencyScope::keyHash($key));
         $cache->put($sealKey, true, 86400);
         $sealKeys[] = $sealKey;
     }
@@ -474,7 +474,7 @@ it('replays completed rows with defensive header and status parsing', function (
         'public_id' => (string) Str::uuid7(),
         'key_format' => 'uuid',
         'bucket' => $scope->bucket,
-        'key_hash' => hash('sha256', $key),
+        'key_hash' => IdempotencyScope::keyHash($key),
         'method' => 'POST',
         'path' => '/items',
         'fingerprint' => 'fp',
@@ -517,7 +517,7 @@ it('defaults replay headers and body when the completed row is sparse', function
         'public_id' => (string) Str::uuid7(),
         'key_format' => 'uuid',
         'bucket' => $scope->bucket,
-        'key_hash' => hash('sha256', $key),
+        'key_hash' => IdempotencyScope::keyHash($key),
         'method' => 'POST',
         'path' => '/items',
         'fingerprint' => 'fp',
@@ -553,7 +553,7 @@ it('never replays a completed row whose status code is unreadable', function ():
         'public_id' => (string) Str::uuid7(),
         'key_format' => 'uuid',
         'bucket' => $scope->bucket,
-        'key_hash' => hash('sha256', $key),
+        'key_hash' => IdempotencyScope::keyHash($key),
         'method' => 'POST',
         'path' => '/items',
         'fingerprint' => 'fp',
@@ -655,7 +655,7 @@ it('uses updated_at then created_at when judging stale in-progress rows', functi
         'public_id' => (string) Str::uuid7(),
         'key_format' => 'uuid',
         'bucket' => $scope->bucket,
-        'key_hash' => hash('sha256', $key),
+        'key_hash' => IdempotencyScope::keyHash($key),
         'method' => 'POST',
         'path' => '/items',
         'fingerprint' => 'old',
@@ -835,7 +835,7 @@ it('parses datetime objects and invalid timestamp strings when judging staleness
         'public_id' => (string) Str::uuid7(),
         'key_format' => 'uuid',
         'bucket' => $scope->bucket,
-        'key_hash' => hash('sha256', $key),
+        'key_hash' => IdempotencyScope::keyHash($key),
         'method' => 'POST',
         'path' => '/items',
         'fingerprint' => 'old',
@@ -874,7 +874,7 @@ it('replays a completed row discovered after the lock is acquired', function ():
     $connection = Mockery::mock(ConnectionInterface::class);
     $builder = Mockery::mock();
     $builder->shouldReceive('where')->andReturnSelf();
-    $builder->shouldReceive('whereIn')->andReturnSelf();
+    $builder->shouldReceive('orWhere')->andReturnSelf();
     $builder->shouldReceive('first')->andReturn(null, $completed);
     $connection->shouldReceive('table')->andReturn($builder);
 
@@ -902,8 +902,9 @@ it('wraps write failures as store exceptions and releases the lock', function ()
     $connection = Mockery::mock(ConnectionInterface::class);
     $builder = Mockery::mock();
     $builder->shouldReceive('where')->andReturnSelf();
-    $builder->shouldReceive('whereIn')->andReturnSelf();
+    $builder->shouldReceive('orWhere')->andReturnSelf();
     $builder->shouldReceive('first')->andReturn(null);
+    $builder->shouldReceive('exists')->andReturn(false);
     $builder->shouldReceive('insert')->once()->andThrow(new QueryException(
         'sqlite',
         'insert',
@@ -963,7 +964,7 @@ function insertCompletedIdempotencyRow(IdempotencyScope $scope, string $key, str
         'public_id' => (string) Str::uuid7(),
         'key_format' => 'uuid',
         'bucket' => $scope->bucket,
-        'key_hash' => hash('sha256', $key),
+        'key_hash' => IdempotencyScope::keyHash($key),
         'method' => 'POST',
         'path' => '/items',
         'fingerprint' => 'fp-old',
@@ -1102,7 +1103,7 @@ it('releases the lock when the read under the lock fails', function (): void {
     $connection = Mockery::mock(ConnectionInterface::class);
     $builder = Mockery::mock();
     $builder->shouldReceive('where')->andReturnSelf();
-    $builder->shouldReceive('whereIn')->andReturnSelf();
+    $builder->shouldReceive('orWhere')->andReturnSelf();
     $builder->shouldReceive('first')->andReturn(null)->once()->ordered();
     $builder->shouldReceive('first')->andThrow(new QueryException('sqlite', 'select', [], new Exception('gone')))->once()->ordered();
     $connection->shouldReceive('table')->andReturn($builder);
@@ -1119,13 +1120,14 @@ it('falls back to created_at when an in-progress row has no updated_at', functio
     // A legacy row from before both stamps were required: the reader still handles it.
     $row = (object) [
         'status' => 'in_progress',
+        'fingerprint' => 'fp',
         'created_at' => '2025-12-31 23:59:58',
         'expires_at' => '2026-01-02 00:00:00',
     ];
     $connection = Mockery::mock(ConnectionInterface::class);
     $builder = Mockery::mock();
     $builder->shouldReceive('where')->andReturnSelf();
-    $builder->shouldReceive('whereIn')->andReturnSelf();
+    $builder->shouldReceive('orWhere')->andReturnSelf();
     $builder->shouldReceive('first')->andReturn($row);
     $connection->shouldReceive('table')->andReturn($builder);
     $store = new DatabaseIdempotencyStore($connection, new Repository(new ArrayStore), 'idempotency_records', 60, 30, 5);
@@ -1149,7 +1151,7 @@ it('casts a numeric status code returned as a string by the driver', function ()
     $connection = Mockery::mock(ConnectionInterface::class);
     $builder = Mockery::mock();
     $builder->shouldReceive('where')->andReturnSelf();
-    $builder->shouldReceive('whereIn')->andReturnSelf();
+    $builder->shouldReceive('orWhere')->andReturnSelf();
     $builder->shouldReceive('first')->andReturn($row);
     $connection->shouldReceive('table')->andReturn($builder);
     $store = new DatabaseIdempotencyStore($connection, new Repository(new ArrayStore), 'idempotency_records', 60, 30, 5);
@@ -1332,26 +1334,25 @@ it('keeps buckets that differ only by trailing spaces apart on every engine', fu
 });
 
 /**
- * A row as beta.2 and earlier wrote it: bare SHA-256 hex in key_hash and fingerprint.
+ * A completed row for a key, with every column the tests below vary.
  *
  * @param  array<string, mixed>  $overrides
  */
-function insertLegacyIdempotencyRow(IdempotencyScope $scope, string $key, string $bareFingerprint, DateTimeImmutable $now, array $overrides = []): void
+function insertIdempotencyRow(IdempotencyScope $scope, string $key, DateTimeImmutable $now, array $overrides = []): void
 {
     DB::table('idempotency_records')->insert($overrides + [
         'public_id' => (string) Str::uuid7(),
         'key_format' => 'uuid',
         'bucket' => $scope->bucket,
-        'key_hash' => hash('sha256', $key),
+        'key_hash' => IdempotencyScope::keyHash($key),
         'method' => 'POST',
         'path' => '/items',
-        'fingerprint' => $bareFingerprint,
-        'fingerprint_version' => 2,
+        'fingerprint' => 'v2:sha256:'.hash('sha256', 'request'),
         'lease' => str_repeat('a', 64),
         'status' => 'completed',
         'status_code' => 201,
         'headers_json' => '[]',
-        'body' => 'legacy',
+        'body' => 'stored',
         'created_at' => $now,
         'updated_at' => $now,
         'expires_at' => $now->modify('+1 day'),
@@ -1371,76 +1372,99 @@ it('stores the key hash and fingerprint with their version and algorithm', funct
         ->fingerprint->toBe($fingerprint);
 });
 
-it('replays a legacy bare-hex row for the same request and refuses another payload', function (): void {
+it('refuses new claims in a bucket while a live row holds a key hash form it cannot read', function (string $unreadableKeyHash): void {
     $store = databaseIdempotencyStore();
     $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
-    $key = '550e8400-e29b-41d4-a716-446655440101';
-    $bareFingerprint = hash('sha256', 'request');
-    insertLegacyIdempotencyRow($scope, $key, $bareFingerprint, $now);
+    insertIdempotencyRow($scope, 'unused', $now, ['key_hash' => $unreadableKeyHash]);
 
-    $replay = $store->claim($scope, $key, 'v2:sha256:'.$bareFingerprint, $now, idempotencyContext());
-    $mismatch = $store->claim($scope, $key, 'v2:sha256:'.hash('sha256', 'other'), $now, idempotencyContext());
+    $whileLive = $store->claim($scope, '550e8400-e29b-41d4-a716-446655440101', 'fp', $now, idempotencyContext());
+    $otherBucket = $store->claim(new IdempotencyScope('bucket-b', 'POST', '/items'), '550e8400-e29b-41d4-a716-446655440101', 'fp', $now, idempotencyContext());
+    $afterExpiry = $store->claim($scope, '550e8400-e29b-41d4-a716-446655440101', 'fp', $now->modify('+2 days'), idempotencyContext());
 
-    expect($replay->outcome)->toBe(ClaimOutcomeEnum::Replay)
-        ->and($replay->replay?->body)->toBe('legacy')
-        ->and($mismatch->outcome)->toBe(ClaimOutcomeEnum::Mismatch)
-        ->and(DB::table('idempotency_records')->count())->toBe(1);
-});
+    expect($whileLive->outcome)->toBe(ClaimOutcomeEnum::Conflict)
+        ->and($otherBucket->outcome)->toBe(ClaimOutcomeEnum::New)
+        ->and($afterExpiry->outcome)->toBe(ClaimOutcomeEnum::New);
+})->with([
+    'a newer tagged form' => ['v3:sha512:'.hash('sha512', 'key')],
+    'an untagged digest' => [hash('sha256', 'key')],
+]);
 
-it('treats a live legacy in-progress row as the same claim and takes over a stale one in the current form', function (): void {
+it('never replays nor takes over a row whose fingerprint form it cannot compute', function (string $status, string $updatedAt): void {
     $store = databaseIdempotencyStore(staleAfterSeconds: 5);
     $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440102';
-    insertLegacyIdempotencyRow($scope, $key, hash('sha256', 'request'), $now, ['status' => 'in_progress', 'status_code' => null, 'body' => null]);
-    $fingerprint = 'v2:sha256:'.hash('sha256', 'request');
+    insertIdempotencyRow($scope, $key, $now, [
+        'fingerprint' => 'v3:sha512:'.hash('sha512', 'request'),
+        'status' => $status,
+        'updated_at' => new DateTimeImmutable($updatedAt),
+    ]);
 
-    $whileLive = $store->claim($scope, $key, $fingerprint, $now->modify('+1 second'), idempotencyContext());
-    $takeover = $store->claim($scope, $key, $fingerprint, $now->modify('+10 seconds'), idempotencyContext());
-    $store->complete($takeover, new ReplayableResponse(201, [], 'current'), $now->modify('+11 seconds'));
+    expect($store->claim($scope, $key, 'v2:sha256:'.hash('sha256', 'request'), $now, idempotencyContext())->outcome)
+        ->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and(DB::table('idempotency_records')->sole()->status)->toBe($status);
+})->with([
+    'completed' => ['completed', '2026-01-01T00:00:00Z'],
+    'in progress and stale' => ['in_progress', '2025-12-31T23:00:00Z'],
+]);
 
-    expect($whileLive->outcome)->toBe(ClaimOutcomeEnum::Conflict)
-        ->and($takeover->outcome)->toBe(ClaimOutcomeEnum::New)
-        ->and(DB::table('idempotency_records')->sole())
-        ->key_hash->toBe('v2:sha256:'.hash('sha256', $key))
-        ->body->toBe('current');
-});
-
-it('abandons a takeover of a legacy row by its lease', function (): void {
-    $store = databaseIdempotencyStore(staleAfterSeconds: 5);
+it('refuses a request fingerprint in a tagged form it cannot compute', function (): void {
+    $store = databaseIdempotencyStore();
     $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440103';
-    insertLegacyIdempotencyRow($scope, $key, hash('sha256', 'request'), $now, ['status' => 'in_progress', 'status_code' => null]);
+    $unknownFingerprint = 'v3:sha512:'.hash('sha512', 'request');
+    insertIdempotencyRow($scope, $key, $now, ['fingerprint' => $unknownFingerprint]);
 
-    $takeover = $store->claim($scope, $key, 'v2:sha256:'.hash('sha256', 'request'), $now->modify('+10 seconds'), idempotencyContext());
-    $store->abandon($takeover, $now->modify('+11 seconds'));
-
-    expect(DB::table('idempotency_records')->count())->toBe(0);
+    expect($store->claim($scope, $key, $unknownFingerprint, $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 });
 
-it('never replays nor re-runs a row whose fingerprint form it cannot compute', function (string $storedFingerprint, int $storedVersion): void {
+it('replays an untagged fingerprint a direct caller passes byte for byte', function (): void {
     $store = databaseIdempotencyStore();
     $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440104';
-    insertLegacyIdempotencyRow($scope, $key, $storedFingerprint, $now, ['fingerprint_version' => $storedVersion]);
+    $bareFingerprint = hash('sha256', 'request');
 
-    expect($store->claim($scope, $key, 'v2:sha256:'.hash('sha256', 'request'), $now, idempotencyContext())->outcome)
-        ->toBe(ClaimOutcomeEnum::NotReplayable);
-})->with([
-    'a newer tagged version' => ['v3:sha512:'.hash('sha512', 'request'), 3],
-    'a bare digest of material version 1' => [hash('sha256', 'request'), 1],
-]);
+    $claim = $store->claim($scope, $key, $bareFingerprint, $now, idempotencyContext());
+    $store->complete($claim, new ReplayableResponse(201, [], 'done'), $now);
 
-it('maps both stored key_hash forms to one cache identity and refuses an unknown form', function (): void {
+    expect($store->claim($scope, $key, $bareFingerprint, $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Replay);
+});
+
+it('keeps a tombstone after erasure so a retry neither replays nor runs again until it expires', function (string $mode): void {
+    config()->set('http-basics.idempotency.store', 'database');
+    $store = databaseIdempotencyStore();
+    $scope = new IdempotencyScope('user:123456', 'POST', '/api/items');
+    $now = new DateTimeImmutable;
     $key = '550e8400-e29b-41d4-a716-446655440105';
+    $claim = $store->claim($scope, $key, 'fp', $now, new IdempotencyContext(IdempotencyKeyFormatEnum::Uuid, userId: '123456'));
+    $store->complete($claim, new ReplayableResponse(201, [], 'person@example.test'), $now);
+
+    app(HttpBasicsEraser::class)->erase('123456', (string) Str::uuid(), $mode);
+    $tombstone = DB::table('idempotency_records')->sole();
+    $retry = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
+    $afterExpiry = $store->claim($scope, $key, 'fp', $now->modify('+2 days'), idempotencyContext());
+
+    expect($tombstone->bucket)->toBeNull()
+        ->and($tombstone->user_id)->toBeNull()
+        ->and($tombstone->body)->toBeNull()
+        ->and($tombstone->key_hash)->toBe(IdempotencyScope::tombstoneHash($scope->bucket, IdempotencyScope::keyHash($key)))
+        ->and($retry->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and($afterExpiry->outcome)->toBe(ClaimOutcomeEnum::New)
+        ->and(DB::table('idempotency_records')->sole())
+        ->bucket->toBe($scope->bucket)
+        ->key_hash->toBe(IdempotencyScope::keyHash($key));
+})->with([HttpBasicsEraser::DELETE, HttpBasicsEraser::ANONYMISE]);
+
+it('maps the current key_hash form to the pinned cache identity and refuses any other form', function (): void {
+    $key = '550e8400-e29b-41d4-a716-446655440106';
     $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
 
     expect(IdempotencyScope::cacheKeyFromHash('bucket-a', IdempotencyScope::keyHash($key)))->toBe($scope->cacheKey($key))
-        ->and(IdempotencyScope::cacheKeyFromHash('bucket-a', hash('sha256', $key)))->toBe($scope->cacheKey($key))
         ->and($scope->cacheKey($key))->toBe('http-basics:v1:bucket-a:'.hash('sha256', $key))
+        ->and(IdempotencyScope::cacheKeyFromHash('bucket-a', hash('sha256', $key)))->toBeNull()
         ->and(IdempotencyScope::cacheKeyFromHash('bucket-a', 'v3:sha512:'.hash('sha512', $key)))->toBeNull()
         ->and(SealedKeyMarker::key('bucket-a', 'v3:sha512:'.hash('sha512', $key)))->toBeNull();
 });
