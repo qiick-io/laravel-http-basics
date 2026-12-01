@@ -313,3 +313,14 @@ it('fingerprints the media type, lower-cased and without its parameters', functi
         ->and($fingerprintOf('application/json'))->toBe($fingerprintOf('Application/JSON; charset=utf-8'))
         ->and($fingerprintOf('application/merge-patch+json'))->toBe($fingerprintOf(' application/merge-patch+json ;charset=UTF-8'));
 });
+
+it('compares stored fingerprints by their form and fails closed on an unknown tag', function (): void {
+    $current = 'v2:sha256:'.hash('sha256', 'request');
+
+    expect(Fingerprinter::matchesStored($current, $current))->toBeTrue()
+        ->and(Fingerprinter::matchesStored($current, 'v2:sha256:'.hash('sha256', 'other')))->toBeFalse()
+        ->and(Fingerprinter::matchesStored('opaque', 'opaque'))->toBeTrue()
+        ->and(Fingerprinter::matchesStored($current, 'v3:sha512:'.hash('sha512', 'request')))->toBeNull()
+        ->and(Fingerprinter::matchesStored('v3:sha512:x', 'v3:sha512:x'))->toBeNull()
+        ->and(Fingerprinter::matchesStored($current, null))->toBeNull();
+});
