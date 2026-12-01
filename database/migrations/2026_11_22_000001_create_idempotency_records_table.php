@@ -46,15 +46,15 @@ return new class extends Migration
             $table->uuid('credential_public_id')->nullable()->index();
             // string, not char: PostgreSQL CHAR right-pads shorter values, so equality
             // on them breaks. The digest names its version and algorithm
-            // (`v2:sha256:<hex>`, 74 characters); 128 leaves room for a longer one
+            // (`v2:sha256:<hex>`, 74 characters); 255 leaves room for a tagged SHA-512 (138)
             // without a migration. Same for the fingerprint (docs/stored-formats.md).
-            $table->string('key_hash', 128);
+            $table->string('key_hash', 255);
             $table->string('key_hash_algorithm', 32)->default('sha256');
             // uuid or sf-string, written by the store from the claim context.
             $table->string('key_format', 16);
             $table->string('method', 16);
             $table->string('path', 2048);
-            $table->string('fingerprint', 128);
+            $table->string('fingerprint', 255);
             $table->string('fingerprint_algorithm', 32)->default('sha256');
             $table->unsignedSmallInteger('fingerprint_version')->default(2);
             $table->string('lease', 64);

@@ -27,12 +27,12 @@ Until `1.0.0` the create migration is edited in place. Tests load the same migra
 | `organisation_id` | UUID null, indexed | Lowercase server-resolved scope for erasure and export. Null marks an unscoped claim. |
 | `bucket_version` | `smallint`, default `1` | Versions the bucket scheme; `1` = raw product bucket, `sha256:<hex>` over 128 characters, or `anon:` + HMAC-SHA-256 (see [stored-formats.md](./stored-formats.md)) |
 | `credential_public_id` | `uuid` null, indexed | Canonical lowercase principal or key UUID from `IdempotencyContext::$credentialPublicId`. |
-| `key_hash` | `varchar(128)` | `v2:sha256:<hex>` of the client key; rows from beta.2 and earlier hold the bare hex and are still matched ([stored-formats.md](./stored-formats.md)) |
+| `key_hash` | `varchar(255)` | `v2:sha256:<hex>` of the client key; rows from beta.2 and earlier hold the bare hex and are still matched ([stored-formats.md](./stored-formats.md)) |
 | `key_hash_algorithm` | `varchar(32)`, default `sha256` | |
 | `key_format` | `varchar(16)` | `uuid` or `sf-string`, from the claim context |
 | `method` | `varchar(16)` | HTTP method |
 | `path` | `varchar(2048)` | Raw `getPathInfo()` |
-| `fingerprint` | `varchar(128)` | `v2:sha256:<hex>` request fingerprint (method, path+query, normalized media type, bucket, body, served locale on API routes) |
+| `fingerprint` | `varchar(255)` | `v2:sha256:<hex>` request fingerprint (method, path+query, normalized media type, bucket, body, served locale on API routes) |
 | `fingerprint_algorithm` | `varchar(32)`, default `sha256` | |
 | `fingerprint_version` | `smallint`, default `2` | `IdempotencyContext::$fingerprintVersion` (`Fingerprinter::VERSION`); version 2 uses form query semantics and includes the media type in lower case, without parameters |
 | `lease` | `varchar(64)` | Opaque owner token (NOT NULL) |

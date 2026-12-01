@@ -6,7 +6,7 @@ Every digest the package stores names its algorithm and its format version, so a
 
 | Where | Current form | Legacy form still read |
 | --- | --- | --- |
-| database `key_hash` (`varchar(128)`) | `v2:sha256:<64 hex>` (74 characters) | bare SHA-256 hex, beta.2 and earlier |
+| database `key_hash` (`varchar(255)`) | `v2:sha256:<64 hex>` (74 characters) | bare SHA-256 hex, beta.2 and earlier |
 | cache record, lock (`:lock`) and seal (`:sealed`) keys, both stores | `http-basics:v1:<bucket>:<64 hex>`, pinned (`v1` = SHA-256) | none |
 
 Every database operation (claim, takeover, complete, seal, abandon) matches a row under any listed form of the key through `IdempotencyScope::keyHashes()`. A takeover rewrites a legacy `key_hash` in the current form. The two forms cannot both hold a claim: every claim on a key, in either store and either form, takes the same cache lock, derived from the pinned v1 cache key. Erasure maps both forms to the same `:sealed` marker; a form it does not know (a row of a newer release) is still erased, and its marker expires with `cache_ttl`.

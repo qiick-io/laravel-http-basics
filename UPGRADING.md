@@ -14,7 +14,7 @@ name, and a container binding made under a previous name is no longer used.
 ### Versioned digests
 
 `idempotency_records.key_hash` and `fingerprint` now name their version and algorithm
-(`v2:sha256:<hex>`) and are `varchar(128)`; `bucket` is `varchar(255)`. The changes are
+(`v2:sha256:<hex>`) and are `varchar(255)`, like `bucket`, so a tagged SHA-512 fits. The changes are
 folded into the create migration: rebuild the table as described in the README
 (after outstanding keys have expired). Rows and cache records written by beta.2 and
 earlier are still matched, replayed and erased, so keys claimed just before the
