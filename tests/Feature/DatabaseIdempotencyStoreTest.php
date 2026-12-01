@@ -1491,6 +1491,7 @@ it('never revives a row that erasure or another claim changed between the read a
 })->with([
     'an erasure tombstone' => [['bucket' => null, 'key_hash' => 'v2:tombstone:hmac-sha256:'.str_repeat('0', 64), 'lease' => '', 'status' => 'completed']],
     'a newer claim' => [['lease' => str_repeat('b', 64)]],
+    'a completion by the same owner' => [['status' => 'completed', 'status_code' => 201, 'body' => 'done']],
 ]);
 
 it('refuses a claim on every write path while the bucket holds an unreadable live row', function (array $existingRowOverrides): void {
@@ -1562,6 +1563,18 @@ it('refuses to erase without an app key rather than drop the barrier', function 
     $store = databaseIdempotencyStore();
     $scope = new IdempotencyScope('user:123456', 'POST', '/api/items');
     $store->claim($scope, '550e8400-e29b-41d4-a716-446655440115', 'fp', new DateTimeImmutable, new IdempotencyContext(IdempotencyKeyFormatEnum::Uuid, userId: '123456'));
+    config()->set('app.key', '');
+
+    expect(fn () => app(HttpBasicsEraser::class)->erase('123456', (string) Str::uuid(), HttpBasicsEraser::DELETE))->toThrow(RuntimeException::class)
+        ->and(DB::table('idempotency_records')->sole()->bucket)->toBe($scope->bucket);
+});
+
+it('refuses to erase with only a previous app key rather than write an unfindable tombstone', function (): void {
+    config()->set('http-basics.idempotency.store', 'database');
+    $store = databaseIdempotencyStore();
+    $scope = new IdempotencyScope('user:123456', 'POST', '/api/items');
+    $store->claim($scope, '550e8400-e29b-41d4-a716-446655440116', 'fp', new DateTimeImmutable, new IdempotencyContext(IdempotencyKeyFormatEnum::Uuid, userId: '123456'));
+    config()->set('app.previous_keys', [config('app.key')]);
     config()->set('app.key', '');
 
     expect(fn () => app(HttpBasicsEraser::class)->erase('123456', (string) Str::uuid(), HttpBasicsEraser::DELETE))->toThrow(RuntimeException::class)

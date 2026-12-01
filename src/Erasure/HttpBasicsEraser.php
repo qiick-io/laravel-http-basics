@@ -211,8 +211,11 @@ final class HttpBasicsEraser
                 ? IdempotencyScope::tombstoneHashes($bucket, $keyHash)
                 : IdempotencyScope::bucketTombstoneHashes($bucket);
 
-            // Without an app key no retry could find the tombstone: refuse rather than drop the barrier.
-            if ($tombstoneHashes === []) {
+            // Writes need the active APP_KEY: previous keys only match tombstones written before a
+            // rotation, and one written under them could not be found once they are retired.
+            $activeAppKey = config('app.key');
+
+            if (! is_string($activeAppKey) || $activeAppKey === '' || $tombstoneHashes === []) {
                 throw new RuntimeException('Erasing idempotency records requires APP_KEY.');
             }
 

@@ -169,7 +169,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
 
     /**
      * Inserts a first claim, or takes the row over only while it is exactly the row
-     * read under the lock: the same id, bucket, key hash and lease. The eraser does
+     * read under the lock: the same id, bucket, key hash, lease and status. The eraser does
      * not share the cache lock, so it may tombstone the row (new key hash, empty
      * lease) between the read and this write; a takeover that matches no row then
      * reports false instead of reviving the erased claim. A duplicate insert fails
@@ -207,6 +207,8 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
                 ->where('id', $existing['id'] ?? null)
                 ->where('key_hash', $existing['key_hash'] ?? null)
                 ->where('lease', $existing['lease'] ?? null)
+                // The owner may have completed under the same lease since the read: never replace that.
+                ->where('status', $existing['status'] ?? null)
                 ->where(static fn (Builder $query): Builder => $existingBucket === null ? $query->whereNull('bucket') : $query->where('bucket', $existingBucket))
                 ->update($claimedColumns + [
                     'status_code' => null,
