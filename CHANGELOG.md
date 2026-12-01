@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Require PHP 8.4 or later.
+
 - Naming, before 1.0 (no behaviour change). Every interface now uses the
   `Contract` suffix: `CredentialBucketResolver`,
   `DefaultLocaleResolver`, `ErrorRenderer`, `IdGenerator`,
