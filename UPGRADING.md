@@ -11,12 +11,37 @@ type hints, published keys and environment variables. The previous class names
 below no longer resolve: a product class must implement and type-hint a current
 name, and a container binding made under a previous name is no longer used.
 
+### Upgrading from a beta
+
+Published betas are disposable. The create migration changed in place, so
+`migrate` on its own leaves the old `idempotency_records` table in place.
+`php artisan http-basics:check` reports drift on the configured database
+idempotency connection. Cache-backed installs that leave the table uninstalled
+can skip this rebuild.
+
+1. Verify the target is your beta database. Stop traffic and workers that can
+   write idempotency records, then take a backup.
+2. Before deleting records, allow the full idempotency retention window to
+   pass with those writers stopped. Deleting the rows discards response
+   replays, in-flight claims and erasure tombstones. A retry whose record was
+   lost can run the operation again.
+3. If you published the migration, replace its old copy with the current
+   `http-basics-migrations` copy. Drop only `idempotency_records` and remove only
+   its `2026_11_22_000001_create_idempotency_records_table` migration record.
+   Run `php artisan migrate` with `--path` pointing to the current
+   `2026_11_22_000001_create_idempotency_records_table.php` in the vendor or
+   published migrations directory. Pass `--database=<connection>` for a
+   non-default idempotency connection. On a wholly
+   disposable local database, `php artisan migrate:fresh --seed` is also an
+   option and deletes every table on that connection.
+4. Run `php artisan http-basics:check` before reopening traffic.
+
 ### Versioned digests
 
 `idempotency_records.key_hash` and `fingerprint` now name their version and algorithm
 (`v2:sha256:<hex>`) and are `varchar(255)`, like `bucket`, so a tagged SHA-512 fits.
-The changes are folded into the create migration: rebuild the table as described in
-the README. **Deploy every instance at once and never roll back across this release:**
+Rebuild the table as described above. **Deploy every instance at once and never
+roll back across this release:**
 previous betas look up the bare digest and would miss a live claim, running its
 operation again. A row or a fingerprint in a form this release cannot read is refused,
 never run again. Erasure now leaves a tombstone, keyed with `APP_KEY`, until the row

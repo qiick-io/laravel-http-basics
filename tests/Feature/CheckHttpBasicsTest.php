@@ -9,6 +9,7 @@ use Illuminate\Contracts\Cache\Repository as CacheRepositoryContract;
 use Illuminate\Contracts\Cache\Store;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Qiick\HttpBasics\Tests\Support\FaultyCacheRepository;
@@ -119,12 +120,111 @@ it('checks the database connection and the fixed table', function (): void {
     ]);
 
     $this->artisan('http-basics:check')
-        ->expectsOutput('idempotency table (check-database.idempotency_records) is unreachable.')
+        ->expectsOutputToContain('Table [idempotency_records] is missing')
         ->assertExitCode(1);
 
     Schema::connection('check-database')->create('idempotency_records', static function (Blueprint $table): void {
         $table->id();
     });
 
-    $this->artisan('http-basics:check')->assertSuccessful();
+    $this->artisan('http-basics:check')
+        ->expectsOutputToContain('Column [idempotency_records.public_id] is missing')
+        ->assertFailed();
+});
+
+it('reports an unreachable configured idempotency connection', function (): void {
+    config([
+        'cache.default' => 'array',
+        'http-basics.idempotency.store' => 'database',
+        'http-basics.idempotency.database.connection' => 'unknown-database',
+    ]);
+
+    $this->artisan('http-basics:check')
+        ->expectsOutput('idempotency table (unknown-database.idempotency_records) is unreachable.')
+        ->assertFailed();
+});
+
+it('checks explicitly enabled database migrations even with a cache-backed store', function (): void {
+    config(['cache.default' => 'array', 'http-basics.idempotency.store' => 'cache', 'http-basics.migrations.load' => true]);
+
+    $this->artisan('http-basics:check')
+        ->expectsOutputToContain('Table [idempotency_records] is missing')
+        ->assertFailed();
+});
+
+it('rejects the live beta.2 schema and passes once recreated from the current migration', function (): void {
+    config(['cache.default' => 'array', 'http-basics.idempotency.store' => 'database']);
+    $beta = require __DIR__.'/../Fixtures/beta-idempotency-records.php';
+    $current = require __DIR__.'/../../database/migrations/2026_11_22_000001_create_idempotency_records_table.php';
+    $beta->up();
+
+    try {
+        $check = $this->artisan('http-basics:check')
+            ->expectsOutputToContain('Column [idempotency_records.created_at] must be NOT NULL')
+            ->expectsOutputToContain('Missing index on [idempotency_records (organisation_id)]')
+            ->expectsOutputToContain('UPGRADING.md (Upgrading from a beta)');
+
+        if (Schema::getConnection()->getDriverName() !== 'sqlite') {
+            $check->expectsOutputToContain('Column [idempotency_records.key_hash] must use varchar(255)');
+        }
+
+        $check->assertFailed()->run();
+    } finally {
+        $beta->down();
+    }
+
+    $current->up();
+
+    try {
+        $this->artisan('http-basics:check')->assertSuccessful();
+    } finally {
+        $current->down();
+    }
+});
+
+it('requires the current primary and unique keys and the correct column types', function (): void {
+    config(['cache.default' => 'array', 'http-basics.idempotency.store' => 'database']);
+    Schema::create('idempotency_records', static function (Blueprint $table): void {
+        $table->string('id');
+        $table->integer('bucket');
+        $table->string('key_hash');
+        $table->index(['bucket', 'key_hash']);
+    });
+
+    try {
+        $this->artisan('http-basics:check')
+            ->expectsOutputToContain('Column [idempotency_records.bucket] must use varchar(255)')
+            ->expectsOutputToContain('Column [idempotency_records.bucket] must allow NULL')
+            ->expectsOutputToContain('Missing primary on [idempotency_records (id)]')
+            ->expectsOutputToContain('Missing unique on [idempotency_records (bucket, key_hash)]')
+            ->assertFailed();
+    } finally {
+        Schema::drop('idempotency_records');
+    }
+});
+
+it('rejects a case-insensitive bucket collation and checks that rows can be read from the writer', function (): void {
+    config([
+        'cache.default' => 'array',
+        'database.connections.check-database' => ['driver' => 'sqlite', 'database' => ':memory:'],
+        'http-basics.idempotency.store' => 'database',
+        'http-basics.idempotency.database.connection' => 'check-database',
+    ]);
+    Schema::connection('check-database')->create('idempotency_records', static function (Blueprint $table): void {
+        $table->string('bucket')->nullable()->collation('nocase');
+    });
+
+    $this->artisan('http-basics:check')
+        ->expectsOutputToContain('Column [idempotency_records.bucket] must use a case-exact collation')
+        ->assertFailed();
+
+    DB::connection('check-database')->beforeExecuting(static function (string $query): void {
+        if (str_starts_with($query, 'select exists(')) {
+            throw new RuntimeException('SELECT on idempotency_records denied');
+        }
+    });
+
+    $this->artisan('http-basics:check')
+        ->expectsOutput('idempotency table (check-database.idempotency_records) is unreachable.')
+        ->assertFailed();
 });

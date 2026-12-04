@@ -13,6 +13,7 @@ use Illuminate\Support\Str;
 use Qiick\HttpBasics\Config\PackageConfig;
 use Qiick\HttpBasics\Config\PackageConfigValidator;
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
+use Qiick\HttpBasics\Services\IdempotencySchemaService;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Throwable;
 
@@ -27,7 +28,7 @@ final class CheckHttpBasicsCommand extends Command
     protected $description = 'Check HTTP Basics configuration and idempotency stores';
 
     /** Reads the configured stores without creating an idempotency record. */
-    public function handle(PackageConfigValidator $validator, PackageConfig $settings, CacheFactory $cacheFactory): int
+    public function handle(PackageConfigValidator $validator, PackageConfig $settings, CacheFactory $cacheFactory, IdempotencySchemaService $schema): int
     {
         $problems = [];
 
@@ -38,7 +39,7 @@ final class CheckHttpBasicsCommand extends Command
         $problems = array_filter([
             ...$problems,
             $this->cacheProblem($settings, $cacheFactory),
-            $this->databaseProblem($settings),
+            ...$this->databaseProblems($settings, $schema),
         ], static fn (?string $problem): bool => $problem !== null);
 
         if ($problems === []) {
@@ -75,24 +76,28 @@ final class CheckHttpBasicsCommand extends Command
         return null;
     }
 
-    private function databaseProblem(PackageConfig $settings): ?string
+    /** @return list<string> */
+    private function databaseProblems(PackageConfig $settings, IdempotencySchemaService $schema): array
     {
-        if ($settings->value('idempotency.store') !== 'database') {
-            return null;
+        if ($settings->value('idempotency.store') !== 'database' && $settings->value('migrations.load') !== true) {
+            return [];
         }
 
         $connection = $settings->optionalString('idempotency.database.connection');
         $table = IdempotencyRecord::TABLE_NAME;
 
         try {
-            // A replica can answer while the primary used for idempotency claims is down.
-            DB::connection($connection)->table($table)->useWritePdo()->exists();
+            $problems = $schema->problems(DB::connection($connection)->getSchemaBuilder());
         } catch (Throwable) {
             $resource = ($connection ?? 'default').'.'.$table;
 
-            return "idempotency table ({$resource}) is unreachable.";
+            return ["idempotency table ({$resource}) is unreachable."];
         }
 
-        return null;
+        if ($problems !== []) {
+            $problems[] = 'Apply the current HTTP Basics migration on the idempotency connection. For a beta database, recreate the package table as described in UPGRADING.md (Upgrading from a beta).';
+        }
+
+        return $problems;
     }
 }
