@@ -201,7 +201,7 @@ it('requires the current primary and unique keys and the correct column types', 
     } finally {
         Schema::drop('idempotency_records');
     }
-});
+})->group('schema-validation');
 
 it('rejects a case-insensitive bucket collation and checks that rows can be read from the writer', function (): void {
     config([
