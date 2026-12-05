@@ -167,6 +167,7 @@ $middleware->prepend(SetSecurityHeadersMiddleware::class);
 | Config / env | Default | Meaning |
 | --- | --- | --- |
 | `HTTP_BASICS_SECURITY_ENABLED` | `true` | Master switch. |
+| `HTTP_BASICS_PERMISSIONS_POLICY` (`http-basics.security.permissions_policy`) | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | Default `Permissions-Policy` header. A header already set on the response takes precedence. |
 | `HTTP_BASICS_CSP_MODE` | `enforce` | `enforce` / `report-only` / `off` / `both`. |
 | `HTTP_BASICS_CSP` | empty → Vite-friendly default | Full CSP override (verbatim). |
 | `HTTP_BASICS_CSP_REPORT_URI` | empty | Appended to the built/override CSP string before set. |
@@ -540,7 +541,7 @@ composer analyse   # PHPStan level max
 ```
 
 No `composer.lock` is committed (library). CI resolves with `--prefer-lowest` and
-stable across PHP 8.3/8.4/8.5 × Laravel 12/13. Every changed source class
+stable across PHP 8.4/8.5 × Laravel 12/13. Every changed source class
 runs through `pest --mutate` (per-class MSI ≥ 95%).
 
 ## Public API
@@ -555,6 +556,9 @@ See the [public API deprecation policy](docs/public-api.md#deprecation-policy)
 for notice periods, release rules, and upgrade guidance.
 
 ## Security
+
+See the [security checklist](./docs/security-checklist.md) for test coverage
+and the [dependency register](./docs/dependencies.md) for runtime requirements.
 
 Private vulnerability reporting: see [SECURITY.md](./SECURITY.md).
 
