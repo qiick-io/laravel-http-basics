@@ -17,6 +17,8 @@ php artisan migrate
 ```
 
 The first release candidate freezes the create migration. Tests load the same migration.
+The database adapter needs SQLite 3.31.0 or later for its stored generated
+column. [SQLite generated columns](https://www.sqlite.org/gencol.html#compatibility)
 
 | Column | Type | Notes |
 | --- | --- | --- |
