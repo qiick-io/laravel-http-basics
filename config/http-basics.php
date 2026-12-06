@@ -177,7 +177,7 @@ return [
             'include_subdomains' => (bool) env('HTTP_BASICS_HSTS_SUBDOMAINS', false),
             'preload' => (bool) env('HTTP_BASICS_HSTS_PRELOAD', false),
         ],
-        // API and MCP routes keep the baseline headers even without a full CSP/HSTS policy.
+        // API and MCP routes keep the baseline headers without CSP or X-Frame-Options.
         'baseline_on_api_routes' => (bool) env('HTTP_BASICS_BASELINE_ON_API_ROUTES', true),
     ],
 

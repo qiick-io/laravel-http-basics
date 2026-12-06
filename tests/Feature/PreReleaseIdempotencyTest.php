@@ -51,6 +51,12 @@ it('fails closed independently on unknown row versions and body encodings', func
         ->assertConflict()->assertJsonPath('error', 'idempotency_not_replayable');
 
     expect($runs)->toBe(1);
+
+    // After retention, reusing the key must replace the old format as well as its payload.
+    DB::table('idempotency_records')->update(['expires_at' => '2000-01-01 00:00:00']);
+    $this->postJson('/api/pre-release', [], $headers)->assertCreated()->assertJsonPath('run', 2);
+    $this->postJson('/api/pre-release', [], $headers)->assertCreated()->assertJsonPath('run', 2)
+        ->assertHeader('Idempotent-Replayed', 'true');
 })->with([
     'version' => [['schema_version' => 2]],
     'encoding' => [['body_encoding' => 'base64']],
