@@ -11,11 +11,11 @@ declare(strict_types=1);
 
 use Illuminate\Http\Request;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
+use Qiick\HttpBasics\Contracts\MalwareScannerContract;
+use Qiick\HttpBasics\Contracts\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
-use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
-use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
-use Qiick\HttpBasics\Uploads\MalwareScannerContract;
 use Qiick\HttpBasics\Uploads\ScanResultEnum;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 
@@ -25,11 +25,6 @@ function currentNameScanner(): MalwareScannerContract
     return new class implements MalwareScannerContract
     {
         public function scanPath(string $absolutePath): ScanResultEnum
-        {
-            return ScanResultEnum::Clean;
-        }
-
-        public function scanBytes(string $bytes): ScanResultEnum
         {
             return ScanResultEnum::Clean;
         }
@@ -75,7 +70,7 @@ it('does not resolve a removed class name', function (string $removedName): void
 
 it('does not expose the removed classifier and rejection methods', function (): void {
     expect(method_exists(ApiRouteClassifier::class, 'isMachineDoor'))->toBeFalse()
-        ->and(method_exists(IdempotencyRejection::class, 'idempotencyErrorCode'))->toBeFalse()
+        ->and(method_exists(IdempotencyRejectionException::class, 'idempotencyErrorCode'))->toBeFalse()
         ->and(app(ApiRouteClassifier::class)->isApiRoute(Request::create('/api/users')))->toBeTrue();
 });
 

@@ -6,14 +6,14 @@ declare(strict_types=1);
  * Security repros from the adversarial review of #13 (must stay red until the fix).
  */
 
+use Qiick\HttpBasics\Contracts\UploadPolicyContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Testing\FixedIdGenerator;
 use Qiick\HttpBasics\Uploads\ArrayUploadPolicy;
 use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
 use Qiick\HttpBasics\Uploads\FileNameSanitizer;
 use Qiick\HttpBasics\Uploads\HardFloor;
 use Qiick\HttpBasics\Uploads\NullMalwareScanner;
-use Qiick\HttpBasics\Uploads\UploadPolicyContract;
-use Qiick\HttpBasics\Uploads\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Uploads\UploadRejectedException;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 

@@ -34,7 +34,7 @@ final class LocaleNegotiator
         private int $maxLanguages = 20,
     ) {}
 
-    public function resolve(Request $request): LocaleResolution
+    public function resolve(Request $request): LocaleResolutionData
     {
         $resolution = $this->apiRoutes->isApiRoute($request)
             ? $this->resolveApiRoute($request)
@@ -63,20 +63,20 @@ final class LocaleNegotiator
             return;
         }
 
-        $didReadAcceptLanguage = $current instanceof LocaleResolution
+        $didReadAcceptLanguage = $current instanceof LocaleResolutionData
             && $current->didReadAcceptLanguage;
 
         $request->attributes->set(
             self::ATTRIBUTE,
-            new LocaleResolution($principalLocale, LocaleSourceEnum::Principal, $didReadAcceptLanguage),
+            new LocaleResolutionData($principalLocale, LocaleSourceEnum::Principal, $didReadAcceptLanguage),
         );
     }
 
-    public function current(Request $request): LocaleResolution
+    public function current(Request $request): LocaleResolutionData
     {
         $current = $request->attributes->get(self::ATTRIBUTE);
 
-        if ($current instanceof LocaleResolution) {
+        if ($current instanceof LocaleResolutionData) {
             return $current;
         }
 
@@ -85,11 +85,11 @@ final class LocaleNegotiator
 
     private function isHeaderResolution(mixed $current): bool
     {
-        return $current instanceof LocaleResolution
+        return $current instanceof LocaleResolutionData
             && $current->source === LocaleSourceEnum::Header;
     }
 
-    private function resolveApiRoute(Request $request): LocaleResolution
+    private function resolveApiRoute(Request $request): LocaleResolutionData
     {
         $raw = $request->headers->get('Accept-Language');
         $didReadAcceptLanguage = is_string($raw);
@@ -97,24 +97,24 @@ final class LocaleNegotiator
         $fromHeader = $this->negotiateAcceptLanguage($raw);
 
         if ($fromHeader !== null) {
-            return new LocaleResolution($fromHeader, LocaleSourceEnum::Header, true);
+            return new LocaleResolutionData($fromHeader, LocaleSourceEnum::Header, true);
         }
 
         return $this->defaultChain($didReadAcceptLanguage);
     }
 
-    private function resolveWeb(Request $request): LocaleResolution
+    private function resolveWeb(Request $request): LocaleResolutionData
     {
         $userLocale = $this->userLocale($request->user());
 
         if ($userLocale !== null && $this->isSupported($userLocale)) {
-            return new LocaleResolution($userLocale, LocaleSourceEnum::Principal);
+            return new LocaleResolutionData($userLocale, LocaleSourceEnum::Principal);
         }
 
         $cookie = $request->cookie($this->cookieName);
 
         if (is_string($cookie) && $this->isSupported($cookie)) {
-            return new LocaleResolution($cookie, LocaleSourceEnum::Cookie);
+            return new LocaleResolutionData($cookie, LocaleSourceEnum::Cookie);
         }
 
         return $this->defaultChain();
@@ -128,29 +128,29 @@ final class LocaleNegotiator
         return is_string($locale) && $locale !== '' ? $locale : null;
     }
 
-    private function defaultChain(bool $didReadAcceptLanguage = false): LocaleResolution
+    private function defaultChain(bool $didReadAcceptLanguage = false): LocaleResolutionData
     {
         $default = $this->default->resolve();
 
         if ($this->isSupported($default)) {
-            return new LocaleResolution($default, LocaleSourceEnum::Default, $didReadAcceptLanguage);
+            return new LocaleResolutionData($default, LocaleSourceEnum::Default, $didReadAcceptLanguage);
         }
 
         if ($this->isSupported($this->fallbackLocale)) {
-            return new LocaleResolution($this->fallbackLocale, LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
+            return new LocaleResolutionData($this->fallbackLocale, LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
         }
 
         if ($this->isSupported('en')) {
-            return new LocaleResolution('en', LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
+            return new LocaleResolutionData('en', LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
         }
 
         $available = $this->supported->all();
 
         if ($available === []) {
-            return new LocaleResolution($this->fallbackLocale, LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
+            return new LocaleResolutionData($this->fallbackLocale, LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
         }
 
-        return new LocaleResolution($available[0], LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
+        return new LocaleResolutionData($available[0], LocaleSourceEnum::Fallback, $didReadAcceptLanguage);
     }
 
     /**

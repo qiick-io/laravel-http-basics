@@ -6,6 +6,9 @@ namespace Qiick\HttpBasics\Uploads;
 
 use Illuminate\Http\UploadedFile;
 use Qiick\HttpBasics\Contracts\IdGeneratorContract;
+use Qiick\HttpBasics\Contracts\MalwareScannerContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
 
 /**
  * @api Validates an UploadedFile or an assembled path against the upload floor.
@@ -16,6 +19,8 @@ use Qiick\HttpBasics\Contracts\IdGeneratorContract;
  */
 final class UploadValidator
 {
+    private const string CONTENT_DIGEST_ALGORITHM = 'sha256';
+
     // A directory of empty entries could make the inflation loop itself slow.
     private const int MAX_ARCHIVE_ENTRIES = 10_000;
 
@@ -32,7 +37,7 @@ final class UploadValidator
     /**
      * @throws UploadRejectedException when the file breaks the floor or the context policy
      */
-    public function validate(UploadedFile $file, string $context, string $field = 'file'): ValidatedUpload
+    public function validate(UploadedFile $file, string $context, string $field = 'file'): ValidatedUploadData
     {
         // A missing temporary file has no real path; `''` then fails the is_file guard.
         return $this->validatePath((string) $file->getRealPath(), $file->getClientOriginalName(), $context, $field, $file->getClientMimeType());
@@ -50,7 +55,7 @@ final class UploadValidator
         string $context,
         string $field = 'file',
         ?string $declaredMime = null,
-    ): ValidatedUpload {
+    ): ValidatedUploadData {
         if (! is_file($absolutePath) || ! is_readable($absolutePath)) {
             throw UploadRejectedException::nameInvalid();
         }
@@ -82,15 +87,15 @@ final class UploadValidator
             throw UploadRejectedException::scanFailed();
         }
 
-        $sha256 = hash_file('sha256', $absolutePath);
+        $contentDigest = hash_file(self::CONTENT_DIGEST_ALGORITHM, $absolutePath);
 
-        if (! is_string($sha256)) {
+        if (! is_string($contentDigest)) {
             throw UploadRejectedException::nameInvalid();
         }
 
         $publicId = $this->ids->generate();
 
-        return new ValidatedUpload(
+        return new ValidatedUploadData(
             $publicId,
             $clientName,
             $safeName,
@@ -102,7 +107,8 @@ final class UploadValidator
             // ext-fileinfo is bundled with PHP, so its version is the PHP version.
             PHP_VERSION,
             $sizeBytes,
-            $sha256,
+            $contentDigest,
+            self::CONTENT_DIGEST_ALGORITHM,
             $scan,
         );
     }

@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Qiick\HttpBasics\Uploads;
+namespace Qiick\HttpBasics\Contracts;
+
+use Qiick\HttpBasics\Uploads\MismatchModeEnum;
 
 /**
  * @api Per-context upload policy (files, chat, …).

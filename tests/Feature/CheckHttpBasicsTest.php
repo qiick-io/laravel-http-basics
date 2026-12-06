@@ -162,6 +162,9 @@ it('rejects the live beta.2 schema and passes once recreated from the current mi
         $check = $this->artisan('http-basics:check')
             ->expectsOutputToContain('Column [idempotency_records.created_at] must be NOT NULL')
             ->expectsOutputToContain('Missing index on [idempotency_records (organisation_id)]')
+            ->expectsOutputToContain('Column [idempotency_records.is_v2_key_hash] is missing')
+            ->expectsOutputToContain('Missing index on [idempotency_records (bucket, is_v2_key_hash, expires_at)]')
+            ->expectsOutputToContain('Column [idempotency_records.key_hash_algorithm] belongs to an obsolete schema')
             ->expectsOutputToContain('UPGRADING.md (Upgrading from a beta)');
 
         if (Schema::getConnection()->getDriverName() !== 'sqlite') {
@@ -188,6 +191,7 @@ it('requires the current primary and unique keys and the correct column types', 
         $table->string('id');
         $table->integer('bucket');
         $table->string('key_hash');
+        $table->boolean('is_v2_key_hash')->default(true);
         $table->index(['bucket', 'key_hash']);
     });
 
@@ -195,6 +199,7 @@ it('requires the current primary and unique keys and the correct column types', 
         $this->artisan('http-basics:check')
             ->expectsOutputToContain('Column [idempotency_records.bucket] must use varchar(255)')
             ->expectsOutputToContain('Column [idempotency_records.bucket] must allow NULL')
+            ->expectsOutputToContain('Column [idempotency_records.is_v2_key_hash] must be generated and stored')
             ->expectsOutputToContain('Missing primary on [idempotency_records (id)]')
             ->expectsOutputToContain('Missing unique on [idempotency_records (bucket, key_hash)]')
             ->assertFailed();
@@ -227,4 +232,18 @@ it('rejects a case-insensitive bucket collation and checks that rows can be read
     $this->artisan('http-basics:check')
         ->expectsOutput('idempotency table (check-database.idempotency_records) is unreachable.')
         ->assertFailed();
+});
+
+it('reports when archive checks need a PHP extension missing from the runtime', function (): void {
+    config(['cache.default' => 'array']);
+    $check = $this->artisan('http-basics:check');
+    $message = 'PHP ext-zip is unavailable. Upload contexts with an archive expansion limit require it.';
+
+    if (extension_loaded('zip')) {
+        $check->doesntExpectOutput($message);
+    } else {
+        $check->expectsOutput($message);
+    }
+
+    $check->assertSuccessful();
 });

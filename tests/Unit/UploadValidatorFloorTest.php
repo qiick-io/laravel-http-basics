@@ -9,6 +9,8 @@ declare(strict_types=1);
  */
 
 use Illuminate\Http\UploadedFile;
+use Qiick\HttpBasics\Contracts\UploadPolicyContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Testing\FixedIdGenerator;
 use Qiick\HttpBasics\Uploads\ArrayUploadPolicy;
 use Qiick\HttpBasics\Uploads\DetectedMimeExtension;
@@ -17,11 +19,9 @@ use Qiick\HttpBasics\Uploads\HardFloor;
 use Qiick\HttpBasics\Uploads\MismatchModeEnum;
 use Qiick\HttpBasics\Uploads\NullMalwareScanner;
 use Qiick\HttpBasics\Uploads\ScanResultEnum;
-use Qiick\HttpBasics\Uploads\UploadPolicyContract;
-use Qiick\HttpBasics\Uploads\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Uploads\UploadRejectedException;
 use Qiick\HttpBasics\Uploads\UploadValidator;
-use Qiick\HttpBasics\Uploads\ValidatedUpload;
+use Qiick\HttpBasics\Uploads\ValidatedUploadData;
 use Qiick\HttpBasics\Uploads\ZipLayoutVerifier;
 
 const FLOOR_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -196,7 +196,7 @@ it('records the sniffed facts of an accepted file', function (): void {
     $validated = floorValidator(new ArrayUploadPolicy)->validatePath($path, 'shot.png', 'files', 'file', 'image/png');
     @unlink($path);
 
-    expect($validated)->toBeInstanceOf(ValidatedUpload::class)
+    expect($validated)->toBeInstanceOf(ValidatedUploadData::class)
         ->and($validated->publicId)->toBe('upload-id-0001')
         ->and($validated->clientName)->toBe('shot.png')
         ->and($validated->safeName)->toBe('shot.png')
@@ -205,7 +205,7 @@ it('records the sniffed facts of an accepted file', function (): void {
         ->and($validated->detectedMime)->toBe('image/png')
         ->and($validated->mimeDetectorVersion)->toBe(PHP_VERSION)
         ->and($validated->sizeBytes)->toBe(strlen(floorPng()))
-        ->and($validated->sha256)->toBe($expectedHash)
+        ->and($validated->contentDigest)->toBe($expectedHash)
         ->and($validated->scan)->toBe(ScanResultEnum::NotScanned);
 });
 

@@ -5,12 +5,12 @@ declare(strict_types=1);
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\Request;
 use Qiick\HttpBasics\Errors\ErrorCodeEnum;
-use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
-use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
+use Qiick\HttpBasics\Errors\JsonErrorRenderer;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 
 it('adds documentation_url only when one is configured', function (?string $url, bool $hasLink): void {
     $payload = (new JsonErrorRenderer($url))
-        ->render(new IdempotencyRejection(ErrorCodeEnum::IdempotencyKeyRequired, 400), Request::create('/api/x', 'POST'))
+        ->render(new IdempotencyRejectionException(ErrorCodeEnum::IdempotencyKeyRequired, 400), Request::create('/api/x', 'POST'))
         ->getData(true);
 
     expect(array_key_exists('documentation_url', $payload))->toBe($hasLink)
@@ -26,7 +26,7 @@ it('falls back to the English message when the translator has no usable line', f
     $translator->shouldReceive('get')->andReturn($translated);
 
     $payload = (new JsonErrorRenderer(null, $translator))
-        ->render(new IdempotencyRejection(ErrorCodeEnum::IdempotencyKeyRequired, 400), Request::create('/api/x', 'POST'))
+        ->render(new IdempotencyRejectionException(ErrorCodeEnum::IdempotencyKeyRequired, 400), Request::create('/api/x', 'POST'))
         ->getData(true);
 
     expect($payload['message'])->toBe('Idempotency-Key header is required.');

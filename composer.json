@@ -43,6 +43,7 @@
         "phpstan/phpstan": "^2.1"
     },
     "suggest": {
+        "ext-zip": "Required for upload contexts with an archive expansion limit, including the shipped default.",
         "illuminate/database": "Required for the optional DatabaseIdempotencyStore adapter."
     },
     "extra": {

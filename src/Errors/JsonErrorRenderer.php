@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Qiick\HttpBasics\Idempotency;
+namespace Qiick\HttpBasics\Errors;
 
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Contracts\ErrorRendererContract;
-use Qiick\HttpBasics\Errors\ErrorCodeEnum;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 
 /**
  * @api Default fleet JSON shape for idempotency refusals (`message` + `error`).
@@ -16,14 +16,14 @@ use Qiick\HttpBasics\Errors\ErrorCodeEnum;
  * `message` is translated through the package lang files; `error` stays a
  * stable snake_case code.
  */
-final class JsonErrorRenderer implements ErrorRendererContract
+final class JsonErrorRenderer implements IdempotencyErrorRendererContract
 {
     public function __construct(
         private ?string $documentationUrl = null,
         private ?Translator $translator = null,
     ) {}
 
-    public function render(IdempotencyRejection $rejection, Request $request): JsonResponse
+    public function render(IdempotencyRejectionException $rejection, Request $request): JsonResponse
     {
         $payload = [
             'message' => $this->messageFor($rejection->fleetErrorCode(), $request),

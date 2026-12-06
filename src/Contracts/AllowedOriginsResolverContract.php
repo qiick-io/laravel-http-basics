@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Qiick\HttpBasics\Cors;
+namespace Qiick\HttpBasics\Contracts;
 
 use Illuminate\Http\Request;
 

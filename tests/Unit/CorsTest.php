@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Cors\AllowedOriginsResolverContract;
+use Qiick\HttpBasics\Contracts\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Cors\ConfigureCorsMiddleware;
 use Qiick\HttpBasics\Cors\CorsConfigValidator;
 use Qiick\HttpBasics\Cors\CorsHeaderCatalog;

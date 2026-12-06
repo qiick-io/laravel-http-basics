@@ -116,6 +116,9 @@ return [
         ],
     ],
 
+    // Paths shared by locale, error, idempotency and security middleware.
+    'api_routes' => ['api', 'api/*', 'mcp', 'mcp/*'],
+
     'locale' => [
         /*
          * Empty → [app.locale, app.fallback_locale] (unique, non-empty).
@@ -127,11 +130,6 @@ return [
             static fn (string $locale): string => trim($locale),
             explode(',', (string) env('HTTP_BASICS_SUPPORTED_LOCALES', '')),
         ))),
-        /*
-         * @var list<string>
-         */
-        // Routes that speak to machines rather than browsers (API and MCP prefixes).
-        'api_routes' => ['api', 'api/*', 'mcp', 'mcp/*'],
         'cookie' => 'locale',
         'fallback' => env('APP_FALLBACK_LOCALE', 'en'),
         'max_header_bytes' => (int) env('HTTP_BASICS_LOCALE_MAX_HEADER_BYTES', 1024),
@@ -179,7 +177,7 @@ return [
             'include_subdomains' => (bool) env('HTTP_BASICS_HSTS_SUBDOMAINS', false),
             'preload' => (bool) env('HTTP_BASICS_HSTS_PRELOAD', false),
         ],
-        // API and MCP routes keep the baseline headers even without a full CSP/HSTS policy.
+        // API and MCP routes keep the baseline headers without CSP or X-Frame-Options.
         'baseline_on_api_routes' => (bool) env('HTTP_BASICS_BASELINE_ON_API_ROUTES', true),
     ],
 
@@ -190,6 +188,9 @@ return [
         'cache_store' => env('HTTP_BASICS_IDEMPOTENCY_CACHE_STORE'),
         'database' => [
             'connection' => env('HTTP_BASICS_IDEMPOTENCY_CONNECTION'),
+            // The one model whose auth identifiers are eligible for subject export and erasure.
+            // Null uses auth.providers.users.model, independent of the current guard.
+            'subject_model' => null,
         ],
         'ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS', 86400),
         'lock_ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS', 60),

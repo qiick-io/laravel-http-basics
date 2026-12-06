@@ -105,7 +105,7 @@ it('ignores a previous config key', function (): void {
         ],
     ]);
 
-    expect($config->stringList('locale.api_routes'))->toBe(['api', 'api/*', 'mcp', 'mcp/*'])
+    expect($config->stringList('api_routes'))->toBe(['api', 'api/*', 'mcp', 'mcp/*'])
         ->and($config->bool('security.baseline_on_api_routes'))->toBeTrue()
         ->and($config->int('security.hsts.max_age_seconds'))->toBe(0);
 });

@@ -11,7 +11,7 @@ use Illuminate\Http\UploadedFile;
 /**
  * @api FormRequest rule that runs the upload floor and keeps Laravel's 422 shape.
  */
-final class SafeUpload implements ValidationRule
+final class SafeUploadRule implements ValidationRule
 {
     public function __construct(
         private UploadValidator $validator,

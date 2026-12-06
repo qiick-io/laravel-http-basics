@@ -39,19 +39,19 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     }
 
     public function claim(
-        IdempotencyScope $scope,
+        IdempotencyScopeData $scope,
         string $key,
         string $fingerprint,
         DateTimeImmutable $now,
-        IdempotencyContext $context,
-    ): IdempotencyClaim {
+        IdempotencyContextData $context,
+    ): IdempotencyClaimData {
         // A fingerprint this release cannot compute is never written as a claim.
         if (! Fingerprinter::isReadable($fingerprint)) {
-            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         if ($this->sealedKeys->isMarked($scope, $key)) {
-            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         $recordKey = $scope->cacheKey($key);
@@ -68,7 +68,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         $lease = bin2hex(random_bytes(32));
 
         if (! $this->acquireLock($recordKey, $lease)) {
-            return new IdempotencyClaim(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
         }
 
         try {
@@ -87,7 +87,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
 
         $this->storeMarker($recordKey, $fingerprint, $lease, $now);
 
-        return new IdempotencyClaim(ClaimOutcomeEnum::New, null, $lease, $scope, $key);
+        return new IdempotencyClaimData(ClaimOutcomeEnum::New, null, $lease, $scope, $key);
     }
 
     /** Without a stored marker nothing proves the claim: never let the handler run. */
@@ -122,8 +122,8 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     }
 
     public function complete(
-        IdempotencyClaim $claim,
-        ReplayableResponse $response,
+        IdempotencyClaimData $claim,
+        ReplayableResponseData $response,
         DateTimeImmutable $now,
     ): void {
         if ($claim->outcome !== ClaimOutcomeEnum::New) {
@@ -156,7 +156,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         $this->releaseLock($recordKey, $claim->lease);
     }
 
-    public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void
+    public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         if ($claim->outcome !== ClaimOutcomeEnum::New) {
             throw new IdempotencyStoreException('Cannot seal a claim that is not new.');
@@ -194,7 +194,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      *
      * @throws IdempotencyStoreException always
      */
-    private function failComplete(IdempotencyClaim $claim, DateTimeImmutable $now, ?\Throwable $cause): never
+    private function failComplete(IdempotencyClaimData $claim, DateTimeImmutable $now, ?\Throwable $cause): never
     {
         try {
             $this->sealUnreplayable($claim, $now);
@@ -205,7 +205,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         throw new IdempotencyStoreException('Failed to persist idempotent response; sealed unreplayable.', previous: $cause);
     }
 
-    public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void
+    public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         if ($claim->outcome !== ClaimOutcomeEnum::New || ! $this->hasLease($claim)) {
             return;
@@ -270,13 +270,13 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      * the key since the first look. Null means the key may be claimed.
      */
     private function settledUnderLock(
-        IdempotencyScope $scope,
+        IdempotencyScopeData $scope,
         string $key,
         string $fingerprint,
         DateTimeImmutable $now,
-    ): ?IdempotencyClaim {
+    ): ?IdempotencyClaimData {
         if ($this->sealedKeys->isMarked($scope, $key)) {
-            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         $existing = $this->liveRecord($scope->cacheKey($key), $now);
@@ -296,7 +296,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         $startedAt = $this->intValue($existing['started_at'] ?? null);
 
         return $startedAt !== null && $now->getTimestamp() - $startedAt < $this->staleAfterSeconds
-            ? new IdempotencyClaim(ClaimOutcomeEnum::Conflict, null, null, $scope, $key)
+            ? new IdempotencyClaimData(ClaimOutcomeEnum::Conflict, null, null, $scope, $key)
             : null;
     }
 
@@ -330,7 +330,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     /**
      * @phpstan-assert-if-true non-empty-string $claim->lease
      */
-    private function hasLease(IdempotencyClaim $claim): bool
+    private function hasLease(IdempotencyClaimData $claim): bool
     {
         return $claim->lease !== null && $claim->lease !== '';
     }
@@ -342,7 +342,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      */
     private function completedRecord(
         array $existing,
-        IdempotencyClaim $claim,
+        IdempotencyClaimData $claim,
         DateTimeImmutable $now,
         ?int $statusCode,
         ?array $headers,
@@ -367,14 +367,14 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     private function claimFromCompleted(
         array $existing,
         string $fingerprint,
-        IdempotencyScope $scope,
+        IdempotencyScopeData $scope,
         string $key,
-    ): ?IdempotencyClaim {
+    ): ?IdempotencyClaimData {
         // A record from another payload version (a newer package, a rollback) cannot be
         // read safely, and its handler may have run: never replay it, never re-run it.
         // Records written before versioning have no `v` and are version 1.
         if (($existing['v'] ?? self::PAYLOAD_VERSION) !== self::PAYLOAD_VERSION) {
-            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         $isSameRequest = Fingerprinter::matchesStored($fingerprint, $existing['fingerprint'] ?? null);
@@ -382,7 +382,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         // A fingerprint form this release cannot compute, on a completed record or on an
         // in-progress one whose handler may have run: never replay, never take over.
         if ($isSameRequest === null) {
-            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         if (($existing['status'] ?? null) !== 'completed') {
@@ -394,20 +394,20 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         // A completed record without a readable status code means the handler ran but
         // its response was not stored (sealed, or corrupt): never re-execute or guess.
         if ($statusCode === null) {
-            return new IdempotencyClaim(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         if ($isSameRequest) {
-            $replay = new ReplayableResponse(
+            $replay = new ReplayableResponseData(
                 $statusCode,
                 $this->headersValue($existing['headers'] ?? null),
                 $this->stringValue($existing['body'] ?? null),
             );
 
-            return new IdempotencyClaim(ClaimOutcomeEnum::Replay, $replay, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::Replay, $replay, null, $scope, $key);
         }
 
-        return new IdempotencyClaim(ClaimOutcomeEnum::Mismatch, null, null, $scope, $key);
+        return new IdempotencyClaimData(ClaimOutcomeEnum::Mismatch, null, null, $scope, $key);
     }
 
     /**

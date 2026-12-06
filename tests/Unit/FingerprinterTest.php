@@ -324,3 +324,9 @@ it('compares stored fingerprints by their form and fails closed on an unknown ta
         ->and(Fingerprinter::matchesStored('v3:sha512:x', 'v3:sha512:x'))->toBeNull()
         ->and(Fingerprinter::matchesStored($current, null))->toBeNull();
 });
+
+it('rejects JSON object keys that the PHP object decoder cannot represent', function (): void {
+    $request = Request::create('/items', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: '{"\u0000key":1}');
+
+    expect(fn () => (new Fingerprinter)->fingerprint($request, 1024))->toThrow(JsonException::class);
+});

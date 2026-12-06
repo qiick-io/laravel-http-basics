@@ -5,14 +5,14 @@ declare(strict_types=1);
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
+use Qiick\HttpBasics\Contracts\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Errors\ErrorCodeEnum;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\FrameworkErrorCodeResolver;
+use Qiick\HttpBasics\Errors\JsonErrorRenderer;
 use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
-use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
-use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
-use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
@@ -21,7 +21,7 @@ use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 
 it('renders about:blank problem details with fleet error extension by default', function (): void {
     $renderer = new ProblemDetailsErrorRenderer(new JsonErrorRenderer);
-    $rejection = new IdempotencyRejection(ErrorCodeEnum::IdempotencyKeyRequired, 400);
+    $rejection = new IdempotencyRejectionException(ErrorCodeEnum::IdempotencyKeyRequired, 400);
     $response = $renderer->render($rejection, Request::create('/api/widgets', 'POST'));
 
     expect($response->headers->get('Content-Type'))->toStartWith('application/problem+json')
@@ -71,7 +71,7 @@ it('uses the problem type base URI and optional instance resolver', function ():
         $instances,
         $translator,
     );
-    $rejection = new IdempotencyRejection(ErrorCodeEnum::IdempotencyInProgress, 409, ['Retry-After' => '30']);
+    $rejection = new IdempotencyRejectionException(ErrorCodeEnum::IdempotencyInProgress, 409, ['Retry-After' => '30']);
     $response = $renderer->render($rejection, Request::create('/api/widgets', 'POST'));
 
     expect($response->getData(true))->toMatchArray([
@@ -88,7 +88,7 @@ it('uses the problem type base URI and optional instance resolver', function ():
         'https://example.test/problems/',
     );
     $slashResponse = $trailingSlash->render(
-        new IdempotencyRejection(ErrorCodeEnum::IdempotencyKeyRequired, 400),
+        new IdempotencyRejectionException(ErrorCodeEnum::IdempotencyKeyRequired, 400),
         Request::create('/api/widgets', 'POST'),
     );
 
@@ -97,13 +97,13 @@ it('uses the problem type base URI and optional instance resolver', function ():
 
 it('binds the problem details renderer when errors.format is problem_details', function (): void {
     config()->set('http-basics.errors.format', 'problem_details');
-    $this->app->forgetInstance(ErrorRendererContract::class);
+    $this->app->forgetInstance(IdempotencyErrorRendererContract::class);
 
-    $renderer = app(ErrorRendererContract::class);
+    $renderer = app(IdempotencyErrorRendererContract::class);
     expect($renderer)->toBeInstanceOf(ProblemDetailsErrorRenderer::class);
 
     $response = $renderer->render(
-        new IdempotencyRejection(ErrorCodeEnum::IdempotencyPayloadMismatch, 422),
+        new IdempotencyRejectionException(ErrorCodeEnum::IdempotencyPayloadMismatch, 422),
         Request::create('/api/widgets', 'POST'),
     );
 
@@ -163,7 +163,7 @@ it('renders every documented ErrorCodeEnum under both fleet and problem_details 
             default => 400,
         };
 
-        $rejection = new IdempotencyRejection($code, $status);
+        $rejection = new IdempotencyRejectionException($code, $status);
         $fleetResponse = $fleet->render($rejection, $request);
         $problemResponse = $problems->render($rejection, $request);
 

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Idempotency;
 
 use Illuminate\Support\Str;
-use Qiick\HttpBasics\RequestId\RequestId;
+use Qiick\HttpBasics\RequestId\RequestIdData;
 
 /**
  * @api What a store may record about a claim beyond its key and fingerprint.
@@ -15,7 +15,7 @@ use Qiick\HttpBasics\RequestId\RequestId;
  * value is checked here against what the reference schema can hold, so a store
  * never fails on a write the middleware could have refused up front.
  */
-final readonly class IdempotencyContext
+final readonly class IdempotencyContextData
 {
     /** Canonical UUID for an organisation-scoped claim. */
     public ?string $organisationId;
@@ -41,7 +41,7 @@ final readonly class IdempotencyContext
             throw new \InvalidArgumentException('The fingerprint version starts at 1.');
         }
 
-        if ($requestId !== null && preg_match(RequestId::PATTERN, $requestId) !== 1) {
+        if ($requestId !== null && preg_match(RequestIdData::PATTERN, $requestId) !== 1) {
             throw new \InvalidArgumentException('The request id must match the request-id pattern (at most 128 characters).');
         }
 

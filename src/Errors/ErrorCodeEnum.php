@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Errors;
 
+use Qiick\HttpBasics\Contracts\ErrorCodeResolverContract;
+
 /**
  * @api Single backed enum of fleet `error` wire codes (framework + package).
  *

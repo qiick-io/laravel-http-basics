@@ -170,7 +170,7 @@ it('uses NO PAD binary collations for case-exact identifiers on MySQL and MariaD
 
     $expectedCollation = $connection->isMaria() ? 'utf8mb4_nopad_bin' : 'utf8mb4_0900_bin';
 
-    foreach (['bucket', 'user_id'] as $columnName) {
+    foreach (['bucket', 'user_id', 'key_hash'] as $columnName) {
         expect(idempotencyColumn($columnName)['collation'] ?? null)->toBe($expectedCollation);
     }
 });
@@ -182,4 +182,13 @@ it('does not add an alter migration to the package', function (): void {
         $migrations,
         static fn (string $path): bool => ! str_contains(basename($path), 'create_'),
     )))->toBe([]);
+});
+
+it('provides headroom for leases and keeps the v2 format guard generated and indexed', function (): void {
+    if (DB::connection()->getDriverName() !== 'sqlite') {
+        expect(idempotencySqlType('lease'))->toContain('255');
+    }
+
+    expect(idempotencyColumn('is_v2_key_hash')['generation']['type'] ?? null)->toBe('stored')
+        ->and(idempotencyIndexColumns('idempotency_records_bucket_format_expiry_index'))->toBe(['bucket', 'is_v2_key_hash', 'expires_at']);
 });

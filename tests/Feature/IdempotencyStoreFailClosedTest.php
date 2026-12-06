@@ -11,9 +11,9 @@ use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
-use Qiick\HttpBasics\Idempotency\ReplayableResponse;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 
 /**
  * Shared fail-closed contract: both stores must seal on complete() persistence
@@ -117,7 +117,7 @@ function failClosedStorePair(string $driver): array
 
 it('complete() seals unreplayable on persistence failure so a retry never re-claims New', function (string $driver): void {
     [$store] = failClosedStorePair($driver);
-    $scope = new IdempotencyScope('bucket', 'POST', '/api/items');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/api/items');
     $now = new DateTimeImmutable;
     $key = '550e8400-e29b-41d4-a716-446655440301';
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
@@ -126,7 +126,7 @@ it('complete() seals unreplayable on persistence failure so a retry never re-cla
 
     expect(fn () => $store->complete(
         $claim,
-        new ReplayableResponse(201, ['Content-Type' => 'application/json'], str_repeat('x', 80_000)),
+        new ReplayableResponseData(201, ['Content-Type' => 'application/json'], str_repeat('x', 80_000)),
         $now,
     ))->toThrow(IdempotencyStoreException::class);
 

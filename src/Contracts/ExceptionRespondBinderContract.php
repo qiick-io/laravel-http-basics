@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Qiick\HttpBasics\Errors;
+namespace Qiick\HttpBasics\Contracts;
 
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;

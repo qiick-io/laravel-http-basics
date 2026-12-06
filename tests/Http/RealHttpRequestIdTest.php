@@ -5,8 +5,8 @@ declare(strict_types=1);
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Http;
-use Qiick\HttpBasics\RequestId\RequestId;
 use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
+use Qiick\HttpBasics\RequestId\RequestIdData;
 use Qiick\HttpBasics\RequestId\RequestIdPropagator;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\Testing\AlwaysTrustedProxyDetector;
@@ -70,34 +70,34 @@ it('echoes a generated X-Request-Id over real HTTP', function () use ($httpState
     $result = realHttpRequest($httpState->primaryPort, '/ping');
 
     expect($result['status'])->toBe(200)
-        ->and($result['headers'])->toHaveKey(strtolower(RequestId::HEADER))
-        ->and($result['headers'][strtolower(RequestId::HEADER)])->toBe('http-server-generated');
+        ->and($result['headers'])->toHaveKey(strtolower(RequestIdData::HEADER))
+        ->and($result['headers'][strtolower(RequestIdData::HEADER)])->toBe('http-server-generated');
 })->group('http-server');
 
 it('rejects log-injection inbound ids over real HTTP', function () use ($httpState): void {
     $result = realHttpRequest($httpState->primaryPort, '/ping', headers: [
-        RequestId::HEADER => 'bad id value',
+        RequestIdData::HEADER => 'bad id value',
     ]);
 
-    expect($result['headers'][strtolower(RequestId::HEADER)])->toBe('http-server-generated');
+    expect($result['headers'][strtolower(RequestIdData::HEADER)])->toBe('http-server-generated');
 })->group('http-server');
 
 it('keeps a trusted proxy id over real HTTP', function () use ($httpState): void {
     $result = realHttpRequest($httpState->primaryPort, '/ping', headers: [
-        RequestId::HEADER => 'trusted-real-01',
+        RequestIdData::HEADER => 'trusted-real-01',
     ]);
 
-    expect($result['headers'][strtolower(RequestId::HEADER)])->toBe('trusted-real-01');
+    expect($result['headers'][strtolower(RequestIdData::HEADER)])->toBe('trusted-real-01');
 })->group('http-server');
 
 it('carries X-Request-Id on 404 and CORS preflight over real HTTP', function () use ($httpState): void {
     $missing = realHttpRequest($httpState->primaryPort, '/missing-route');
     expect($missing['status'])->toBe(404)
-        ->and($missing['headers'])->toHaveKey(strtolower(RequestId::HEADER));
+        ->and($missing['headers'])->toHaveKey(strtolower(RequestIdData::HEADER));
 
     $cors = realHttpRequest($httpState->primaryPort, '/cors', 'OPTIONS');
     expect($cors['status'])->toBe(204)
-        ->and($cors['headers'])->toHaveKey(strtolower(RequestId::HEADER));
+        ->and($cors['headers'])->toHaveKey(strtolower(RequestIdData::HEADER));
 })->group('http-server');
 
 it('strips X-Request-Id on a cross-port redirect followed by the propagator', function () use ($httpState): void {

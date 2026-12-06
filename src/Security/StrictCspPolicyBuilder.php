@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Security;
 
 use Illuminate\Http\Request;
+use Qiick\HttpBasics\Contracts\CspNonceProviderContract;
+use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
 
 /**
  * @api ASVS 5.0 Level 2 (V3.4.3) CSP: the Vite-friendly policy, but script-src holds

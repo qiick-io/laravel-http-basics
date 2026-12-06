@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 use PDOException;
 use Qiick\HttpBasics\Events\SubjectErasedEvent;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\SealedKeyMarker;
 use RuntimeException;
 use Throwable;
@@ -207,9 +207,9 @@ final class HttpBasicsEraser
             $bucket = is_string($record['bucket'] ?? null) ? $record['bucket'] : '';
             $keyHash = is_string($record['key_hash'] ?? null) ? $record['key_hash'] : '';
             // A key hash this release cannot read keeps blocking its whole bucket, as the row did.
-            $tombstoneHashes = IdempotencyScope::isReadableKeyHash($keyHash)
-                ? IdempotencyScope::tombstoneHashes($bucket, $keyHash)
-                : IdempotencyScope::bucketTombstoneHashes($bucket);
+            $tombstoneHashes = IdempotencyScopeData::isReadableKeyHash($keyHash)
+                ? IdempotencyScopeData::tombstoneHashes($bucket, $keyHash)
+                : IdempotencyScopeData::bucketTombstoneHashes($bucket);
 
             // Writes need the active APP_KEY: previous keys only match tombstones written before a
             // rotation, and one written under them could not be found once they are retired.

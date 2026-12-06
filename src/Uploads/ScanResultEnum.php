@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Uploads;
 
 /**
- * @api Malware scan outcome carried on every ValidatedUpload.
+ * @api Malware scan outcome carried on every ValidatedUploadData.
  *
  * `not_scanned` is the NullMalwareScanner result — never claim a scan that did not run.
  */

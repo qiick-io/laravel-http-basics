@@ -5,13 +5,13 @@ declare(strict_types=1);
 use Illuminate\Http\Request;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Qiick\HttpBasics\Locale\LocaleNegotiator;
-use Qiick\HttpBasics\Locale\LocaleResolution;
+use Qiick\HttpBasics\Locale\LocaleResolutionData;
 use Qiick\HttpBasics\Locale\LocaleSourceEnum;
 use Qiick\HttpBasics\Testing\ArraySupportedLocales;
 use Qiick\HttpBasics\Testing\FixedDefaultLocaleResolver;
 
 it('defaults a locale resolution to having read no Accept-Language header', function (): void {
-    expect((new LocaleResolution('en', LocaleSourceEnum::Fallback))->didReadAcceptLanguage)->toBeFalse();
+    expect((new LocaleResolutionData('en', LocaleSourceEnum::Fallback))->didReadAcceptLanguage)->toBeFalse();
 });
 
 function makeNegotiator(
@@ -269,7 +269,7 @@ it('ignores empty or unsupported principal locales', function (?string $principa
     'unsupported' => ['xx'],
 ]);
 
-it('applies principal when the stored attribute is not a LocaleResolution', function (): void {
+it('applies principal when the stored attribute is not a LocaleResolutionData', function (): void {
     $negotiator = makeNegotiator(['en', 'fr']);
     $request = machineRequest();
     $request->attributes->set(LocaleNegotiator::ATTRIBUTE, 'garbage');

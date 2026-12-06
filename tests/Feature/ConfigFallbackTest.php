@@ -11,19 +11,19 @@ declare(strict_types=1);
  */
 
 use Illuminate\Support\Env;
-use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
+use Qiick\HttpBasics\Errors\JsonErrorRenderer;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
-use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
 use Qiick\HttpBasics\Locale\LocaleNegotiator;
 use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\Security\CspModeEnum;
-use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
+use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
 
 /**
  * Sets an environment variable the way a `.env` line does, so a default that
@@ -54,9 +54,9 @@ it('keeps the safe security header when its env var is blank or null', function 
 
         try {
             config(["http-basics.security.{$configKey}" => Env::get($environmentVariable, 'unused')]);
-            app()->forgetInstance(SecurityHeadersPolicy::class);
+            app()->forgetInstance(SecurityHeadersPolicyData::class);
 
-            expect(app(SecurityHeadersPolicy::class)->{$property})->toBe($safeDefault);
+            expect(app(SecurityHeadersPolicyData::class)->{$property})->toBe($safeDefault);
         } finally {
             clearEnvironmentVariable($environmentVariable);
         }
@@ -84,7 +84,7 @@ it('gives a security block published without its newer keys the shipped defaults
     config(['http-basics.security' => ['enabled' => true, 'csp' => ['policy' => "default-src 'self'"]]]);
 
     bootProvider();
-    $policy = app(SecurityHeadersPolicy::class);
+    $policy = app(SecurityHeadersPolicyData::class);
 
     expect($policy->cspMode)->toBe(CspModeEnum::Enforce)
         ->and($policy->csp)->toBe("default-src 'self'")
@@ -100,10 +100,10 @@ it('ignores a published previous config key', function (): void {
         'http-basics.security.baseline_on_machine_doors' => false,
         'http-basics.locale.machine_doors' => ['api/v2'],
     ]);
-    app()->forgetInstance(SecurityHeadersPolicy::class);
+    app()->forgetInstance(SecurityHeadersPolicyData::class);
 
-    expect(app(SecurityHeadersPolicy::class)->hstsMaxAgeSeconds)->toBe(0)
-        ->and(app(SecurityHeadersPolicy::class)->shouldApplyBaselineOnApiRoutes)->toBeTrue();
+    expect(app(SecurityHeadersPolicyData::class)->hstsMaxAgeSeconds)->toBe(0)
+        ->and(app(SecurityHeadersPolicyData::class)->shouldApplyBaselineOnApiRoutes)->toBeTrue();
 });
 
 it('gives the other blocks published without their newer keys the shipped defaults', function (): void {
@@ -116,7 +116,7 @@ it('gives the other blocks published without their newer keys the shipped defaul
     bootProvider();
 
     expect(wiredProperty(app(RequestIdResolver::class), 'acceptFrom'))->toBe(RequestIdAcceptFromEnum::TrustedProxy)
-        ->and(app(ErrorRendererContract::class))->toBeInstanceOf(JsonErrorRenderer::class)
+        ->and(app(IdempotencyErrorRendererContract::class))->toBeInstanceOf(JsonErrorRenderer::class)
         ->and(app(IdempotencyStoreContract::class))->toBeInstanceOf(CacheIdempotencyStore::class)
         ->and(wiredProperty(app(IdempotencyKeyValidator::class), 'format'))->toBe(IdempotencyKeyFormatEnum::Uuid)
         ->and(wiredProperty(app(HandleIdempotencyMiddleware::class), 'replayHeaderName'))->toBe('Idempotent-Replayed');
@@ -157,7 +157,7 @@ it('refuses anonymous components that are not a list at boot', function (): void
 it('reads an hsts max age only from an integer or a numeric string', function (): void {
     config(['http-basics.security.hsts.max_age_seconds' => 31536000.9]);
 
-    expect(app(SecurityHeadersPolicy::class)->hstsMaxAgeSeconds)->toBe(0);
+    expect(app(SecurityHeadersPolicyData::class)->hstsMaxAgeSeconds)->toBe(0);
 });
 
 it('reads the current env name for every renamed value', function (string $variable, string $key, mixed $expected): void {
@@ -207,7 +207,7 @@ it('does not publish a configurable idempotency table', function (): void {
         /** @var array<string, mixed> $shippedConfig */
         $shippedConfig = require __DIR__.'/../../config/http-basics.php';
 
-        expect($shippedConfig['idempotency']['database'])->toBe(['connection' => null]);
+        expect($shippedConfig['idempotency']['database'])->toBe(['connection' => null, 'subject_model' => null]);
     } finally {
         clearEnvironmentVariable('HTTP_BASICS_IDEMPOTENCY_TABLE');
     }

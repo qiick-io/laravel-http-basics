@@ -9,7 +9,7 @@ use Illuminate\Validation\ValidationException;
 use Qiick\HttpBasics\Erasure\OrganisationScopeUnsupportedException;
 use Qiick\HttpBasics\Errors\ErrorCodeEnum;
 use Qiick\HttpBasics\Errors\FrameworkErrorCodeResolver;
-use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
 use Qiick\HttpBasics\Idempotency\PayloadTooLargeException;
 use Qiick\HttpBasics\Uploads\UploadRejectedException;
@@ -113,7 +113,7 @@ it('gives every exception the package lets escape a documented fleet code', func
     $middlewareSource = (string) file_get_contents(dirname(__DIR__, 2).'/src/Idempotency/HandleIdempotencyMiddleware.php');
     $resolver = new FrameworkErrorCodeResolver;
 
-    // Thrown and caught inside HandleIdempotencyMiddleware, which answers with an IdempotencyRejection.
+    // Thrown and caught inside HandleIdempotencyMiddleware, which answers with an IdempotencyRejectionException.
     $internalExceptionClasses = [IdempotencyStoreException::class, PayloadTooLargeException::class];
 
     $idempotencyCodes = array_values(array_filter(
@@ -125,8 +125,8 @@ it('gives every exception the package lets escape a documented fleet code', func
     $samplesByExceptionClass = [
         // The product orchestrator handles this configuration failure; HTTP uses the generic server code.
         OrganisationScopeUnsupportedException::class => [[new OrganisationScopeUnsupportedException, ErrorCodeEnum::ServerError]],
-        IdempotencyRejection::class => array_map(
-            static fn (ErrorCodeEnum $code): array => [new IdempotencyRejection($code, 409), $code],
+        IdempotencyRejectionException::class => array_map(
+            static fn (ErrorCodeEnum $code): array => [new IdempotencyRejectionException($code, 409), $code],
             $idempotencyCodes,
         ),
         UploadRejectedException::class => [

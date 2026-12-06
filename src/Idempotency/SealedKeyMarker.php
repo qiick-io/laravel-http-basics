@@ -27,7 +27,7 @@ final class SealedKeyMarker
     /** The marker of a database row's `key_hash`, null for a form this release does not know. */
     public static function key(string $bucket, string $keyHash): ?string
     {
-        $cacheKey = IdempotencyScope::cacheKeyFromHash($bucket, $keyHash);
+        $cacheKey = IdempotencyScopeData::cacheKeyFromHash($bucket, $keyHash);
 
         return $cacheKey === null ? null : $cacheKey.self::SUFFIX;
     }
@@ -35,7 +35,7 @@ final class SealedKeyMarker
     /**
      * @return bool whether the marker was stored
      */
-    public function mark(IdempotencyScope $scope, string $key): bool
+    public function mark(IdempotencyScopeData $scope, string $key): bool
     {
         try {
             return $this->cache->put($scope->cacheKey($key).self::SUFFIX, true, $this->ttlSeconds);
@@ -49,7 +49,7 @@ final class SealedKeyMarker
      *
      * @throws IdempotencyStoreException when the cache cannot be read
      */
-    public function isMarked(IdempotencyScope $scope, string $key): bool
+    public function isMarked(IdempotencyScopeData $scope, string $key): bool
     {
         try {
             return $this->cache->get($scope->cacheKey($key).self::SUFFIX) === true;

@@ -102,7 +102,7 @@ it('keeps rows that expire later today in UTC when the prune command runs in a n
 it('prunes a backlog in bounded batches', function (): void {
     insertIdempotencyRecordExpiringAt('2026-01-01 11:30:00', 'first');
     $expiredRecord = (array) DB::table('idempotency_records')->first();
-    unset($expiredRecord['id']);
+    unset($expiredRecord['id'], $expiredRecord['is_v2_key_hash']);
 
     $expiredRecords = [];
 

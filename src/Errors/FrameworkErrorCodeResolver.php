@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Errors;
 
-use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
+use Qiick\HttpBasics\Contracts\ErrorCodeResolverContract;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 use Qiick\HttpBasics\Uploads\UploadRejectedException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -25,7 +26,7 @@ final class FrameworkErrorCodeResolver implements ErrorCodeResolverContract
     public function resolve(\Throwable $exception): ErrorCodeEnum
     {
         // A package exception already carries its precise code (idempotency_in_progress, not conflict).
-        if ($exception instanceof IdempotencyRejection || $exception instanceof UploadRejectedException) {
+        if ($exception instanceof IdempotencyRejectionException || $exception instanceof UploadRejectedException) {
             return $exception->fleetErrorCode();
         }
 

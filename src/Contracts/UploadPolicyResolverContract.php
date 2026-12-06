@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Qiick\HttpBasics\Uploads;
+namespace Qiick\HttpBasics\Contracts;
 
 /**
  * @api Resolves the UploadPolicyContract for a named context.
