@@ -9,9 +9,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
-use Qiick\HttpBasics\Idempotency\ReplayableResponse;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 use Qiick\HttpBasics\Tests\Support\FaultyCacheRepository;
 
 beforeEach(function (): void {
@@ -79,14 +79,14 @@ it('complete() seals unreplayable on QueryException so a retry never re-claims N
     }
 
     $store = failClosedStore();
-    $scope = new IdempotencyScope('bucket', 'POST', '/api/items');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/api/items');
     $now = new DateTimeImmutable;
     $key = '550e8400-e29b-41d4-a716-446655440202';
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
 
     expect(fn () => $store->complete(
         $claim,
-        new ReplayableResponse(201, ['Content-Type' => 'application/json'], str_repeat('x', 80_000)),
+        new ReplayableResponseData(201, ['Content-Type' => 'application/json'], str_repeat('x', 80_000)),
         $now,
     ))->toThrow(IdempotencyStoreException::class);
 
@@ -102,12 +102,12 @@ it('complete() seals unreplayable on QueryException so a retry never re-claims N
 
 it('treats expired completed rows as absent so keys do not replay forever', function (): void {
     $store = failClosedStore();
-    $scope = new IdempotencyScope('bucket', 'POST', '/api/items');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/api/items');
     $now = new DateTimeImmutable('2026-01-01 12:00:00');
     $key = '550e8400-e29b-41d4-a716-446655440203';
 
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    $store->complete($claim, new ReplayableResponse(201, [], '{"ok":true}'), $now);
+    $store->complete($claim, new ReplayableResponseData(201, [], '{"ok":true}'), $now);
 
     DB::table('idempotency_records')->update(['expires_at' => $now->modify('-1 second')]);
 
@@ -115,17 +115,20 @@ it('treats expired completed rows as absent so keys do not replay forever', func
     expect($again->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
-it('pruneExpired deletes rows past expires_at', function (): void {
+it('prunes expired stored responses through the scheduled command', function (): void {
     $store = failClosedStore();
-    $scope = new IdempotencyScope('bucket', 'POST', '/api/items');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/api/items');
     $now = new DateTimeImmutable('2026-01-01 12:00:00');
     $claim = $store->claim($scope, '550e8400-e29b-41d4-a716-446655440205', 'fp', $now, idempotencyContext());
-    $store->complete($claim, new ReplayableResponse(201, [], 'ok'), $now);
+    $store->complete($claim, new ReplayableResponseData(201, [], 'ok'), $now);
 
     DB::table('idempotency_records')->update(['expires_at' => $now->modify('-1 minute')]);
 
-    expect($store->pruneExpired($now))->toBe(1)
-        ->and(DB::table('idempotency_records')->count())->toBe(0);
+    config(['http-basics.idempotency.store' => 'database']);
+    $this->travelTo($now);
+    $this->artisan('http-basics:prune-idempotency')->assertSuccessful();
+
+    expect(DB::table('idempotency_records')->count())->toBe(0);
 });
 
 it('keeps a key unreplayable when the database rejects both the response and the seal', function (): void {
@@ -136,13 +139,13 @@ it('keeps a key unreplayable when the database rejects both the response and the
     // A database that takes no writes after the claim: both complete() and its seal fail.
     $cache = new Repository(new ArrayStore);
     $store = new DatabaseIdempotencyStore(DB::connection(), $cache, 'idempotency_records', 86400, 30, 5);
-    $scope = new IdempotencyScope('bucket', 'POST', '/api/items');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/api/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440204';
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
     DB::statement("CREATE TRIGGER idempotency_reject_every_update BEFORE UPDATE ON idempotency_records BEGIN SELECT RAISE(ABORT, 'read-only'); END");
 
-    expect(fn () => $store->complete($claim, new ReplayableResponse(201, [], 'created'), $now))
+    expect(fn () => $store->complete($claim, new ReplayableResponseData(201, [], 'created'), $now))
         ->toThrow(IdempotencyStoreException::class);
 
     // Sealed through the cache, the key's lock is released like after any seal.
@@ -162,12 +165,12 @@ it('says so when neither the database nor the cache can seal the key', function 
 
     $cache = new FaultyCacheRepository(new ArrayStore);
     $store = new DatabaseIdempotencyStore(DB::connection(), $cache, 'idempotency_records', 86400, 30, 5);
-    $scope = new IdempotencyScope('bucket', 'POST', '/api/items');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/api/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $claim = $store->claim($scope, '550e8400-e29b-41d4-a716-446655440205', 'fp', $now, idempotencyContext());
     DB::statement("CREATE TRIGGER idempotency_reject_every_update BEFORE UPDATE ON idempotency_records BEGIN SELECT RAISE(ABORT, 'read-only'); END");
     $cache->isPutRefused = static fn (string $key): bool => true;
 
-    expect(fn () => $store->complete($claim, new ReplayableResponse(201, [], 'created'), $now))
+    expect(fn () => $store->complete($claim, new ReplayableResponseData(201, [], 'created'), $now))
         ->toThrow(IdempotencyStoreException::class, 'Failed to persist idempotent response and to seal it unreplayable.');
 });

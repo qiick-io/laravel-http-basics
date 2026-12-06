@@ -7,32 +7,32 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
 use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
-use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Errors\ErrorCodeEnum;
+use Qiick\HttpBasics\Errors\JsonErrorRenderer;
 use Qiick\HttpBasics\Idempotency\AnonymousBucketResolver;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\Fingerprinter;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
-use Qiick\HttpBasics\Idempotency\IdempotencyClaim;
-use Qiick\HttpBasics\Idempotency\IdempotencyContext;
+use Qiick\HttpBasics\Idempotency\IdempotencyClaimData;
+use Qiick\HttpBasics\Idempotency\IdempotencyContextData;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
-use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
-use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
 use Qiick\HttpBasics\Idempotency\NullCredentialBucketResolver;
-use Qiick\HttpBasics\Idempotency\ReplayableResponse;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 use Qiick\HttpBasics\Idempotency\ReplayHeaderSanitizer;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Qiick\HttpBasics\Locale\ConfigDefaultLocaleResolver;
 use Qiick\HttpBasics\Locale\ConfigSupportedLocales;
 use Qiick\HttpBasics\Locale\LocaleNegotiator;
-use Qiick\HttpBasics\Locale\LocaleResolution;
+use Qiick\HttpBasics\Locale\LocaleResolutionData;
 use Qiick\HttpBasics\Locale\LocaleSourceEnum;
-use Qiick\HttpBasics\RequestId\RequestId;
+use Qiick\HttpBasics\RequestId\RequestIdData;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\RequestId\RequestIdSourceEnum;
 use Qiick\HttpBasics\Testing\FakeCredentialBucketResolver;
@@ -76,10 +76,10 @@ function makeIdempotencyMiddleware(
     bool $isAnonymousEnabled = false,
     array $methods = ['POST', 'PATCH'],
     bool $shouldRequireJson = true,
-    int $retryAfterSeconds = 30,
+    int $staleAfterSeconds = 60,
     int $maxBodyBytes = 1048576,
     ?ReplayHeaderSanitizer $headerSanitizer = null,
-    ?ErrorRendererContract $errorRenderer = null,
+    ?IdempotencyErrorRendererContract $errorRenderer = null,
     int $maxResponseBytes = 1048576,
     ?string $replayHeaderName = HandleIdempotencyMiddleware::DEFAULT_REPLAY_HEADER,
 ): HandleIdempotencyMiddleware {
@@ -104,8 +104,8 @@ function makeIdempotencyMiddleware(
         $maxBodyBytes,
         $maxResponseBytes,
         60,
-        55,
-        $retryAfterSeconds,
+        min(55, $staleAfterSeconds),
+        $staleAfterSeconds,
         $replayHeaderName,
     );
 }
@@ -137,7 +137,7 @@ it('passes through optional routes without a key', function (): void {
     expect($response->getStatusCode())->toBe(200);
 });
 
-it('abandons streamed responses without completing the claim', function (): void {
+it('seals streamed responses without storing the stream', function (): void {
     $middleware = app(HandleIdempotencyMiddleware::class);
     $request = idempotencyRequest();
 
@@ -145,7 +145,7 @@ it('abandons streamed responses without completing the claim', function (): void
         echo 'stream';
     }));
 
-    $scope = new IdempotencyScope(
+    $scope = new IdempotencyScopeData(
         'tenant:1',
         'POST',
         '/api/widgets',
@@ -158,7 +158,7 @@ it('abandons streamed responses without completing the claim', function (): void
         idempotencyContext(),
     );
 
-    expect($again->outcome)->toBe(ClaimOutcomeEnum::New);
+    expect($again->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 });
 
 it('rethrows exceptions after abandoning the in-flight claim', function (): void {
@@ -171,7 +171,7 @@ it('rethrows exceptions after abandoning the in-flight claim', function (): void
     }))->toThrow(RuntimeException::class);
 
     $again = $this->store->claim(
-        new IdempotencyScope('tenant:1', 'POST', '/api/widgets'),
+        new IdempotencyScopeData('tenant:1', 'POST', '/api/widgets'),
         '550e8400-e29b-41d4-a716-446655440099',
         'fp',
         new DateTimeImmutable,
@@ -223,22 +223,23 @@ it('treats replayable=FALSE as disabled case-insensitively', function (): void {
 
     expect($response->getContent())->toBe('once');
     $again = $middleware->handle($request, static fn () => response('twice', 201), 'replayable=FALSE');
-    expect($again->getContent())->toBe('twice');
+    expect($again->getStatusCode())->toBe(409)
+        ->and($again->getData(true)['error'])->toBe('idempotency_not_replayable');
 });
 
 it('clamps max handler seconds to at least one and uses the store lock for Conflict Retry-After', function (): void {
     $store = new class implements IdempotencyStoreContract
     {
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
-            return new IdempotencyClaim(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void {}
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void {}
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
     };
 
     $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'));
@@ -291,7 +292,7 @@ it('rejects max_handler_seconds that meet or exceed the store lock TTL before ru
     expect($runs)->toBe(0);
 });
 
-it('abandons status boundaries around the completable window', function (): void {
+it('seals redirects and respects the status boundaries for replay', function (): void {
     $middleware = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver('tenant:1'));
     $keyBase = '550e8400-e29b-41d4-a716-4466554401';
 
@@ -301,20 +302,20 @@ it('abandons status boundaries around the completable window', function (): void
         $middleware->handle($request, static fn () => response('body', $status));
     }
 
-    foreach (['20', '23', '24'] as $suffix) {
+    foreach (['20' => ClaimOutcomeEnum::New, '23' => ClaimOutcomeEnum::NotReplayable, '24' => ClaimOutcomeEnum::NotReplayable] as $suffix => $outcome) {
         $again = $this->store->claim(
-            new IdempotencyScope('tenant:1', 'POST', '/api/widgets'),
+            new IdempotencyScopeData('tenant:1', 'POST', '/api/widgets'),
             $keyBase.$suffix,
             'fp',
             new DateTimeImmutable,
             idempotencyContext(),
         );
-        expect($again->outcome)->toBe(ClaimOutcomeEnum::New);
+        expect($again->outcome)->toBe($outcome);
     }
 
     foreach (['21', '22', '25', '26'] as $suffix) {
         $again = $this->store->claim(
-            new IdempotencyScope('tenant:1', 'POST', '/api/widgets'),
+            new IdempotencyScopeData('tenant:1', 'POST', '/api/widgets'),
             $keyBase.$suffix,
             'fp',
             new DateTimeImmutable,
@@ -353,16 +354,16 @@ it('rejects missing keys on required non-replayable routes and passes valid keys
 it('uses the store lock TTL for Conflict Retry-After regardless of max_handler_seconds', function (): void {
     $store = new class implements IdempotencyStoreContract
     {
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
-            return new IdempotencyClaim(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::Conflict, null, null, $scope, $key);
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void {}
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void {}
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
     };
 
     $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'));
@@ -382,7 +383,7 @@ it('rejects when credentials and anonymous buckets are unavailable', function ()
         $this->store,
         new NullCredentialBucketResolver,
         isAnonymousEnabled: false,
-        retryAfterSeconds: 17,
+        staleAfterSeconds: 17,
     );
 
     $response = $middleware->handle(idempotencyRequest(), static fn () => response('x'));
@@ -409,19 +410,19 @@ it('falls back to the anonymous bucket when credentials are empty', function ():
 it('maps store claim failures to unavailable', function (): void {
     $store = new class implements IdempotencyStoreContract
     {
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
             throw new IdempotencyStoreException('down');
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void {}
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void {}
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
     };
 
-    $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'), retryAfterSeconds: 12);
+    $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'), staleAfterSeconds: 12);
     $response = $middleware->handle(idempotencyRequest(), static fn () => response('x'));
 
     expect($response->getStatusCode())->toBe(503)
@@ -431,22 +432,22 @@ it('maps store claim failures to unavailable', function (): void {
 it('replays completed claims and overlays the current request id', function (): void {
     $store = new class implements IdempotencyStoreContract
     {
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
-            return new IdempotencyClaim(
+            return new IdempotencyClaimData(
                 ClaimOutcomeEnum::Replay,
-                new ReplayableResponse(200, ['Content-Type' => 'application/json'], '{"cached":true}'),
+                new ReplayableResponseData(200, ['Content-Type' => 'application/json'], '{"cached":true}'),
                 null,
                 $scope,
                 $key,
             );
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void {}
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void {}
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
     };
 
     Context::add(RequestIdResolver::VISIBLE_CONTEXT_KEY, '11111111-1111-4111-8111-111111111111');
@@ -456,25 +457,25 @@ it('replays completed claims and overlays the current request id', function (): 
     $response = $middleware->handle(idempotencyRequest(), static fn () => response('fresh'));
 
     expect($response->getContent())->toBe('{"cached":true}')
-        ->and($response->headers->get(RequestId::HEADER))->toBe('11111111-1111-4111-8111-111111111111');
+        ->and($response->headers->get(RequestIdData::HEADER))->toBe('11111111-1111-4111-8111-111111111111');
 });
 
 it('treats a null replay payload as unavailable', function (): void {
     $store = new class implements IdempotencyStoreContract
     {
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
-            return new IdempotencyClaim(ClaimOutcomeEnum::Replay, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::Replay, null, null, $scope, $key);
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void {}
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void {}
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
     };
 
-    $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'), retryAfterSeconds: 4);
+    $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'), staleAfterSeconds: 4);
     $response = $middleware->handle(idempotencyRequest(), static fn () => response('x'));
 
     expect($response->getStatusCode())->toBe(503)
@@ -484,16 +485,16 @@ it('treats a null replay payload as unavailable', function (): void {
 it('maps mismatch claims to payload mismatch', function (): void {
     $store = new class implements IdempotencyStoreContract
     {
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
-            return new IdempotencyClaim(ClaimOutcomeEnum::Mismatch, null, null, $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::Mismatch, null, null, $scope, $key);
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void {}
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void {}
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
     };
 
     $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'));
@@ -523,7 +524,7 @@ it('returns 422 when the fingerprinter rejects json', function (): void {
         ->and($response->getData(true)['error'])->toBe('validation_failed');
 });
 
-it('abandons binary file responses, non-utf8 bodies, 429, redirects and denied headers', function (): void {
+it('seals binary, non-UTF-8, redirect and denied-header responses and abandons 429', function (): void {
     $middleware = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver('tenant:1'));
     $keyBase = '550e8400-e29b-41d4-a716-4466554400';
 
@@ -558,13 +559,13 @@ it('abandons binary file responses, non-utf8 bodies, 429, redirects and denied h
 
     foreach (['11', '12', '13', '14', '15'] as $suffix) {
         $again = $this->store->claim(
-            new IdempotencyScope('tenant:1', 'POST', '/api/widgets'),
+            new IdempotencyScopeData('tenant:1', 'POST', '/api/widgets'),
             $keyBase.$suffix,
             'fp',
             new DateTimeImmutable,
             idempotencyContext(),
         );
-        expect($again->outcome)->toBe(ClaimOutcomeEnum::New);
+        expect($again->outcome)->toBe($suffix === '13' ? ClaimOutcomeEnum::New : ClaimOutcomeEnum::NotReplayable);
     }
 
     @unlink((string) $tmp);
@@ -573,22 +574,22 @@ it('abandons binary file responses, non-utf8 bodies, 429, redirects and denied h
 it('maps complete failures to unavailable after the handler succeeds', function (): void {
     $store = new class implements IdempotencyStoreContract
     {
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
-            return new IdempotencyClaim(ClaimOutcomeEnum::New, null, str_repeat('a', 64), $scope, $key);
+            return new IdempotencyClaimData(ClaimOutcomeEnum::New, null, str_repeat('a', 64), $scope, $key);
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void
         {
             throw new IdempotencyStoreException('cannot complete');
         }
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
     };
 
-    $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'), retryAfterSeconds: 8);
+    $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'), staleAfterSeconds: 8);
     $response = $middleware->handle(idempotencyRequest(), static fn () => response('ok', 200));
 
     expect($response->getStatusCode())->toBe(503)
@@ -659,7 +660,7 @@ it('includes accept-language in the fingerprint for API routes', function (): vo
 
 it('returns 409 not_replayable for sealed completed-without-body claims', function (): void {
     $store = new InMemoryIdempotencyStore;
-    $scope = new IdempotencyScope('tenant:1', 'POST', '/api/widgets');
+    $scope = new IdempotencyScopeData('tenant:1', 'POST', '/api/widgets');
     $now = new DateTimeImmutable;
     $key = '550e8400-e29b-41d4-a716-446655440090';
     $claim = $store->claim($scope, $key, app(Fingerprinter::class)->fingerprint(idempotencyRequest(), 1048576), $now, idempotencyContext());
@@ -708,7 +709,7 @@ it('seals unreplayable when the response exceeds max_response_bytes', function (
         16,
         60,
         55,
-        30,
+        60,
     );
 
     $key = '550e8400-e29b-41d4-a716-446655440091';
@@ -775,7 +776,7 @@ it('enforces max_handler_seconds and seals unreplayable after a slow handler', f
         1048576,
         60,
         55,
-        30,
+        60,
     );
 
     $key = '550e8400-e29b-41d4-a716-446655440092';
@@ -886,19 +887,19 @@ it('falls through empty credential buckets to anonymous when enabled', function 
 it('maps claim QueryException-equivalent store failures to 503 with Retry-After', function (): void {
     $store = new class implements IdempotencyStoreContract
     {
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
             throw new IdempotencyStoreException('Failed to read idempotency marker.');
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void {}
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void {}
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void {}
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void {}
     };
 
-    $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'), retryAfterSeconds: 9);
+    $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'), staleAfterSeconds: 9);
     $response = $middleware->handle(idempotencyRequest(), static fn () => response('x'));
 
     expect($response->getStatusCode())->toBe(503)
@@ -906,7 +907,7 @@ it('maps claim QueryException-equivalent store failures to 503 with Retry-After'
         ->and($response->getData(true)['error'])->toBe(ErrorCodeEnum::IdempotencyUnavailable->value);
 });
 
-it('renders malformed JSON through ErrorRendererContract as validation_failed', function (): void {
+it('renders malformed JSON through IdempotencyErrorRendererContract as validation_failed', function (): void {
     $middleware = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver('tenant:1'));
     $response = $middleware->handle(idempotencyRequest('{not-json'), static fn () => response('x'));
 
@@ -918,14 +919,14 @@ it('renders malformed JSON through ErrorRendererContract as validation_failed', 
 /**
  * Error renderer that keeps every rejection so tests can inspect its exact headers.
  */
-function capturingErrorRenderer(): ErrorRendererContract
+function capturingErrorRenderer(): IdempotencyErrorRendererContract
 {
-    return new class implements ErrorRendererContract
+    return new class implements IdempotencyErrorRendererContract
     {
-        /** @var list<IdempotencyRejection> */
+        /** @var list<IdempotencyRejectionException> */
         public array $rejections = [];
 
-        public function render(IdempotencyRejection $rejection, Request $request): JsonResponse
+        public function render(IdempotencyRejectionException $rejection, Request $request): JsonResponse
         {
             $this->rejections[] = $rejection;
 
@@ -937,10 +938,10 @@ function capturingErrorRenderer(): ErrorRendererContract
 it('hands the renderer Retry-After values as strings', function (): void {
     $renderer = capturingErrorRenderer();
     $middleware = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver('tenant:1'), errorRenderer: $renderer);
-    $unbucketed = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver(null), errorRenderer: $renderer, retryAfterSeconds: 7);
+    $unbucketed = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver(null), errorRenderer: $renderer, staleAfterSeconds: 7);
 
     $this->store->claim(
-        new IdempotencyScope('tenant:1', 'POST', '/api/widgets'),
+        new IdempotencyScopeData('tenant:1', 'POST', '/api/widgets'),
         '550e8400-e29b-41d4-a716-446655440010',
         'held',
         new DateTimeImmutable,
@@ -1006,7 +1007,7 @@ it('treats an empty credential bucket as no bucket', function (): void {
 it('folds the served locale into API route fingerprints and nothing into web ones', function (
     string $path,
     ?string $acceptLanguage,
-    ?LocaleResolution $resolvedLocale,
+    ?LocaleResolutionData $resolvedLocale,
     string $expectedSuffix,
 ): void {
     $middleware = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver('tenant:1'));
@@ -1027,7 +1028,7 @@ it('folds the served locale into API route fingerprints and nothing into web one
 
     $expectedFingerprint = (new Fingerprinter)->fingerprint($request, 1048576, $expectedSuffix, 'tenant:1');
     $retry = $this->store->claim(
-        new IdempotencyScope('tenant:1', 'POST', $path),
+        new IdempotencyScopeData('tenant:1', 'POST', $path),
         '550e8400-e29b-41d4-a716-446655440094',
         $expectedFingerprint,
         new DateTimeImmutable,
@@ -1036,7 +1037,7 @@ it('folds the served locale into API route fingerprints and nothing into web one
 
     expect($retry->outcome)->toBe(ClaimOutcomeEnum::Replay);
 })->with([
-    'web route ignores even a header-sourced locale' => ['/widgets', 'it', new LocaleResolution('it', LocaleSourceEnum::Header, true), ''],
+    'web route ignores even a header-sourced locale' => ['/widgets', 'it', new LocaleResolutionData('it', LocaleSourceEnum::Header, true), ''],
     'API route, unsupported header falls back' => ['/api/widgets', 'fr', null, 'en'],
     'API route, negotiated region tag' => ['/api/widgets', 'it-CH,it;q=0.9', null, 'it'],
 ]);
@@ -1123,22 +1124,22 @@ it('rethrows the handler failure even when abandoning the claim fails too', func
     {
         public function __construct(private InMemoryIdempotencyStore $inner) {}
 
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
             return $this->inner->claim($scope, $key, $fingerprint, $now, $context);
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void
         {
             $this->inner->complete($claim, $response, $now);
         }
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void
         {
             $this->inner->sealUnreplayable($claim, $now);
         }
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void
         {
             throw new IdempotencyStoreException('cache down');
         }
@@ -1177,7 +1178,7 @@ it('answers a cache outage with 503 and Retry-After, without running the handler
     $repository = new FaultyCacheRepository(new ArrayStore);
     $repository->isGetThrowing = true;
     $store = new CacheIdempotencyStore($repository, 3600, 60, 5);
-    $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'), retryAfterSeconds: 7);
+    $middleware = makeIdempotencyMiddleware($store, new FakeCredentialBucketResolver('tenant:1'), staleAfterSeconds: 7);
     $runs = 0;
 
     $response = $middleware->handle(idempotencyRequest(), static function () use (&$runs) {
@@ -1223,7 +1224,8 @@ it('trims each option, as Laravel keeps the space after a comma', function (): v
     $middleware->handle(idempotencyRequest(), static fn () => response('SECRET-FIRST', 201), 'required', ' replayable=false');
     $second = $middleware->handle(idempotencyRequest(), static fn () => response('SECRET-SECOND', 201), 'required', ' replayable=false');
 
-    expect($second->getContent())->toBe('SECRET-SECOND')
+    expect($second->getStatusCode())->toBe(409)
+        ->and($second->getContent())->not->toContain('SECRET-')
         ->and($second->headers->has('Idempotent-Replayed'))->toBeFalse();
 });
 
@@ -1232,22 +1234,22 @@ it('keeps the handler response when abandoning the claim fails', function (): vo
     {
         public function __construct(private InMemoryIdempotencyStore $inner) {}
 
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
             return $this->inner->claim($scope, $key, $fingerprint, $now, $context);
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void
         {
             $this->inner->complete($claim, $response, $now);
         }
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void
         {
             $this->inner->sealUnreplayable($claim, $now);
         }
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void
         {
             throw new IdempotencyStoreException('lock release failed');
         }
@@ -1264,28 +1266,28 @@ it('keeps the handler response when abandoning the claim fails', function (): vo
 it('hands the store the key format, fingerprint version and request id of the claim', function (): void {
     $store = new class(new InMemoryIdempotencyStore) implements IdempotencyStoreContract
     {
-        public ?IdempotencyContext $context = null;
+        public ?IdempotencyContextData $context = null;
 
         public function __construct(private InMemoryIdempotencyStore $inner) {}
 
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
             $this->context = $context;
 
             return $this->inner->claim($scope, $key, $fingerprint, $now, $context);
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void
         {
             $this->inner->complete($claim, $response, $now);
         }
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void
         {
             $this->inner->sealUnreplayable($claim, $now);
         }
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void
         {
             $this->inner->abandon($claim, $now);
         }
@@ -1309,28 +1311,28 @@ function contextCapturingStore(): IdempotencyStoreContract
 {
     return new class(new InMemoryIdempotencyStore) implements IdempotencyStoreContract
     {
-        public ?IdempotencyContext $context = null;
+        public ?IdempotencyContextData $context = null;
 
         public function __construct(private InMemoryIdempotencyStore $inner) {}
 
-        public function claim(IdempotencyScope $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContext $context): IdempotencyClaim
+        public function claim(IdempotencyScopeData $scope, string $key, string $fingerprint, DateTimeImmutable $now, IdempotencyContextData $context): IdempotencyClaimData
         {
             $this->context = $context;
 
             return $this->inner->claim($scope, $key, $fingerprint, $now, $context);
         }
 
-        public function complete(IdempotencyClaim $claim, ReplayableResponse $response, DateTimeImmutable $now): void
+        public function complete(IdempotencyClaimData $claim, ReplayableResponseData $response, DateTimeImmutable $now): void
         {
             $this->inner->complete($claim, $response, $now);
         }
 
-        public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void
+        public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void
         {
             $this->inner->sealUnreplayable($claim, $now);
         }
 
-        public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void
+        public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void
         {
             $this->inner->abandon($claim, $now);
         }
@@ -1368,7 +1370,7 @@ it('stores a bucket too long for its column under a hash of it', function (): vo
     $middleware = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver($longBucket));
 
     $middleware->handle(idempotencyRequest(), static fn () => response('first', 201));
-    $hashedScope = new IdempotencyScope('sha256:'.hash('sha256', $longBucket), 'POST', '/api/widgets');
+    $hashedScope = new IdempotencyScopeData('v1:sha256:'.hash('sha256', $longBucket), 'POST', '/api/widgets');
 
     expect($this->store->claim($hashedScope, '550e8400-e29b-41d4-a716-446655440010', 'other', new DateTimeImmutable, idempotencyContext())->outcome)
         ->toBe(ClaimOutcomeEnum::Mismatch)
@@ -1380,7 +1382,7 @@ it('keeps a bucket of exactly 128 characters as it is', function (): void {
     makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver($bucket))
         ->handle(idempotencyRequest(), static fn () => response('first', 201));
 
-    expect($this->store->claim(new IdempotencyScope($bucket, 'POST', '/api/widgets'), '550e8400-e29b-41d4-a716-446655440010', 'other', new DateTimeImmutable, idempotencyContext())->outcome)
+    expect($this->store->claim(new IdempotencyScopeData($bucket, 'POST', '/api/widgets'), '550e8400-e29b-41d4-a716-446655440010', 'other', new DateTimeImmutable, idempotencyContext())->outcome)
         ->toBe(ClaimOutcomeEnum::Mismatch);
 });
 
@@ -1408,3 +1410,22 @@ it('names both accepted JSON media types in the 415 message', function (string $
     'en' => ['en', 'Idempotent routes require Content-Type: application/json or application/*+json.'],
     'it' => ['it', 'Le route idempotenti richiedono Content-Type: application/json oppure application/*+json.'],
 ]);
+
+it('rejects a route budget longer than the stale window', function (): void {
+    $middleware = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver('tenant:1'), staleAfterSeconds: 8);
+    $handler = static fn () => response('ok');
+
+    expect(fn () => $middleware->handle(idempotencyRequest(), $handler, 'max_handler_seconds=9'))
+        ->toThrow(InvalidArgumentException::class, 'max_handler_seconds must not exceed');
+    expect($middleware->handle(idempotencyRequest(), $handler, 'max_handler_seconds=8')->getStatusCode())->toBe(200);
+});
+
+it('refuses to replay an earlier payload after the route has disabled replay', function (): void {
+    $middleware = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver('tenant:1'));
+    $middleware->handle(idempotencyRequest(), static fn () => response('previous payload', 201));
+
+    $later = $middleware->handle(idempotencyRequest(), static fn () => throw new RuntimeException('Handler must not run'), 'replayable=false');
+
+    expect($later->getStatusCode())->toBe(409)
+        ->and($later->getContent())->not->toContain('previous payload');
+});

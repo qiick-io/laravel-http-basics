@@ -1,6 +1,7 @@
 <?php
 
 declare(strict_types=1);
+use Illuminate\Contracts\Validation\ValidationRule;
 
 /*
  * docs/public-api.md is the frozen 1.0 surface: every class, interface and enum in
@@ -47,4 +48,32 @@ it('lists every @api class in docs/public-api.md, and nothing else', function ()
     sort($listedClasses);
 
     expect($listedClasses)->toBe($apiClasses);
+});
+
+it('keeps API interfaces, response data, exceptions and rules in their named roles', function (): void {
+    $root = dirname(__DIR__, 2).'/src';
+    $sourceFiles = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+
+    foreach ($sourceFiles as $sourceFile) {
+        if ($sourceFile->getExtension() !== 'php' || $sourceFile->getFilename() === 'functions.php') {
+            continue;
+        }
+
+        $name = $sourceFile->getBasename('.php');
+        $namespacePath = substr($sourceFile->getPath(), strlen($root));
+        $class = 'Qiick\\HttpBasics'.str_replace(DIRECTORY_SEPARATOR, '\\', $namespacePath).'\\'.$name;
+        $reflection = new ReflectionClass($class);
+
+        if ($reflection->isInterface()) {
+            expect($reflection->getNamespaceName())->toBe('Qiick\\HttpBasics\\Contracts')
+                ->and($name)->toEndWith('Contract');
+        } elseif ($reflection->isSubclassOf(Exception::class)) {
+            expect($name)->toEndWith('Exception');
+        } elseif ($reflection->implementsInterface(ValidationRule::class)) {
+            expect($name)->toEndWith('Rule');
+        } elseif ($reflection->isReadOnly() && ! in_array($name, ['ApiRouteClassifier', 'SubjectErasedEvent'], true)) {
+            // The classifier is a service. The event carries a report, which is the DTO.
+            expect($name)->toEndWith('Data');
+        }
+    }
 });

@@ -6,10 +6,10 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Http\Middleware\PreventRequestsDuringMaintenance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Security\CspModeEnum;
-use Qiick\HttpBasics\Security\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
-use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
+use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
 use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -25,7 +25,7 @@ beforeEach(function (): void {
         }
     });
 
-    $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(
+    $this->app->instance(SecurityHeadersPolicyData::class, new SecurityHeadersPolicyData(
         cspMode: CspModeEnum::Enforce,
         apiRoutePatterns: ['api/*', 'mcp', 'mcp/*'],
     ));
@@ -65,7 +65,7 @@ it('sets baseline only on API routes', function (): void {
 });
 
 it('keeps an existing CSP and adds no CSP-RO either', function (): void {
-    $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(
+    $this->app->instance(SecurityHeadersPolicyData::class, new SecurityHeadersPolicyData(
         cspMode: CspModeEnum::Both,
         csp: "default-src 'self'",
         cspReportOnly: "default-src 'none'",
@@ -85,7 +85,7 @@ it('keeps an existing CSP and adds no CSP-RO either', function (): void {
 });
 
 it('adds no CSP of either kind when CSP-RO is already present', function (): void {
-    $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(
+    $this->app->instance(SecurityHeadersPolicyData::class, new SecurityHeadersPolicyData(
         cspMode: CspModeEnum::Both,
         csp: "default-src 'self'",
         cspReportOnly: "default-src 'none'",
@@ -161,7 +161,7 @@ it('S6 adds headers while preserving binary responses and redirects', function (
 });
 
 it('does nothing when security is disabled', function (): void {
-    $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(isEnabled: false));
+    $this->app->instance(SecurityHeadersPolicyData::class, new SecurityHeadersPolicyData(isEnabled: false));
     $this->app->forgetInstance(SetSecurityHeadersMiddleware::class);
 
     Route::middleware(SetSecurityHeadersMiddleware::class)->get('/dashboard/off', function () {
@@ -173,4 +173,17 @@ it('does nothing when security is disabled', function (): void {
     $response->assertOk();
     expect($response->headers->get('X-Content-Type-Options'))->toBeNull()
         ->and($response->headers->get('Content-Security-Policy'))->toBeNull();
+});
+
+it('sends configured HSTS on HTTPS API and web responses', function (): void {
+    config(['http-basics.security.hsts.max_age_seconds' => 31536000]);
+    $this->app->forgetInstance(SecurityHeadersPolicyData::class);
+
+    Route::get('/api/hsts', static fn () => response()->json([]))->middleware(SetSecurityHeadersMiddleware::class);
+    Route::get('/web-hsts', static fn () => response('ok'))->middleware(SetSecurityHeadersMiddleware::class);
+
+    $this->get('https://localhost/api/hsts')->assertHeader('Strict-Transport-Security', 'max-age=31536000')
+        ->assertHeaderMissing('Content-Security-Policy');
+    $this->get('https://localhost/web-hsts')->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+    $this->get('http://localhost/api/hsts')->assertHeaderMissing('Strict-Transport-Security');
 });

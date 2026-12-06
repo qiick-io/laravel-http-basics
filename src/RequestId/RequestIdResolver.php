@@ -24,14 +24,14 @@ final class RequestIdResolver
         private RequestIdAcceptFromEnum $acceptFrom,
         private array $hiddenContextKeys = [],
         private string $provenanceContextKey = 'http_basics.request_id_source',
-        private string $acceptPattern = RequestId::PATTERN,
+        private string $acceptPattern = RequestIdData::PATTERN,
     ) {}
 
-    public function bind(Request $request): RequestId
+    public function bind(Request $request): RequestIdData
     {
         $id = $this->resolve($request);
 
-        $request->headers->set(RequestId::HEADER, $id->value);
+        $request->headers->set(RequestIdData::HEADER, $id->value);
 
         // Visible so Laravel's context processor logs it and queued jobs inherit it.
         Context::add(self::VISIBLE_CONTEXT_KEY, $id->value);
@@ -45,16 +45,16 @@ final class RequestIdResolver
         return $id;
     }
 
-    public function echoInto(RequestId $id, Response $response): void
+    public function echoInto(RequestIdData $id, Response $response): void
     {
-        $response->headers->set(RequestId::HEADER, $id->value);
+        $response->headers->set(RequestIdData::HEADER, $id->value);
     }
 
     /**
      * Bound id, or null when nothing is bound (CLI / jobs without a prior HTTP bind).
      * Never throws: outbound callers treat null as "send no header".
      */
-    public function current(): ?RequestId
+    public function current(): ?RequestIdData
     {
         $value = null;
 
@@ -83,36 +83,36 @@ final class RequestIdResolver
             ? (RequestIdSourceEnum::tryFrom($sourceRaw) ?? RequestIdSourceEnum::Generated)
             : RequestIdSourceEnum::Generated;
 
-        return new RequestId($value, $source);
+        return new RequestIdData($value, $source);
     }
 
-    private function resolve(Request $request): RequestId
+    private function resolve(Request $request): RequestIdData
     {
         if ($this->acceptFrom === RequestIdAcceptFromEnum::Never) {
-            return new RequestId($this->ids->generate(), RequestIdSourceEnum::Generated);
+            return new RequestIdData($this->ids->generate(), RequestIdSourceEnum::Generated);
         }
 
         /** @var list<string|null> $flat */
         $flat = [];
 
-        foreach ($request->headers->all(RequestId::HEADER) as $value) {
+        foreach ($request->headers->all(RequestIdData::HEADER) as $value) {
             $flat[] = is_string($value) ? $value : null;
         }
 
-        $incoming = RequestId::tryFromHeaderValues($flat, $this->acceptPattern);
+        $incoming = RequestIdData::tryFromHeaderValues($flat, $this->acceptPattern);
 
         if ($incoming === null) {
-            return new RequestId($this->ids->generate(), RequestIdSourceEnum::Generated);
+            return new RequestIdData($this->ids->generate(), RequestIdSourceEnum::Generated);
         }
 
         if ($this->acceptFrom === RequestIdAcceptFromEnum::Any) {
-            return new RequestId($incoming->value, RequestIdSourceEnum::Client);
+            return new RequestIdData($incoming->value, RequestIdSourceEnum::Client);
         }
 
         if ($this->proxies->isTrusted($request)) {
-            return new RequestId($incoming->value, RequestIdSourceEnum::TrustedProxy);
+            return new RequestIdData($incoming->value, RequestIdSourceEnum::TrustedProxy);
         }
 
-        return new RequestId($this->ids->generate(), RequestIdSourceEnum::Generated);
+        return new RequestIdData($this->ids->generate(), RequestIdSourceEnum::Generated);
     }
 }

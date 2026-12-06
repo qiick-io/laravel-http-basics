@@ -20,9 +20,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
+use Qiick\HttpBasics\Contracts\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Errors\ApiRouteJson;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
-use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 
 /**

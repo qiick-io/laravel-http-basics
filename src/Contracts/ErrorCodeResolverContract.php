@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Qiick\HttpBasics\Errors;
+namespace Qiick\HttpBasics\Contracts;
 
 /**
  * @api Maps a throwable to a stable fleet `error` code for JSON ≥400 responses.

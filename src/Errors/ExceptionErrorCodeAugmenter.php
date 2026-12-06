@@ -6,6 +6,7 @@ namespace Qiick\HttpBasics\Errors;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Qiick\HttpBasics\Contracts\ErrorCodeResolverContract;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Symfony\Component\HttpFoundation\Response;
 

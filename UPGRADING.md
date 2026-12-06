@@ -1,6 +1,6 @@
 # Upgrading
 
-The public API and schema remain provisional through the `1.0.0` prereleases.
+The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
 ## Unreleased
@@ -22,7 +22,8 @@ can skip this rebuild.
 1. Verify the target is your beta database. Stop traffic and workers that can
    write idempotency records, then take a backup.
 2. Before deleting records, allow the full idempotency retention window to
-   pass with those writers stopped. Deleting the rows discards response
+   pass with those writers stopped. Use the same drain with the cache adapter
+   because the derived bucket forms changed. Deleting the rows discards response
    replays, in-flight claims and erasure tombstones. A retry whose record was
    lost can run the operation again.
 3. If you published the migration, replace its old copy with the current
@@ -49,6 +50,53 @@ expires instead of deleting it; keep a rotated key in `APP_PREVIOUS_KEYS` for
 `ttl_seconds`. A custom caller of `IdempotencyStoreContract` may keep passing untagged
 fingerprints; a value starting with `v<n>:` must be in the current form. Later format
 changes roll out reader first: see [docs/stored-formats.md](docs/stored-formats.md).
+
+### Pre-RC contract changes
+
+Update the imports and container bindings below. Names are relative to
+`Qiick\HttpBasics`. The wire error codes and middleware alias options are unchanged.
+
+| Previous | Current |
+| --- | --- |
+| `Idempotency\IdempotencyRejection` | `Idempotency\IdempotencyRejectionException` |
+| `Uploads\SafeUpload` | `Uploads\SafeUploadRule` |
+| `Idempotency\IdempotencyClaim` | `Idempotency\IdempotencyClaimData` |
+| `Idempotency\IdempotencyContext` | `Idempotency\IdempotencyContextData` |
+| `Idempotency\IdempotencyScope` | `Idempotency\IdempotencyScopeData` |
+| `Idempotency\ReplayableResponse` | `Idempotency\ReplayableResponseData` |
+| `RequestId\RequestId` | `RequestId\RequestIdData` |
+| `Locale\LocaleResolution` | `Locale\LocaleResolutionData` |
+| `Uploads\ValidatedUpload` | `Uploads\ValidatedUploadData` |
+| `Erasure\ErasureReport` | `Erasure\ErasureReportData` |
+| `Security\SecurityHeadersPolicy` | `Security\SecurityHeadersPolicyData` |
+| `Contracts\ErrorRendererContract` | `Contracts\IdempotencyErrorRendererContract` |
+| `Idempotency\JsonErrorRenderer` | `Errors\JsonErrorRenderer` |
+| `Cors\AllowedOriginsResolverContract` | `Contracts\AllowedOriginsResolverContract` |
+| `Errors\ErrorCodeResolverContract` | `Contracts\ErrorCodeResolverContract` |
+| `Errors\ExceptionRespondBinderContract` | `Contracts\ExceptionRespondBinderContract` |
+| `Errors\ProblemInstanceResolverContract` | `Contracts\ProblemInstanceResolverContract` |
+| `Security\CspNonceProviderContract` | `Contracts\CspNonceProviderContract` |
+| `Security\CspPolicyBuilderContract` | `Contracts\CspPolicyBuilderContract` |
+| `Uploads\MalwareScannerContract` | `Contracts\MalwareScannerContract` |
+| `Uploads\UploadPolicyContract` | `Contracts\UploadPolicyContract` |
+| `Uploads\UploadPolicyResolverContract` | `Contracts\UploadPolicyResolverContract` |
+
+- Move published `locale.api_routes` to the top-level `api_routes` key.
+- Read `ValidatedUploadData::$contentDigest` and persist its
+  `$contentDigestAlgorithm` alongside it. The digest is still SHA-256.
+- Implement only `scanPath()` for `MalwareScannerContract`. Use the
+  `http-basics:prune-idempotency` command or `IdempotencyRecord` with
+  `model:prune` in place of `DatabaseIdempotencyStore::pruneExpired()`.
+  Tests can use `DateTimeImmutable` directly in place of the removed `FixedClock`.
+- The middleware's named `retryAfterSeconds` constructor argument is now
+  `staleAfterSeconds`. The stale window must cover the handler budget and still
+  determines the 503 `Retry-After` value.
+- Set `idempotency.database.subject_model` if your subject model is not defined
+  as `auth.providers.users.model`. Other principal classes need a trusted credential
+  UUID for export and erasure. Supply the immutable organisation UUID for
+  organisation-scoped writes.
+- On `replayable=false` routes, configure a credential bucket as on other
+  idempotent routes. A successful response leaves a seal and retries return 409.
 
 ### Renamed types
 
@@ -103,7 +151,7 @@ named classifier arguments changed with their classes:
 Move product bindings to the current names, for example:
 
 ```php
-use Qiick\HttpBasics\Uploads\MalwareScannerContract;
+use Qiick\HttpBasics\Contracts\MalwareScannerContract;
 
 $this->app->singleton(MalwareScannerContract::class, ProductMalwareScanner::class);
 ```

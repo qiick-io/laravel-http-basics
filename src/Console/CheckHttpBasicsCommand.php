@@ -32,6 +32,10 @@ final class CheckHttpBasicsCommand extends Command
     {
         $problems = [];
 
+        if (! extension_loaded('zip')) {
+            $this->warn('PHP ext-zip is unavailable. Upload contexts with an archive expansion limit require it.');
+        }
+
         foreach ($validator->problems() as $problem) {
             $problems[] = $problem->getMessage();
         }

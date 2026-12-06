@@ -7,6 +7,7 @@ namespace Qiick\HttpBasics\Security;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Vite;
+use Qiick\HttpBasics\Contracts\CspNonceProviderContract;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -19,7 +20,7 @@ final class SetSecurityHeadersMiddleware
 {
     public function __construct(
         private SecurityHeaderBuilder $builder,
-        private SecurityHeadersPolicy $policy,
+        private SecurityHeadersPolicyData $policy,
         private CspNonceProviderContract $nonces = new RequestCspNonceProvider,
     ) {}
 

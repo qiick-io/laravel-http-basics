@@ -174,7 +174,6 @@ final class HttpBasicsExporter
             'user_id' => $this->scalar($row, 'user_id'),
             'organisation_id' => $this->scalar($row, 'organisation_id'),
             'credential_public_id' => $this->scalar($row, 'credential_public_id'),
-            'bucket_version' => $this->scalar($row, 'bucket_version'),
             'key_format' => $this->scalar($row, 'key_format'),
             'method' => $this->scalar($row, 'method'),
             'path' => $this->scalar($row, 'path'),
@@ -204,10 +203,8 @@ final class HttpBasicsExporter
     }
 
     /**
-     * Sealed cache markers are keyed by irreversible hashes and carry only a
-     * boolean, so they hold no subject-readable value. The store stays in the
-     * document because the eraser's store inventory includes it; TTL is its
-     * retention mechanism.
+     * Cache entries expire by TTL. Laravel's cache API cannot enumerate replay
+     * entries by subject, so the inventory includes the store with no rows.
      *
      * @param  list<array<string, scalar|null>>  $rows
      * @return array<string, array{basis: 'provided'|'observed', rows: list<array<string, scalar|null>>}>

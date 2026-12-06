@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\RequestId;
 /**
  * @api Validated request correlation id.
  */
-final readonly class RequestId
+final readonly class RequestIdData
 {
     public const string HEADER = 'X-Request-Id';
 

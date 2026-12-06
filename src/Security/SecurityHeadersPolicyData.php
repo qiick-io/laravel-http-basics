@@ -8,7 +8,7 @@ namespace Qiick\HttpBasics\Security;
  * @api Immutable security-header settings for one app. Built from
  * `http-basics.security` (+ the locale API route patterns) by the service provider.
  */
-final readonly class SecurityHeadersPolicy
+final readonly class SecurityHeadersPolicyData
 {
     /** @var list<string> */
     public array $apiRoutePatterns;

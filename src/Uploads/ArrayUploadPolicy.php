@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Uploads;
 
+use Qiick\HttpBasics\Contracts\UploadPolicyContract;
+
 /**
  * @api Array-backed UploadPolicyContract for tests and simple product bindings.
  */

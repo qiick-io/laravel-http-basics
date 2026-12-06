@@ -15,21 +15,26 @@ use Qiick\HttpBasics\Config\PackageConfig;
 use Qiick\HttpBasics\Config\PackageConfigValidator;
 use Qiick\HttpBasics\Console\CheckHttpBasicsCommand;
 use Qiick\HttpBasics\Console\PruneIdempotencyRecordsCommand;
+use Qiick\HttpBasics\Contracts\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
+use Qiick\HttpBasics\Contracts\CspNonceProviderContract;
+use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Contracts\DefaultLocaleResolverContract;
-use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\ErrorCodeResolverContract;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Contracts\IdGeneratorContract;
+use Qiick\HttpBasics\Contracts\MalwareScannerContract;
+use Qiick\HttpBasics\Contracts\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Contracts\SupportedLocalesContract;
 use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
-use Qiick\HttpBasics\Cors\AllowedOriginsResolverContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Cors\NullAllowedOriginsResolver;
 use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
-use Qiick\HttpBasics\Errors\ErrorCodeResolverContract;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\FrameworkErrorCodeResolver;
+use Qiick\HttpBasics\Errors\JsonErrorRenderer;
 use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
-use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Export\HttpBasicsExporter;
 use Qiick\HttpBasics\Idempotency\AnonymousBucketResolver;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
@@ -39,7 +44,6 @@ use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
-use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
 use Qiick\HttpBasics\Idempotency\NullCredentialBucketResolver;
 use Qiick\HttpBasics\Idempotency\ReplayHeaderSanitizer;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
@@ -50,19 +54,15 @@ use Qiick\HttpBasics\RequestId\ConfigTrustedProxyDetector;
 use Qiick\HttpBasics\RequestId\RequestIdPropagator;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\RequestId\UuidIdGenerator;
-use Qiick\HttpBasics\Security\CspNonceProviderContract;
-use Qiick\HttpBasics\Security\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Security\RequestCspNonceProvider;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
-use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
+use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
 use Qiick\HttpBasics\Security\StrictCspPolicyBuilder;
 use Qiick\HttpBasics\Security\ViteFriendlyCspPolicyBuilder;
 use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
 use Qiick\HttpBasics\Uploads\FileNameSanitizer;
 use Qiick\HttpBasics\Uploads\HardFloor;
-use Qiick\HttpBasics\Uploads\MalwareScannerContract;
 use Qiick\HttpBasics\Uploads\NullMalwareScanner;
-use Qiick\HttpBasics\Uploads\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 use Symfony\Component\Console\Application as ConsoleApplication;
 use Symfony\Component\Console\Exception\ExceptionInterface as ConsoleException;
@@ -142,7 +142,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
         });
 
         $this->app->singleton(ApiRouteClassifier::class, fn (Application $app): ApiRouteClassifier => new ApiRouteClassifier(
-            $this->settings($app)->stringList('locale.api_routes'),
+            $this->settings($app)->stringList('api_routes'),
         ));
 
         $this->app->singleton(LocaleNegotiator::class, function (Application $app): LocaleNegotiator {
@@ -178,10 +178,10 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             );
         });
 
-        $this->app->singleton(SecurityHeadersPolicy::class, function (Application $app): SecurityHeadersPolicy {
+        $this->app->singleton(SecurityHeadersPolicyData::class, function (Application $app): SecurityHeadersPolicyData {
             $settings = $this->settings($app);
 
-            return new SecurityHeadersPolicy(
+            return new SecurityHeadersPolicyData(
                 isEnabled: $settings->bool('security.enabled'),
                 xFrameOptions: $settings->string('security.x_frame_options'),
                 referrerPolicy: $settings->string('security.referrer_policy'),
@@ -196,7 +196,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 shouldApplyBaselineOnApiRoutes: $settings->bool('security.baseline_on_api_routes'),
                 shouldIssueCspNonce: $settings->shouldUseCspNonce(),
                 isCspStrict: $settings->cspProfile() === 'strict',
-                apiRoutePatterns: $settings->stringList('locale.api_routes'),
+                apiRoutePatterns: $settings->stringList('api_routes'),
             );
         });
 
@@ -246,7 +246,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             $app->make('translator'),
         ));
 
-        $this->app->singleton(ErrorRendererContract::class, fn (Application $app): ErrorRendererContract => $this->usesProblemDetails($app)
+        $this->app->singleton(IdempotencyErrorRendererContract::class, fn (Application $app): IdempotencyErrorRendererContract => $this->usesProblemDetails($app)
             ? $app->make(ProblemDetailsErrorRenderer::class)
             : $app->make(JsonErrorRenderer::class));
 
@@ -347,7 +347,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 $app->make(CredentialBucketResolverContract::class),
                 $app->make(AnonymousBucketResolver::class),
                 $settings->bool('idempotency.anonymous.enabled'),
-                $app->make(ErrorRendererContract::class),
+                $app->make(IdempotencyErrorRendererContract::class),
                 $app->make(ReplayHeaderSanitizer::class),
                 $app->make(RequestIdResolver::class),
                 $app->make(ApiRouteClassifier::class),
@@ -361,6 +361,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 $settings->int('idempotency.stale_after_seconds'),
                 // Set blank or null, the replay header is off; a missing key keeps it on.
                 $settings->optionalString('idempotency.replay_header'),
+                $settings->idempotencySubjectModel(),
             );
         });
     }

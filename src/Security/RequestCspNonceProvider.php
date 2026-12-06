@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Security;
 
 use Illuminate\Http\Request;
+use Qiick\HttpBasics\Contracts\CspNonceProviderContract;
 
 /**
  * @api Default nonce provider: 128 bits from the CSPRNG, base64-encoded, kept on

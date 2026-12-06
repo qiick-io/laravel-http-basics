@@ -2,10 +2,17 @@
 
 ## Supported versions
 
-| Version | Security fixes |
-| --- | --- |
-| Untagged `develop` / pre-`0.1.0` | Best effort while the package is in development. |
-| Tagged `0.x` / `1.x` (once published) | Documented here when the first tag lands. |
+| Version | Security fixes | Support period |
+| --- | --- | --- |
+| Latest stable `1.x` minor, once published | Supported | The maintainer publishes the end date with the first stable release. |
+| Beta builds and untagged `develop` | Best effort during development | Until superseded by the next prerelease or stable release. |
+
+## Security updates
+
+Supported lines receive free security patches in separate releases. Watch the
+repository for release and advisory notifications or enable Composer dependency
+alerts. Releases record the fix in the changelog and link to a GitHub security
+advisory with its CVE ID.
 
 ## Reporting a vulnerability
 
@@ -25,7 +32,7 @@ when a finding spans packages.
 ## Trusted release path
 
 Tagged releases are cut from `main` with GitHub attestations / build provenance
-where available. Packagist publish happens only after Luca’s explicit go. Never
+where available. Packagist publish happens only after the maintainer’s explicit approval. Never
 trust an untagged `develop` commit as a production dependency.
 
 ## Anonymous idempotency secret

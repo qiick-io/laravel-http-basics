@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Qiick\HttpBasics\Security;
+namespace Qiick\HttpBasics\Contracts;
 
 use Illuminate\Http\Request;
 

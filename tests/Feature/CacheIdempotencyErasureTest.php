@@ -12,10 +12,10 @@ use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
 use Qiick\HttpBasics\Erasure\OrganisationScopeUnsupportedException;
 use Qiick\HttpBasics\Events\SubjectErasedEvent;
-use Qiick\HttpBasics\Idempotency\IdempotencyContext;
+use Qiick\HttpBasics\Idempotency\IdempotencyContextData;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
-use Qiick\HttpBasics\Idempotency\ReplayableResponse;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 
 it('dispatches the cache-only event only after the caller commits', function (): void {
     Event::fake([SubjectErasedEvent::class]);
@@ -59,13 +59,13 @@ it('dispatches cache-only erasure outside a transaction without requiring a tran
 it('reports cache-only retention without forgetting unrelated keys or falling back from organisation scope', function (): void {
     config()->set('http-basics.idempotency.cache_store', 'array');
     Event::fake([SubjectErasedEvent::class]);
-    $scope = new IdempotencyScope('user:123456', 'POST', '/api/items');
+    $scope = new IdempotencyScopeData('user:123456', 'POST', '/api/items');
     $key = (string) Str::uuid();
     $userPublicId = (string) Str::uuid();
     $now = new DateTimeImmutable;
     $store = app(IdempotencyStoreContract::class);
-    $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContext(IdempotencyKeyFormatEnum::Uuid));
-    $store->complete($claim, new ReplayableResponse(201, [], 'subject data'), $now);
+    $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContextData(IdempotencyKeyFormatEnum::Uuid));
+    $store->complete($claim, new ReplayableResponseData(201, [], 'subject data'), $now);
 
     $eraser = app(HttpBasicsEraser::class);
     expect(fn () => $eraser->erase('123456', $userPublicId, HttpBasicsEraser::DELETE, organisationId: (string) Str::uuid()))

@@ -17,7 +17,7 @@ use Qiick\HttpBasics\Contracts\IdGeneratorContract;
 use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
 use Qiick\HttpBasics\RequestId\AssignRequestIdMiddleware;
 use Qiick\HttpBasics\RequestId\ConfigTrustedProxyDetector;
-use Qiick\HttpBasics\RequestId\RequestId;
+use Qiick\HttpBasics\RequestId\RequestIdData;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\Testing\AlwaysTrustedProxyDetector;
 use Qiick\HttpBasics\Testing\FixedIdGenerator;
@@ -56,7 +56,7 @@ afterEach(function (): void {
 });
 
 it('echoes a trusted inbound id on a successful response', function (): void {
-    $response = $this->get('/ping', [RequestId::HEADER => 'trusted-in-01']);
+    $response = $this->get('/ping', [RequestIdData::HEADER => 'trusted-in-01']);
 
     $response->assertOk();
     assertRequestIdEchoed($response->baseResponse, 'trusted-in-01');
@@ -70,7 +70,7 @@ it('echoes a generated id when inbound is absent', function (): void {
 });
 
 it('carries the request id on error responses', function (): void {
-    $response = $this->get('/boom', [RequestId::HEADER => 'error-id-01']);
+    $response = $this->get('/boom', [RequestIdData::HEADER => 'error-id-01']);
 
     $response->assertStatus(503);
     assertRequestIdEchoed($response->baseResponse, 'error-id-01');
@@ -152,7 +152,7 @@ it('replaces an untrusted inbound id when accept_from is trusted_proxy', functio
     $this->app->instance(TrustedProxyDetectorContract::class, new NeverTrustedProxyDetector);
     $this->app->forgetInstance(RequestIdResolver::class);
 
-    $response = $this->get('/ping', [RequestId::HEADER => 'spoofed-untrusted']);
+    $response = $this->get('/ping', [RequestIdData::HEADER => 'spoofed-untrusted']);
 
     $response->assertOk();
     assertRequestIdEchoed($response->baseResponse, 'mw-generated-id');
@@ -259,7 +259,7 @@ it('throws when the next middleware does not return a Symfony Response', functio
 });
 
 it('puts request_id into a log record via visible Context', function (): void {
-    $this->get('/ping', [RequestId::HEADER => 'log-id-0001']);
+    $this->get('/ping', [RequestIdData::HEADER => 'log-id-0001']);
 
     expect(Context::get(RequestIdResolver::VISIBLE_CONTEXT_KEY))->toBe('log-id-0001');
 

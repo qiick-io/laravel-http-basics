@@ -6,7 +6,7 @@ use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 
 /**
  * Race coverage: while the first owner still holds the store lock, a
@@ -19,7 +19,7 @@ use Qiick\HttpBasics\Idempotency\IdempotencyScope;
 it('keeps a concurrent claim in Conflict while the lock is held', function (): void {
     $repository = new Repository(new ArrayStore);
     $store = new CacheIdempotencyStore($repository, 3600, lockTtlSeconds: 2, staleAfterSeconds: 1);
-    $scope = new IdempotencyScope('bucket', 'POST', '/race');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/race');
     $key = '550e8400-e29b-41d4-a716-446655440401';
     $claimedAt = new DateTimeImmutable('2026-01-01T00:00:00Z');
 
@@ -34,7 +34,7 @@ it('allows stale takeover only after the lock is gone and stale_after elapses', 
     $repository = new Repository(new ArrayStore);
     $staleAfterSeconds = 1;
     $store = new CacheIdempotencyStore($repository, 3600, lockTtlSeconds: 2, staleAfterSeconds: $staleAfterSeconds);
-    $scope = new IdempotencyScope('bucket', 'POST', '/race');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/race');
     $key = '550e8400-e29b-41d4-a716-446655440402';
     $claimedAt = new DateTimeImmutable('2026-01-01T00:00:00Z');
 

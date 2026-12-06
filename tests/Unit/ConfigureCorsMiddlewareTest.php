@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Cors\AllowedOriginsResolverContract;
+use Qiick\HttpBasics\Contracts\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Cors\ConfigureCorsMiddleware;
 use Symfony\Component\HttpFoundation\Response;
 

@@ -3,18 +3,18 @@
 declare(strict_types=1);
 
 use Illuminate\Http\UploadedFile;
+use Qiick\HttpBasics\Contracts\MalwareScannerContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Testing\FixedIdGenerator;
 use Qiick\HttpBasics\Uploads\ArrayUploadPolicy;
 use Qiick\HttpBasics\Uploads\DetectedMimeExtension;
 use Qiick\HttpBasics\Uploads\FileNameSanitizer;
 use Qiick\HttpBasics\Uploads\HardFloor;
-use Qiick\HttpBasics\Uploads\MalwareScannerContract;
 use Qiick\HttpBasics\Uploads\MismatchModeEnum;
 use Qiick\HttpBasics\Uploads\NullMalwareScanner;
-use Qiick\HttpBasics\Uploads\SafeUpload;
+use Qiick\HttpBasics\Uploads\SafeUploadRule;
 use Qiick\HttpBasics\Uploads\ScanResultEnum;
-use Qiick\HttpBasics\Uploads\UploadPolicyContract;
-use Qiick\HttpBasics\Uploads\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Uploads\UploadRejectedException;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 
@@ -97,14 +97,15 @@ it('validates a png path and marks the scan as not_scanned', function (): void {
     expect($validated->extension)->toBe('png')
         ->and($validated->scan)->toBe(ScanResultEnum::NotScanned)
         ->and($validated->storageName)->toBe('upload-id-0001.png')
-        ->and($validated->sha256)->not->toBe('')
+        ->and($validated->contentDigest)->toBe(hash_file('sha256', $png))
+        ->and($validated->contentDigestAlgorithm)->toBe('sha256')
         ->and($validated->mimeDetector)->toBe('finfo');
 
     @unlink($png);
 });
 
 it('validates uploaded files through the public Laravel rule', function (): void {
-    $rule = new SafeUpload(app(UploadValidator::class), 'files');
+    $rule = new SafeUploadRule(app(UploadValidator::class), 'files');
     $messages = [];
     $fail = static function (string $message) use (&$messages): void {
         $messages[] = $message;
@@ -180,20 +181,10 @@ it('rejects infected and failed malware scans with dedicated codes', function ()
         {
             return ScanResultEnum::Infected;
         }
-
-        public function scanBytes(string $bytes): ScanResultEnum
-        {
-            return ScanResultEnum::Infected;
-        }
     };
     $failed = new class implements MalwareScannerContract
     {
         public function scanPath(string $absolutePath): ScanResultEnum
-        {
-            return ScanResultEnum::Failed;
-        }
-
-        public function scanBytes(string $bytes): ScanResultEnum
         {
             return ScanResultEnum::Failed;
         }

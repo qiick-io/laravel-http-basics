@@ -3,19 +3,19 @@
 declare(strict_types=1);
 
 use Illuminate\Http\Request;
+use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Security\CspModeEnum;
-use Qiick\HttpBasics\Security\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
-use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
+use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
 use Symfony\Component\HttpFoundation\Response;
 
 it('preserves the default API routes and honors an explicitly empty list', function (): void {
-    expect((new SecurityHeadersPolicy)->apiRoutePatterns)->toBe(['api/*', 'mcp', 'mcp/*'])
-        ->and((new SecurityHeadersPolicy(apiRoutePatterns: []))->apiRoutePatterns)->toBe([]);
+    expect((new SecurityHeadersPolicyData)->apiRoutePatterns)->toBe(['api/*', 'mcp', 'mcp/*'])
+        ->and((new SecurityHeadersPolicyData(apiRoutePatterns: []))->apiRoutePatterns)->toBe([]);
 });
 
 it('leaves HSTS and its extra flags off by default', function (): void {
-    $policy = new SecurityHeadersPolicy;
+    $policy = new SecurityHeadersPolicyData;
 
     expect($policy->hstsMaxAgeSeconds)->toBe(0)
         ->and($policy->shouldIncludeHstsSubdomains)->toBeFalse()
@@ -35,9 +35,9 @@ function makeSecurityBuilder(?CspPolicyBuilderContract $csp = null): SecurityHea
     return new SecurityHeaderBuilder($csp);
 }
 
-function makeSecurityPolicy(array $overrides = []): SecurityHeadersPolicy
+function makeSecurityPolicy(array $overrides = []): SecurityHeadersPolicyData
 {
-    return new SecurityHeadersPolicy(...array_merge([
+    return new SecurityHeadersPolicyData(...array_merge([
         'isEnabled' => true,
         'xFrameOptions' => 'DENY',
         'referrerPolicy' => 'strict-origin-when-cross-origin',

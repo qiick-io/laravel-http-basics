@@ -94,7 +94,7 @@ final class RequestIdPropagator
             return $request;
         }
 
-        return $request->withHeader(RequestId::HEADER, $headers[RequestId::HEADER]);
+        return $request->withHeader(RequestIdData::HEADER, $headers[RequestIdData::HEADER]);
     }
 
     private function hostIsAllowed(string $host, ?int $port): bool
@@ -129,7 +129,7 @@ final class RequestIdPropagator
     private function psrHasRequestId(RequestInterface $request): bool
     {
         foreach ($request->getHeaders() as $name => $values) {
-            if (strcasecmp($name, RequestId::HEADER) !== 0) {
+            if (strcasecmp($name, RequestIdData::HEADER) !== 0) {
                 continue;
             }
 
@@ -146,7 +146,7 @@ final class RequestIdPropagator
     private function psrWithoutRequestId(RequestInterface $request): RequestInterface
     {
         foreach (array_keys($request->getHeaders()) as $name) {
-            if (strcasecmp($name, RequestId::HEADER) === 0) {
+            if (strcasecmp($name, RequestIdData::HEADER) === 0) {
                 return $request->withoutHeader($name);
             }
         }

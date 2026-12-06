@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Uploads;
 
+use Qiick\HttpBasics\Contracts\UploadPolicyContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
+
 /**
  * @api Resolves UploadPolicyContract entries from `http-basics.uploads.contexts`.
  */

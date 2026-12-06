@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\Idempotency;
 /**
  * @api UTF-8 text/JSON response bytes safe to replay from the store.
  */
-final readonly class ReplayableResponse
+final readonly class ReplayableResponseData
 {
     /**
      * @param  array<string, string>  $headers

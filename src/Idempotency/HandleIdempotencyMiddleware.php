@@ -10,12 +10,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use JsonException;
 use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
-use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Errors\ErrorCodeEnum;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Qiick\HttpBasics\Locale\LocaleNegotiator;
-use Qiick\HttpBasics\RequestId\RequestId;
+use Qiick\HttpBasics\RequestId\RequestIdData;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -38,6 +38,12 @@ final class HandleIdempotencyMiddleware
 
     public const string ORGANISATION_ID_ATTRIBUTE = 'http_basics.organisation_id';
 
+    private const string ORGANISATION_BUCKET_PREFIX = 'v1:organisation:sha256:';
+
+    private const string HASHED_BUCKET_PREFIX = 'v1:sha256:';
+
+    private const int MAX_BUCKET_BYTES = 128;
+
     public function __construct(
         private IdempotencyStoreContract $store,
         private Fingerprinter $fingerprinter,
@@ -45,7 +51,7 @@ final class HandleIdempotencyMiddleware
         private CredentialBucketResolverContract $credentialBuckets,
         private AnonymousBucketResolver $anonymousBuckets,
         private bool $isAnonymousEnabled,
-        private ErrorRendererContract $errorRenderer,
+        private IdempotencyErrorRendererContract $errorRenderer,
         private ReplayHeaderSanitizer $headerSanitizer,
         private RequestIdResolver $requestIds,
         private ApiRouteClassifier $apiRoutes,
@@ -57,8 +63,9 @@ final class HandleIdempotencyMiddleware
         private int $maxResponseBytes,
         private int $defaultLockTtlSeconds,
         private int $defaultMaxHandlerSeconds,
-        private int $retryAfterSeconds,
+        private int $staleAfterSeconds,
         private ?string $replayHeaderName = self::DEFAULT_REPLAY_HEADER,
+        private ?string $subjectModel = null,
     ) {}
 
     public function handle(Request $request, Closure $next, string ...$options): Response
@@ -69,38 +76,14 @@ final class HandleIdempotencyMiddleware
             return $this->ensureResponse($next($request));
         }
 
-        if (! $parsed['isReplayable']) {
-            return $this->passThroughWithoutReplay($request, $next, $parsed['isKeyRequired']);
-        }
-
-        return $this->handleReplayableRequest($request, $next, $parsed);
-    }
-
-    /**
-     * A non-replayable route may still require a well-formed key for the audit trail.
-     *
-     * @param  Closure(Request): mixed  $next
-     */
-    private function passThroughWithoutReplay(Request $request, Closure $next, bool $isKeyRequired): Response
-    {
-        $key = $this->headerValue($request);
-
-        if ($isKeyRequired && ($key === null || ! $this->keyValidator->isValid($key))) {
-            return $this->reject(
-                $request,
-                $key === null ? ErrorCodeEnum::IdempotencyKeyRequired : ErrorCodeEnum::IdempotencyKeyInvalid,
-                400,
-            );
-        }
-
-        return $this->ensureResponse($next($request));
+        return $this->handleClaimedRequest($request, $next, $parsed);
     }
 
     /**
      * @param  Closure(Request): mixed  $next
      * @param  array{isKeyRequired: bool, isReplayable: bool, maxHandlerSeconds: int}  $parsedOptions
      */
-    private function handleReplayableRequest(Request $request, Closure $next, array $parsedOptions): Response
+    private function handleClaimedRequest(Request $request, Closure $next, array $parsedOptions): Response
     {
         $headerValue = $this->headerValue($request);
 
@@ -127,20 +110,24 @@ final class HandleIdempotencyMiddleware
             return $this->unavailable($request);
         }
 
+        $organisationId = $this->organisationId($request);
+        $bucket = $organisationId === null
+            ? $bucket
+            : self::ORGANISATION_BUCKET_PREFIX.hash('sha256', $organisationId."\n".$bucket);
         $fingerprint = $this->validatedFingerprint($request, $bucket);
 
         if ($fingerprint instanceof Response) {
             return $fingerprint;
         }
 
-        $scope = new IdempotencyScope($bucket, $request->getMethod(), $request->getPathInfo());
-        $claim = $this->claimKey($request, $scope, $key, $fingerprint, $this->claimContext($request));
+        $scope = new IdempotencyScopeData($bucket, $request->getMethod(), $request->getPathInfo());
+        $claim = $this->claimKey($request, $scope, $key, $fingerprint, $this->claimContext($request, $organisationId));
 
         if ($claim instanceof Response) {
             return $claim;
         }
 
-        return $this->resolveClaimOutcome($request, $next, $claim, $parsedOptions['maxHandlerSeconds']);
+        return $this->resolveClaimOutcome($request, $next, $claim, $parsedOptions['maxHandlerSeconds'], $parsedOptions['isReplayable']);
     }
 
     /** A body the fingerprint cannot read is a rejection, except for size, which stays a 413. */
@@ -161,26 +148,24 @@ final class HandleIdempotencyMiddleware
     }
 
     /** The audit context is built only after every cheap rejection has passed. */
-    private function claimContext(Request $request): IdempotencyContext
+    private function claimContext(Request $request, ?string $organisationId): IdempotencyContextData
     {
-        $organisationId = $request->attributes->getString(self::ORGANISATION_ID_ATTRIBUTE);
-
-        return new IdempotencyContext(
+        return new IdempotencyContextData(
             $this->keyValidator->format(),
             requestId: $this->storableRequestId(),
             credentialPublicId: $this->credentialPublicId($request),
             userId: $this->authenticatedUserId($request),
-            organisationId: $organisationId === '' ? null : $organisationId,
+            organisationId: $organisationId,
         );
     }
 
     private function claimKey(
         Request $request,
-        IdempotencyScope $scope,
+        IdempotencyScopeData $scope,
         string $key,
         string $fingerprint,
-        IdempotencyContext $context,
-    ): IdempotencyClaim|Response {
+        IdempotencyContextData $context,
+    ): IdempotencyClaimData|Response {
         try {
             return $this->store->claim($scope, $key, $fingerprint, new \DateTimeImmutable, $context);
         } catch (IdempotencyStoreException) {
@@ -194,11 +179,14 @@ final class HandleIdempotencyMiddleware
     private function resolveClaimOutcome(
         Request $request,
         Closure $next,
-        IdempotencyClaim $claim,
+        IdempotencyClaimData $claim,
         int $maxHandlerSeconds,
+        bool $isReplayable,
     ): Response {
         return match ($claim->outcome) {
-            ClaimOutcomeEnum::Replay => $this->replayResponse($request, $claim->replay),
+            ClaimOutcomeEnum::Replay => $isReplayable
+                ? $this->replayResponse($request, $claim->replay)
+                : $this->reject($request, ErrorCodeEnum::IdempotencyNotReplayable, 409),
             ClaimOutcomeEnum::Mismatch => $this->reject($request, ErrorCodeEnum::IdempotencyPayloadMismatch, 422),
             ClaimOutcomeEnum::Conflict => $this->reject(
                 $request,
@@ -208,7 +196,7 @@ final class HandleIdempotencyMiddleware
                 ['Retry-After' => (string) $this->defaultLockTtlSeconds],
             ),
             ClaimOutcomeEnum::NotReplayable => $this->reject($request, ErrorCodeEnum::IdempotencyNotReplayable, 409),
-            ClaimOutcomeEnum::New => $this->executeOnce($request, $next, $claim, $maxHandlerSeconds),
+            ClaimOutcomeEnum::New => $this->executeOnce($request, $next, $claim, $maxHandlerSeconds, $isReplayable),
         };
     }
 
@@ -267,6 +255,10 @@ final class HandleIdempotencyMiddleware
             throw new \InvalidArgumentException(
                 'max_handler_seconds must be less than the store lock TTL (http-basics.idempotency.lock_ttl_seconds).',
             );
+        }
+
+        if ($maxHandlerSeconds > $this->staleAfterSeconds) {
+            throw new \InvalidArgumentException('max_handler_seconds must not exceed http-basics.idempotency.stale_after_seconds.');
         }
 
         return [
@@ -334,27 +326,46 @@ final class HandleIdempotencyMiddleware
     {
         $requestId = $this->requestIds->current()?->value;
 
-        return $requestId !== null && preg_match(RequestId::PATTERN, $requestId) === 1 ? $requestId : null;
+        return $requestId !== null && preg_match(RequestIdData::PATTERN, $requestId) === 1 ? $requestId : null;
     }
 
-    /** Laravel's user resolver is server-side. Machine credentials may have no user. */
+    /** The fleet eraser's user id belongs to one configured subject model. */
     private function authenticatedUserId(Request $request): ?string
     {
         $user = $request->user();
-        $userId = $user instanceof Authenticatable ? $user->getAuthIdentifier() : null;
+        $userId = $user instanceof Authenticatable && $user::class === $this->subjectModel
+            ? $user->getAuthIdentifier()
+            : null;
 
         return is_int($userId) || is_string($userId) ? (string) $userId : null;
     }
 
-    /**
-     * A bucket over 128 characters from a product resolver is stored as its SHA-256,
-     * which keeps it unique, never truncated, and short enough for cache keys. The
-     * `sha256:` tag names the digest and is pinned (docs/stored-formats.md): a new
-     * digest must still look up this form until every claim of the old release expires.
-     */
+    /** Trusted wiring supplies an immutable UUID, which also enters the key namespace. */
+    private function organisationId(Request $request): ?string
+    {
+        $organisationId = $request->attributes->get(self::ORGANISATION_ID_ATTRIBUTE);
+
+        if ($organisationId === null) {
+            return null;
+        }
+
+        if (! is_string($organisationId) || ! Str::isUuid($organisationId)) {
+            throw new \InvalidArgumentException('The organisation id must be a UUID.');
+        }
+
+        return strtolower($organisationId);
+    }
+
+    /** Keeps opaque credential buckets out of the namespaces reserved for generated buckets. */
     private function storableBucket(string $bucket): string
     {
-        return strlen($bucket) > 128 ? 'sha256:'.hash('sha256', $bucket) : $bucket;
+        $isReserved = str_starts_with($bucket, self::ORGANISATION_BUCKET_PREFIX)
+            || str_starts_with($bucket, self::HASHED_BUCKET_PREFIX)
+            || str_starts_with($bucket, AnonymousBucketResolver::BUCKET_PREFIX);
+
+        return $isReserved || strlen($bucket) > self::MAX_BUCKET_BYTES
+            ? self::HASHED_BUCKET_PREFIX.hash('sha256', $bucket)
+            : $bucket;
     }
 
     private function resolveBucket(Request $request): ?string
@@ -388,8 +399,9 @@ final class HandleIdempotencyMiddleware
     private function executeOnce(
         Request $request,
         Closure $next,
-        IdempotencyClaim $claim,
+        IdempotencyClaimData $claim,
         int $maxHandlerSeconds,
+        bool $isReplayable,
     ): Response {
         $startedAt = hrtime(true);
 
@@ -414,15 +426,20 @@ final class HandleIdempotencyMiddleware
             }
 
             $body = $response->getContent();
+            $status = $response->getStatusCode();
 
-            if ($body === false || ! $this->isStorable($response, $body)) {
-                $this->abandon($claim);
+            if (! $isReplayable || $body === false || ! $this->isStorable($response, $body)) {
+                if ($status >= 200 && $status < 400) {
+                    // The operation may already have side effects. Keep only the claim.
+                    $this->store->sealUnreplayable($claim, new \DateTimeImmutable);
+                } else {
+                    $this->abandon($claim);
+                }
 
                 return $response;
             }
 
-            // Oversize: seal completed-without-body so retries get 409 and never
-            // re-run the handler; the first client still receives its response (Q3).
+            // Oversize: first client receives the response, retries meet the seal.
             if (strlen($body) > $this->maxResponseBytes) {
                 $this->store->sealUnreplayable($claim, new \DateTimeImmutable);
 
@@ -430,7 +447,7 @@ final class HandleIdempotencyMiddleware
             }
 
             $headers = $this->headerSanitizer->extract($response);
-            $replay = new ReplayableResponse($response->getStatusCode(), $headers, $body);
+            $replay = new ReplayableResponseData($response->getStatusCode(), $headers, $body);
 
             // complete() seals unreplayable on persistence failure before throwing.
             $this->store->complete($claim, $replay, new \DateTimeImmutable);
@@ -457,7 +474,7 @@ final class HandleIdempotencyMiddleware
         return ($status >= 200 && $status < 300) || ($status >= 400 && $status < 500 && $status !== 429);
     }
 
-    private function replayResponse(Request $request, ?ReplayableResponse $replay): Response
+    private function replayResponse(Request $request, ?ReplayableResponseData $replay): Response
     {
         if ($replay === null) {
             return $this->unavailable($request);
@@ -467,7 +484,7 @@ final class HandleIdempotencyMiddleware
         $current = $this->requestIds->current();
 
         if ($current !== null) {
-            $headers[RequestId::HEADER] = $current->value;
+            $headers[RequestIdData::HEADER] = $current->value;
         }
 
         // Empty name disables the header the same as null.
@@ -483,7 +500,7 @@ final class HandleIdempotencyMiddleware
      */
     private function reject(Request $request, ErrorCodeEnum $code, int $status, array $headers = []): Response
     {
-        $rejection = new IdempotencyRejection($code, $status, $headers);
+        $rejection = new IdempotencyRejectionException($code, $status, $headers);
 
         return $this->errorRenderer->render($rejection, $request);
     }
@@ -492,7 +509,7 @@ final class HandleIdempotencyMiddleware
      * Best effort: the key goes stale on its own, and a store failure here must never
      * replace the handler's response or hide its exception.
      */
-    private function abandon(IdempotencyClaim $claim): void
+    private function abandon(IdempotencyClaimData $claim): void
     {
         try {
             $this->store->abandon($claim, new \DateTimeImmutable);
@@ -507,7 +524,7 @@ final class HandleIdempotencyMiddleware
             $request,
             ErrorCodeEnum::IdempotencyUnavailable,
             503,
-            ['Retry-After' => (string) $this->retryAfterSeconds],
+            ['Retry-After' => (string) $this->staleAfterSeconds],
         );
     }
 

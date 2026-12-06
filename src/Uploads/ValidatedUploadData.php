@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\Uploads;
 /**
  * @api Result of a successful upload floor validation (products persist this).
  */
-final readonly class ValidatedUpload
+final readonly class ValidatedUploadData
 {
     /**
      * @param  array<string, mixed>  $metadata
@@ -23,7 +23,8 @@ final readonly class ValidatedUpload
         public string $mimeDetector,
         public string $mimeDetectorVersion,
         public int $sizeBytes,
-        public string $sha256,
+        public string $contentDigest,
+        public string $contentDigestAlgorithm,
         public ScanResultEnum $scan,
         public array $metadata = [],
     ) {}

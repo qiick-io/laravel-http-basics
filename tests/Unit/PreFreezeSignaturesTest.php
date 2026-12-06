@@ -6,11 +6,11 @@ declare(strict_types=1);
  * Public signatures settled before the 1.0 freeze (issue #34).
  */
 
-use Qiick\HttpBasics\Idempotency\IdempotencyClaim;
+use Qiick\HttpBasics\Idempotency\IdempotencyClaimData;
 use Qiick\HttpBasics\Uploads\UploadRejectedException;
 
 it('types the claim lease as a nullable string', function (): void {
-    $lease = (new ReflectionProperty(IdempotencyClaim::class, 'lease'))->getType();
+    $lease = (new ReflectionProperty(IdempotencyClaimData::class, 'lease'))->getType();
 
     expect((string) $lease)->toBe('?string');
 });

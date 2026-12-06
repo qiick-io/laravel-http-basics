@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Contracts;
 
 use DateTimeImmutable;
-use Qiick\HttpBasics\Idempotency\IdempotencyClaim;
-use Qiick\HttpBasics\Idempotency\IdempotencyContext;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
+use Qiick\HttpBasics\Idempotency\IdempotencyClaimData;
+use Qiick\HttpBasics\Idempotency\IdempotencyContextData;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
-use Qiick\HttpBasics\Idempotency\ReplayableResponse;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 
 /**
  * @api Persists idempotency markers, leases and completed replay payloads.
@@ -21,12 +21,12 @@ interface IdempotencyStoreContract
      * it never changes the claim outcome.
      */
     public function claim(
-        IdempotencyScope $scope,
+        IdempotencyScopeData $scope,
         string $key,
         string $fingerprint,
         DateTimeImmutable $now,
-        IdempotencyContext $context,
-    ): IdempotencyClaim;
+        IdempotencyContextData $context,
+    ): IdempotencyClaimData;
 
     /**
      * Writes the completed record only when the claim lease still matches.
@@ -37,8 +37,8 @@ interface IdempotencyStoreContract
      *                                   re-execute the handler).
      */
     public function complete(
-        IdempotencyClaim $claim,
-        ReplayableResponse $response,
+        IdempotencyClaimData $claim,
+        ReplayableResponseData $response,
         DateTimeImmutable $now,
     ): void;
 
@@ -48,10 +48,10 @@ interface IdempotencyStoreContract
      *
      * @throws IdempotencyStoreException When the lease is missing or mismatched.
      */
-    public function sealUnreplayable(IdempotencyClaim $claim, DateTimeImmutable $now): void;
+    public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void;
 
     /**
      * Drops an in-progress marker when the lease matches (handler failure / abandon).
      */
-    public function abandon(IdempotencyClaim $claim, DateTimeImmutable $now): void;
+    public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void;
 }

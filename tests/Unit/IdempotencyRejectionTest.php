@@ -3,13 +3,13 @@
 declare(strict_types=1);
 
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Errors\ErrorCodeEnum;
-use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
-use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
+use Qiick\HttpBasics\Errors\JsonErrorRenderer;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 
 it('exposes stable error codes and renders fleet json with retry after', function (): void {
-    $rejection = new IdempotencyRejection(
+    $rejection = new IdempotencyRejectionException(
         ErrorCodeEnum::IdempotencyInProgress,
         409,
         ['Retry-After' => '30'],
@@ -25,11 +25,11 @@ it('exposes stable error codes and renders fleet json with retry after', functio
 });
 
 it('translates refusal messages while keeping the error code stable', function (): void {
-    $rejection = new IdempotencyRejection(ErrorCodeEnum::IdempotencyKeyRequired, 400);
+    $rejection = new IdempotencyRejectionException(ErrorCodeEnum::IdempotencyKeyRequired, 400);
     $request = Request::create('/api/widgets', 'POST');
     $request->setLocale('it');
 
-    $response = app(ErrorRendererContract::class)->render($rejection, $request);
+    $response = app(IdempotencyErrorRendererContract::class)->render($rejection, $request);
 
     expect($response->getData(true)['error'])->toBe('idempotency_key_required')
         ->and($response->getData(true)['message'])->toBe('L\'header Idempotency-Key è obbligatorio.');

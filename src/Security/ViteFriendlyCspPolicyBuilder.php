@@ -6,6 +6,8 @@ namespace Qiick\HttpBasics\Security;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Vite;
+use Qiick\HttpBasics\Contracts\CspNonceProviderContract;
+use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
 
 /**
  * @api Default CSP for Vite + Echo/Reverb style apps: `'self'` with pragmatic

@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Qiick\HttpBasics\Testing;
+namespace Qiick\HttpBasics\Tests\Support;
 
 use DateTimeImmutable;
 
 /**
- * @api Fixed wall clock for idempotency stale/takeover tests.
+ * Test-only Fixed wall clock for idempotency stale/takeover tests.
  */
 final class FixedClock
 {

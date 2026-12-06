@@ -11,14 +11,14 @@ declare(strict_types=1);
 use Illuminate\Cache\ArrayStore;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
-use Qiick\HttpBasics\Idempotency\IdempotencyClaim;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
+use Qiick\HttpBasics\Idempotency\IdempotencyClaimData;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
-use Qiick\HttpBasics\Idempotency\ReplayableResponse;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 use Qiick\HttpBasics\Tests\Support\FaultyCacheRepository;
 
 /**
- * @return array{CacheIdempotencyStore, FaultyCacheRepository, IdempotencyScope}
+ * @return array{CacheIdempotencyStore, FaultyCacheRepository, IdempotencyScopeData}
  */
 function outageCacheStore(): array
 {
@@ -27,11 +27,11 @@ function outageCacheStore(): array
     return [
         new CacheIdempotencyStore($repository, ttlSeconds: 3600, lockTtlSeconds: 30, staleAfterSeconds: 5),
         $repository,
-        new IdempotencyScope('bucket-a', 'POST', '/items'),
+        new IdempotencyScopeData('bucket-a', 'POST', '/items'),
     ];
 }
 
-function isLockFree(FaultyCacheRepository $repository, IdempotencyScope $scope, string $key): bool
+function isLockFree(FaultyCacheRepository $repository, IdempotencyScopeData $scope, string $key): bool
 {
     return $repository->getStore()->lock($scope->cacheKey($key).':lock', 1, 'probe')->get();
 }
@@ -66,7 +66,7 @@ it('turns a failed record read in complete() and sealUnreplayable() into a store
     $claim = $store->claim($scope, 'k', 'fp', $now, idempotencyContext());
     $repository->isGetThrowing = true;
 
-    expect(fn () => $store->complete($claim, new ReplayableResponse(201, [], 'ok'), $now))->toThrow(IdempotencyStoreException::class)
+    expect(fn () => $store->complete($claim, new ReplayableResponseData(201, [], 'ok'), $now))->toThrow(IdempotencyStoreException::class)
         ->and(fn () => $store->sealUnreplayable($claim, $now))->toThrow(IdempotencyStoreException::class);
 });
 
@@ -98,7 +98,7 @@ it('leaves a foreign marker and its lock alone on abandon', function (): void {
     $now = new DateTimeImmutable;
     $store->claim($scope, 'k', 'fp', $now, idempotencyContext());
 
-    $store->abandon(new IdempotencyClaim(ClaimOutcomeEnum::New, null, 'someone-else', $scope, 'k'), $now);
+    $store->abandon(new IdempotencyClaimData(ClaimOutcomeEnum::New, null, 'someone-else', $scope, 'k'), $now);
 
     expect($repository->get($scope->cacheKey('k')))->toBeArray()
         ->and(isLockFree($repository, $scope, 'k'))->toBeFalse();

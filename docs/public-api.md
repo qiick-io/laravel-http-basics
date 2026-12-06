@@ -12,17 +12,25 @@ case names and backing values (backing values are wire values).
 
 ### `Qiick\HttpBasics\Contracts`
 
+- `AllowedOriginsResolverContract` (interface)
 - `CredentialBucketResolverContract` (interface)
+- `CspNonceProviderContract` (interface)
+- `CspPolicyBuilderContract` (interface)
 - `DefaultLocaleResolverContract` (interface)
-- `ErrorRendererContract` (interface)
+- `ErrorCodeResolverContract` (interface)
+- `ExceptionRespondBinderContract` (interface)
 - `IdGeneratorContract` (interface)
+- `IdempotencyErrorRendererContract` (interface)
 - `IdempotencyStoreContract` (interface)
+- `MalwareScannerContract` (interface)
+- `ProblemInstanceResolverContract` (interface)
 - `SupportedLocalesContract` (interface)
 - `TrustedProxyDetectorContract` (interface)
+- `UploadPolicyContract` (interface)
+- `UploadPolicyResolverContract` (interface)
 
 ### `Qiick\HttpBasics\Cors`
 
-- `AllowedOriginsResolverContract` (interface)
 - `ConfigureCorsMiddleware` (class)
 - `CorsConfigValidator` (class)
 - `CorsHeaderCatalog` (class)
@@ -31,7 +39,7 @@ case names and backing values (backing values are wire values).
 
 ### `Qiick\HttpBasics\Erasure`
 
-- `ErasureReport` (class)
+- `ErasureReportData` (class)
 - `HttpBasicsEraser` (class)
 - `OrganisationScopeUnsupportedException` (class)
 
@@ -39,13 +47,11 @@ case names and backing values (backing values are wire values).
 
 - `ErrorCodeEnum` (enum)
 - `ErrorCodeAugmenter` (class)
-- `ErrorCodeResolverContract` (interface)
 - `ExceptionErrorCodeAugmenter` (class)
-- `ExceptionRespondBinderContract` (interface)
 - `FrameworkErrorCodeResolver` (class)
 - `ApiRouteJson` (class)
+- `JsonErrorRenderer` (class)
 - `ProblemDetailsErrorRenderer` (class)
-- `ProblemInstanceResolverContract` (interface)
 
 ### `Qiick\HttpBasics\Events`
 
@@ -62,20 +68,19 @@ case names and backing values (backing values are wire values).
 - `ClaimOutcomeEnum` (enum)
 - `DatabaseIdempotencyStore` (class)
 - `Fingerprinter` (class)
-- `JsonErrorRenderer` (class)
 - `HandleIdempotencyMiddleware` (class)
-- `IdempotencyClaim` (class)
-- `IdempotencyContext` (class)
+- `IdempotencyClaimData` (class)
+- `IdempotencyContextData` (class)
 - `IdempotencyKeyFormatEnum` (enum)
 - `IdempotencyKeyValidator` (class)
 - `IdempotencyRecord` (class)
-- `IdempotencyRejection` (class)
-- `IdempotencyScope` (class)
+- `IdempotencyRejectionException` (class)
+- `IdempotencyScopeData` (class)
 - `IdempotencyStoreException` (class)
 - `NullCredentialBucketResolver` (class)
 - `PayloadTooLargeException` (class)
 - `ReplayHeaderSanitizer` (class)
-- `ReplayableResponse` (class)
+- `ReplayableResponseData` (class)
 
 ### `Qiick\HttpBasics\Laravel`
 
@@ -84,7 +89,7 @@ case names and backing values (backing values are wire values).
 ### `Qiick\HttpBasics\Locale`
 
 - `LocaleNegotiator` (class)
-- `LocaleResolution` (class)
+- `LocaleResolutionData` (class)
 - `LocaleSourceEnum` (enum)
 - `ApiRouteClassifier` (class)
 - `SetLocaleMiddleware` (class)
@@ -92,7 +97,7 @@ case names and backing values (backing values are wire values).
 ### `Qiick\HttpBasics\RequestId`
 
 - `AssignRequestIdMiddleware` (class)
-- `RequestId` (class)
+- `RequestIdData` (class)
 - `RequestIdAcceptFromEnum` (enum)
 - `RequestIdPropagator` (class)
 - `RequestIdResolver` (class)
@@ -101,11 +106,9 @@ case names and backing values (backing values are wire values).
 ### `Qiick\HttpBasics\Security`
 
 - `CspModeEnum` (enum)
-- `CspNonceProviderContract` (interface)
-- `CspPolicyBuilderContract` (interface)
 - `RequestCspNonceProvider` (class)
 - `SecurityHeaderBuilder` (class)
-- `SecurityHeadersPolicy` (class)
+- `SecurityHeadersPolicyData` (class)
 - `SetSecurityHeadersMiddleware` (class)
 - `StrictCspPolicyBuilder` (class)
 - `ViteFriendlyCspPolicyBuilder` (class)
@@ -115,7 +118,6 @@ case names and backing values (backing values are wire values).
 - `AlwaysTrustedProxyDetector` (class)
 - `ArraySupportedLocales` (class)
 - `FakeCredentialBucketResolver` (class)
-- `FixedClock` (class)
 - `FixedDefaultLocaleResolver` (class)
 - `FixedIdGenerator` (class)
 - `InMemoryIdempotencyStore` (class)
@@ -128,16 +130,13 @@ case names and backing values (backing values are wire values).
 - `DetectedMimeExtension` (class)
 - `FileNameSanitizer` (class)
 - `HardFloor` (class)
-- `MalwareScannerContract` (interface)
 - `MismatchModeEnum` (enum)
 - `NullMalwareScanner` (class)
-- `SafeUpload` (class)
+- `SafeUploadRule` (class)
 - `ScanResultEnum` (enum)
-- `UploadPolicyContract` (interface)
-- `UploadPolicyResolverContract` (interface)
 - `UploadRejectedException` (class)
 - `UploadValidator` (class)
-- `ValidatedUpload` (class)
+- `ValidatedUploadData` (class)
 
 ### Testing functions (`Qiick\HttpBasics\Testing`)
 
@@ -158,6 +157,8 @@ and environment variables in `UPGRADING.md` are not read.
 
 ## Config keys
 
+- `api_routes` shares route patterns across locale, errors, idempotency and security headers.
+
 Every key below sits under `http-basics.` in `config/http-basics.php`; the published
 file documents each one.
 
@@ -172,7 +173,6 @@ file documents each one.
 - `request_id.trust_wildcard_proxies`
 - `request_id.outbound.allowed_hosts`
 - `locale.supported`
-- `locale.api_routes`
 - `locale.cookie`
 - `locale.fallback`
 - `locale.max_header_bytes`
@@ -196,6 +196,7 @@ file documents each one.
 - `idempotency.schedule`
 - `idempotency.cache_store`
 - `idempotency.database.connection`
+- `idempotency.database.subject_model`
 - `idempotency.ttl_seconds`
 - `idempotency.lock_ttl_seconds`
 - `idempotency.max_handler_seconds`
@@ -295,7 +296,7 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 
 ## Events
 
-`Qiick\HttpBasics\Events\SubjectErasedEvent` carries an `ErasureReport` with
+`Qiick\HttpBasics\Events\SubjectErasedEvent` carries an `ErasureReportData` with
 counts and retention reasons. The eraser dispatches it after a successful real
 run and after the transaction commits when a transaction is active. Dry runs
 only return the report.
@@ -315,7 +316,7 @@ public function export(
 ```
 
 The result is JSON-encodable and keyed by the same stores as
-`ErasureReport::toArray()`:
+`ErasureReportData::toArray()`:
 
 ```json
 {
@@ -328,8 +329,7 @@ The result is JSON-encodable and keyed by the same stores as
         "user_id": "123456",
         "organisation_id": null,
         "credential_public_id": null,
-        "bucket_version": 1,
-        "key_format": "uuid",
+            "key_format": "uuid",
         "method": "POST",
         "path": "/items",
         "fingerprint_version": 2,

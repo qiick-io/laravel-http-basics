@@ -10,12 +10,12 @@ declare(strict_types=1);
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Vite;
+use Qiick\HttpBasics\Contracts\CspNonceProviderContract;
+use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
-use Qiick\HttpBasics\Security\CspNonceProviderContract;
-use Qiick\HttpBasics\Security\CspPolicyBuilderContract;
 use Qiick\HttpBasics\Security\RequestCspNonceProvider;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
-use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
+use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
 use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
 use Qiick\HttpBasics\Security\StrictCspPolicyBuilder;
 use Qiick\HttpBasics\Security\ViteFriendlyCspPolicyBuilder;
@@ -97,7 +97,7 @@ it('hands the request nonce to Vite and sends it in the CSP when nonces are on',
     $nonces = new RequestCspNonceProvider;
     $middleware = new SetSecurityHeadersMiddleware(
         new SecurityHeaderBuilder(new ViteFriendlyCspPolicyBuilder($nonces)),
-        new SecurityHeadersPolicy(shouldIssueCspNonce: true),
+        new SecurityHeadersPolicyData(shouldIssueCspNonce: true),
         $nonces,
     );
     $request = Request::create('/dashboard');
@@ -122,7 +122,7 @@ it('leaves Vite alone when nonces are off', function (): void {
     Vite::swap($vite);
     $middleware = new SetSecurityHeadersMiddleware(
         new SecurityHeaderBuilder(new ViteFriendlyCspPolicyBuilder),
-        new SecurityHeadersPolicy,
+        new SecurityHeadersPolicyData,
         new RequestCspNonceProvider,
     );
 
@@ -141,7 +141,7 @@ it('still answers when no Vite is bound', function (): void {
     $nonces = new RequestCspNonceProvider;
     $middleware = new SetSecurityHeadersMiddleware(
         new SecurityHeaderBuilder(new ViteFriendlyCspPolicyBuilder($nonces)),
-        new SecurityHeadersPolicy(shouldIssueCspNonce: true),
+        new SecurityHeadersPolicyData(shouldIssueCspNonce: true),
         $nonces,
     );
 
@@ -155,7 +155,7 @@ it('wires nonces and script hashes from config', function (): void {
     ]);
     $request = Request::create('/');
 
-    expect(app(SecurityHeadersPolicy::class)->shouldIssueCspNonce)->toBeTrue()
+    expect(app(SecurityHeadersPolicyData::class)->shouldIssueCspNonce)->toBeTrue()
         ->and(scriptSourceOf(app(CspPolicyBuilderContract::class)->build($request)))
         ->toBe("'self' 'nonce-".app(CspNonceProviderContract::class)->nonceFor($request)."' 'strict-dynamic' 'sha256-AbC+/9=' 'unsafe-inline'");
 });
@@ -171,7 +171,7 @@ it('refuses a script hash that is not a CSP hash source, at boot', function (str
 })->with(['md5-abc', "sha256-abc' 'unsafe-eval", 'sha256-']);
 
 it('refuses a handler that does not return a Symfony response', function (): void {
-    $middleware = new SetSecurityHeadersMiddleware(new SecurityHeaderBuilder(new ViteFriendlyCspPolicyBuilder), new SecurityHeadersPolicy);
+    $middleware = new SetSecurityHeadersMiddleware(new SecurityHeaderBuilder(new ViteFriendlyCspPolicyBuilder), new SecurityHeadersPolicyData);
 
     expect(fn () => $middleware->handle(Request::create('/'), static fn (): string => 'not a response'))
         ->toThrow(UnexpectedValueException::class);

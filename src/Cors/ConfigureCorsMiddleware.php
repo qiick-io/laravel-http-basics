@@ -6,6 +6,7 @@ namespace Qiick\HttpBasics\Cors;
 
 use Closure;
 use Illuminate\Http\Request;
+use Qiick\HttpBasics\Contracts\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Http\VaryHeaderMerger;
 use Symfony\Component\HttpFoundation\Response;
 

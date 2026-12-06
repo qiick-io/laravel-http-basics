@@ -6,7 +6,7 @@ namespace Qiick\HttpBasics\Contracts;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 
 /**
  * @api Renders fleet-shaped JSON for idempotency refusals.
@@ -14,7 +14,7 @@ use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
  * Receives the Request so renderers can translate `message` for the active
  * locale. The stable `error` code is never translated.
  */
-interface ErrorRendererContract
+interface IdempotencyErrorRendererContract
 {
-    public function render(IdempotencyRejection $rejection, Request $request): JsonResponse;
+    public function render(IdempotencyRejectionException $rejection, Request $request): JsonResponse;
 }

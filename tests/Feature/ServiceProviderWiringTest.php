@@ -13,21 +13,23 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\ServiceProvider;
 use Qiick\HttpBasics\Contracts\DefaultLocaleResolverContract;
-use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
+use Qiick\HttpBasics\Contracts\MalwareScannerContract;
+use Qiick\HttpBasics\Contracts\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Contracts\SupportedLocalesContract;
 use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
+use Qiick\HttpBasics\Errors\JsonErrorRenderer;
 use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
-use Qiick\HttpBasics\Errors\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Idempotency\AnonymousBucketResolver;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
-use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
 use Qiick\HttpBasics\Idempotency\ReplayHeaderSanitizer;
 use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
@@ -36,10 +38,8 @@ use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\RequestId\RequestIdPropagator;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\Security\CspModeEnum;
-use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
-use Qiick\HttpBasics\Uploads\MalwareScannerContract;
+use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
 use Qiick\HttpBasics\Uploads\ScanResultEnum;
-use Qiick\HttpBasics\Uploads\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 
 it('wires the request-id services from config', function (): void {
@@ -72,7 +72,7 @@ it('refuses an unknown accept_from', function (mixed $acceptFrom): void {
 it('wires locale negotiation from config', function (): void {
     config([
         'http-basics.locale.supported' => ['it', 'en'],
-        'http-basics.locale.api_routes' => ['v1/*'],
+        'http-basics.api_routes' => ['v1/*'],
         'http-basics.locale.cookie' => 'lang',
         'http-basics.locale.fallback' => 'it',
         'http-basics.locale.max_header_bytes' => 512,
@@ -130,10 +130,10 @@ it('wires the security headers policy from config', function (): void {
         'http-basics.security.hsts.include_subdomains' => true,
         'http-basics.security.hsts.preload' => true,
         'http-basics.security.baseline_on_api_routes' => false,
-        'http-basics.locale.api_routes' => ['v1/*'],
+        'http-basics.api_routes' => ['v1/*'],
     ]);
 
-    expect(app(SecurityHeadersPolicy::class))->toEqual(new SecurityHeadersPolicy(
+    expect(app(SecurityHeadersPolicyData::class))->toEqual(new SecurityHeadersPolicyData(
         isEnabled: false,
         xFrameOptions: 'SAMEORIGIN',
         referrerPolicy: 'no-referrer',
@@ -153,7 +153,7 @@ it('wires the security headers policy from config', function (): void {
 it('refuses an unknown CSP mode', function (mixed $mode): void {
     config(['http-basics.security.csp.mode' => $mode]);
 
-    expect(fn () => app(SecurityHeadersPolicy::class))
+    expect(fn () => app(SecurityHeadersPolicyData::class))
         ->toThrow(InvalidArgumentException::class, 'http-basics.security.csp.mode must be enforce, report-only, off, or both.');
 })->with(['unknown' => ['loud'], 'null' => [null]]);
 
@@ -197,7 +197,7 @@ it('treats unusable secrets and upload maps as empty', function (): void {
 it('picks the error renderer and the augmenter mode from errors.format', function (string $format, string $renderer, bool $hasProblemDetails): void {
     config(['http-basics.errors.format' => $format, 'http-basics.errors.problem_type_base_uri' => 'https://errors.test/']);
 
-    expect(app(ErrorRendererContract::class))->toBeInstanceOf($renderer)
+    expect(app(IdempotencyErrorRendererContract::class))->toBeInstanceOf($renderer)
         ->and(wiredProperty(app(ExceptionErrorCodeAugmenter::class), 'problemDetails') !== null)->toBe($hasProblemDetails)
         ->and(wiredProperty(app(ExceptionErrorCodeAugmenter::class), 'apiRoutes'))->toBe(app(ApiRouteClassifier::class))
         ->and(wiredProperty(app(ProblemDetailsErrorRenderer::class), 'problemTypeBaseUri'))->toBe('https://errors.test/')
@@ -301,7 +301,7 @@ it('wires the idempotency middleware from config', function (): void {
         ->and(wiredProperty($middleware, 'keyValidator'))->toBe(app(IdempotencyKeyValidator::class))
         ->and(wiredProperty($middleware, 'anonymousBuckets'))->toBe(app(AnonymousBucketResolver::class))
         ->and(wiredProperty($middleware, 'isAnonymousEnabled'))->toBeTrue()
-        ->and(wiredProperty($middleware, 'errorRenderer'))->toBe(app(ErrorRendererContract::class))
+        ->and(wiredProperty($middleware, 'errorRenderer'))->toBe(app(IdempotencyErrorRendererContract::class))
         ->and(wiredProperty($middleware, 'headerSanitizer'))->toBe(app(ReplayHeaderSanitizer::class))
         ->and(wiredProperty($middleware, 'requestIds'))->toBe(app(RequestIdResolver::class))
         ->and(wiredProperty($middleware, 'apiRoutes'))->toBe(app(ApiRouteClassifier::class))
@@ -312,7 +312,7 @@ it('wires the idempotency middleware from config', function (): void {
         ->and(wiredProperty($middleware, 'maxResponseBytes'))->toBe(222)
         ->and(wiredProperty($middleware, 'defaultLockTtlSeconds'))->toBe(33)
         ->and(wiredProperty($middleware, 'defaultMaxHandlerSeconds'))->toBe(22)
-        ->and(wiredProperty($middleware, 'retryAfterSeconds'))->toBe(44)
+        ->and(wiredProperty($middleware, 'staleAfterSeconds'))->toBe(44)
         ->and(wiredProperty($middleware, 'replayHeaderName'))->toBe('X-Replayed');
 });
 
@@ -392,11 +392,6 @@ it('uses a product scanner binding instead of the null scanner', function (): vo
     $scanner = new class implements MalwareScannerContract
     {
         public function scanPath(string $absolutePath): ScanResultEnum
-        {
-            return ScanResultEnum::Clean;
-        }
-
-        public function scanBytes(string $bytes): ScanResultEnum
         {
             return ScanResultEnum::Clean;
         }

@@ -11,13 +11,15 @@ use Illuminate\Http\Request;
  *
  * Best-effort de-duplication, not an identity boundary; depends on TrustProxies for `ip`.
  *
- * The `anon:` form is bucket version 1 (`bucket_version`): HMAC-SHA-256 over the
+ * The `v1:anonymous:hmac-sha256:` form names the version and algorithm over the
  * components joined by LF, keyed with the secret's exact bytes. It is pinned; a new
  * algorithm or secret makes new buckets that miss the claims of the old ones, so
  * docs/stored-formats.md rotates it with an expiry drain.
  */
 final class AnonymousBucketResolver
 {
+    public const string BUCKET_PREFIX = 'v1:anonymous:hmac-sha256:';
+
     /**
      * @param  list<'ip'|'user_agent'|'route'>  $components
      */
@@ -43,6 +45,6 @@ final class AnonymousBucketResolver
 
         $material = implode("\n", $parts);
 
-        return 'anon:'.hash_hmac('sha256', $material, $this->secret);
+        return self::BUCKET_PREFIX.hash_hmac('sha256', $material, $this->secret);
     }
 }

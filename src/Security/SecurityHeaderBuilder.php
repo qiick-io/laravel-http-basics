@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Security;
 
 use Illuminate\Http\Request;
+use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -31,7 +32,7 @@ final class SecurityHeaderBuilder
     public function forResponse(
         Request $request,
         Response $response,
-        SecurityHeadersPolicy $policy,
+        SecurityHeadersPolicyData $policy,
     ): array {
         if (! $policy->isEnabled) {
             return [];
@@ -43,15 +44,14 @@ final class SecurityHeaderBuilder
                 return [];
             }
 
-            return $this->baselineHeaders($response, $policy);
+            return $this->baselineHeaders($request, $response, $policy);
         }
 
-        $headers = $this->baselineHeaders($response, $policy);
+        $headers = $this->baselineHeaders($request, $response, $policy);
 
         $this->putIfAbsent($headers, $response, 'X-Frame-Options', $policy->xFrameOptions);
 
         $this->applyCsp($headers, $request, $response, $policy);
-        $this->applyHsts($headers, $request, $response, $policy);
 
         return $headers;
     }
@@ -59,13 +59,14 @@ final class SecurityHeaderBuilder
     /**
      * @return array<string, string>
      */
-    private function baselineHeaders(Response $response, SecurityHeadersPolicy $policy): array
+    private function baselineHeaders(Request $request, Response $response, SecurityHeadersPolicyData $policy): array
     {
         $headers = [];
 
         $this->putIfAbsent($headers, $response, 'X-Content-Type-Options', 'nosniff');
         $this->putIfAbsent($headers, $response, 'Referrer-Policy', $policy->referrerPolicy);
         $this->putIfAbsent($headers, $response, 'Permissions-Policy', $policy->permissionsPolicy);
+        $this->applyHsts($headers, $request, $response, $policy);
 
         return $headers;
     }
@@ -77,7 +78,7 @@ final class SecurityHeaderBuilder
         array &$headers,
         Request $request,
         Response $response,
-        SecurityHeadersPolicy $policy,
+        SecurityHeadersPolicyData $policy,
     ): void {
         // CspModeEnum::Off matches neither branch below, so it adds nothing.
         // Strict profile: a header some other middleware set (a telemetry report-only one,
@@ -140,7 +141,7 @@ final class SecurityHeaderBuilder
         array &$headers,
         Request $request,
         Response $response,
-        SecurityHeadersPolicy $policy,
+        SecurityHeadersPolicyData $policy,
     ): void {
         if ($policy->hstsMaxAgeSeconds <= 0) {
             return;

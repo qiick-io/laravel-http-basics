@@ -10,7 +10,7 @@ namespace Qiick\HttpBasics\Locale;
  * `$didReadAcceptLanguage` is true when an API route saw a string
  * Accept-Language header (even if it did not win). Middleware uses it for Vary.
  */
-final readonly class LocaleResolution
+final readonly class LocaleResolutionData
 {
     public function __construct(
         public string $locale,

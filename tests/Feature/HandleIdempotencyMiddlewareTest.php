@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
 use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
-use Qiick\HttpBasics\Contracts\ErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Errors\ErrorCodeEnum;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
-use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 use Qiick\HttpBasics\RequestId\AssignRequestIdMiddleware;
 use Qiick\HttpBasics\Testing\FakeCredentialBucketResolver;
 use Qiick\HttpBasics\Testing\InMemoryIdempotencyStore;
@@ -39,10 +39,6 @@ beforeEach(function (): void {
                 return response()->json(['created' => true], 201);
             })->middleware(HandleIdempotencyMiddleware::class.':optional');
 
-            Route::post('/api/secrets', function () {
-                return response()->json(['secret' => 'once'], 201);
-            })->middleware(HandleIdempotencyMiddleware::class.':replayable=false');
-
             Route::post('/api/validate', function () {
                 return response()->json(['message' => 'bad', 'error' => 'validation_failed'], 422);
             });
@@ -51,6 +47,10 @@ beforeEach(function (): void {
                 return response()->json(['error' => 'server'], 500);
             });
         });
+
+    Route::post('/api/secrets', function () {
+        return response()->json(['secret' => 'once'], 201);
+    })->middleware([AssignRequestIdMiddleware::class, HandleIdempotencyMiddleware::class.':replayable=false']);
 
     $routesRegistered = true;
 });
@@ -120,21 +120,22 @@ it('returns payload mismatch for the same key with a different body', function (
         ->assertJsonPath('error', 'idempotency_payload_mismatch');
 });
 
-it('does not store when replayable is false', function (): void {
+it('seals a replay-disabled route without replaying its secret', function (): void {
     $key = '550e8400-e29b-41d4-a716-446655440005';
 
     $this->postJson('/api/secrets', [], ['Idempotency-Key' => $key])->assertCreated();
-    $this->postJson('/api/secrets', [], ['Idempotency-Key' => $key])->assertCreated();
+    $this->postJson('/api/secrets', [], ['Idempotency-Key' => $key])->assertConflict()
+        ->assertJsonPath('error', 'idempotency_not_replayable');
 });
 
 it('renders in progress refusals with retry-after on the json payload', function (): void {
-    $rejection = new IdempotencyRejection(
+    $rejection = new IdempotencyRejectionException(
         ErrorCodeEnum::IdempotencyInProgress,
         409,
         ['Retry-After' => '30'],
     );
 
-    $response = app(ErrorRendererContract::class)->render($rejection, request());
+    $response = app(IdempotencyErrorRendererContract::class)->render($rejection, request());
 
     expect($response->getStatusCode())->toBe(409)
         ->and($response->headers->get('Retry-After'))->toBe('30')

@@ -8,7 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- The create migration changed before the first release candidate. Drain idempotent
+  writes for the configured retention window, recreate the beta
+  `idempotency_records` table on its configured connection, and run
+  `php artisan http-basics:check`. Deploy all instances together. Follow the
+  [beta table reset instructions](./UPGRADING.md#upgrading-from-a-beta).
+- Update imports, upload digest fields and the shared `api_routes` setting as
+  listed in [the contract upgrade notes](./UPGRADING.md#pre-rc-contract-changes).
+
 ### Security
+
+- Database idempotency refuses live rows using unknown schema versions or body
+  encodings. An indexed generated format guard keeps new claims from scanning
+  the bucket. Stored digests carry their tags without redundant algorithm columns.
+- Only the configured user model can supply the user identifier used for export
+  and erasure. Claims, locks and replay include the trusted organisation UUID.
+- Successful responses that cannot be replayed and successful responses from
+  `replayable=false` routes seal their keys without saving the response payload.
+- Configured HSTS also applies to HTTPS API responses with baseline headers enabled.
 
 - Idempotency `key_hash` and request fingerprints name their version and algorithm
   (`v2:sha256:<hex>`) in `varchar(255)` columns (as is `bucket`), so a later digest

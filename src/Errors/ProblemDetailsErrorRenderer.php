@@ -7,22 +7,22 @@ namespace Qiick\HttpBasics\Errors;
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Contracts\ErrorRendererContract;
-use Qiick\HttpBasics\Idempotency\IdempotencyRejection;
-use Qiick\HttpBasics\Idempotency\JsonErrorRenderer;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
+use Qiick\HttpBasics\Contracts\ProblemInstanceResolverContract;
+use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * @api Optional RFC 9457 `application/problem+json` renderer.
  *
- * Used for idempotency refusals (`ErrorRendererContract`) and, through
+ * Used for idempotency refusals (`IdempotencyErrorRendererContract`) and, through
  * {@see ExceptionErrorCodeAugmenter}, for every API route error response the
  * exception handler renders when `http-basics.errors.format=problem_details`.
  * The fleet `message` becomes `detail`; every other fleet member (`error`,
  * `errors`, `documentation_url`, a product's own keys) stays as an extension
  * member, so a client that reads the fleet shape keeps working.
  */
-final class ProblemDetailsErrorRenderer implements ErrorRendererContract
+final class ProblemDetailsErrorRenderer implements IdempotencyErrorRendererContract
 {
     public function __construct(
         private JsonErrorRenderer $fleet,
@@ -31,7 +31,7 @@ final class ProblemDetailsErrorRenderer implements ErrorRendererContract
         private ?Translator $translator = null,
     ) {}
 
-    public function render(IdempotencyRejection $rejection, Request $request): JsonResponse
+    public function render(IdempotencyRejectionException $rejection, Request $request): JsonResponse
     {
         return $this->fromFleetJson($this->fleet->render($rejection, $request), $rejection->errorCode(), $request);
     }

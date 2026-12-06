@@ -1,0 +1,246 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Auth\GenericUser;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
+use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
+use Qiick\HttpBasics\Export\HttpBasicsExporter;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
+use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
+use Qiick\HttpBasics\Testing\FakeCredentialBucketResolver;
+
+beforeEach(function (): void {
+    config(['http-basics.idempotency.cache_store' => 'array']);
+    $this->app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver('account:42'));
+});
+
+afterEach(function (): void {
+    if (config('http-basics.idempotency.store') === 'database') {
+        Schema::dropIfExists('idempotency_records');
+    }
+});
+
+function configurePreReleaseDatabase(): void
+{
+    config(['http-basics.idempotency.store' => 'database']);
+    $migration = require dirname(__DIR__, 2).'/database/migrations/2026_11_22_000001_create_idempotency_records_table.php';
+    $migration->up();
+}
+
+it('fails closed independently on unknown row versions and body encodings', function (array $columns): void {
+    configurePreReleaseDatabase();
+    $runs = 0;
+    Route::post('/api/pre-release', function () use (&$runs) {
+        return response()->json(['run' => ++$runs], 201);
+    })->middleware(HandleIdempotencyMiddleware::class);
+    $headers = ['Idempotency-Key' => (string) Str::uuid()];
+
+    $this->postJson('/api/pre-release', [], $headers)->assertCreated();
+    DB::table('idempotency_records')->update($columns);
+    $this->postJson('/api/pre-release', [], $headers)
+        ->assertConflict()->assertJsonPath('error', 'idempotency_not_replayable');
+
+    expect($runs)->toBe(1);
+})->with([
+    'version' => [['schema_version' => 2]],
+    'encoding' => [['body_encoding' => 'base64']],
+]);
+
+it('uses the immutable organisation id to isolate claims and replays', function (string $store): void {
+    if ($store === 'database') {
+        configurePreReleaseDatabase();
+    }
+
+    $organisationId = '';
+    Route::matched(function ($event) use (&$organisationId): void {
+        $event->request->attributes->set(HandleIdempotencyMiddleware::ORGANISATION_ID_ATTRIBUTE, $organisationId);
+    });
+    Route::post('/api/pre-release', fn (Request $request) => response()->json([
+        'organisation' => strtolower($request->attributes->getString(HandleIdempotencyMiddleware::ORGANISATION_ID_ATTRIBUTE)),
+    ], 201))->middleware(HandleIdempotencyMiddleware::class);
+    $headers = ['Idempotency-Key' => (string) Str::uuid()];
+    $firstId = (string) Str::uuid();
+    $secondId = (string) Str::uuid();
+
+    $organisationId = $firstId;
+    $this->postJson('/api/pre-release', [], $headers)->assertCreated()->assertJsonPath('organisation', $firstId);
+    $organisationId = $secondId;
+    $this->postJson('/api/pre-release', [], $headers)->assertCreated()->assertJsonPath('organisation', $secondId)
+        ->assertHeaderMissing('Idempotent-Replayed');
+    $organisationId = strtoupper($firstId);
+    $this->postJson('/api/pre-release', [], $headers)->assertCreated()->assertJsonPath('organisation', $firstId)
+        ->assertHeader('Idempotent-Replayed', 'true');
+})->with(['cache', 'database']);
+
+it('exports and erases just the configured user model when principal ids overlap', function (string $modelSetting): void {
+    configurePreReleaseDatabase();
+    config([$modelSetting => GenericUser::class]);
+    Route::post('/api/pre-release', fn () => response()->json([], 201))->middleware(HandleIdempotencyMiddleware::class);
+
+    $this->actingAs(new GenericUser(['id' => 42]));
+    $this->postJson('/api/pre-release', [], ['Idempotency-Key' => (string) Str::uuid()])->assertCreated();
+    $otherPrincipal = new class(['id' => 42]) extends GenericUser {};
+    $this->actingAs($otherPrincipal);
+    $this->app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver('other-principal:42'));
+    $this->postJson('/api/pre-release', [], ['Idempotency-Key' => (string) Str::uuid()])->assertCreated();
+
+    $publicId = (string) Str::uuid();
+    $rows = app(HttpBasicsExporter::class)->export('42', $publicId)['idempotency_records']['rows'];
+    expect(array_column($rows, 'bucket'))->toBe(['account:42'])
+        ->and(app(HttpBasicsEraser::class)->erase('42', $publicId, HttpBasicsEraser::DELETE)->changed())->toBe(1);
+    $tombstone = DB::table('idempotency_records')->whereNull('bucket')->sole();
+    expect($tombstone->key_hash)->toStartWith('v2:tombstone:hmac-sha256:')
+        ->and((bool) $tombstone->is_v2_key_hash)->toBeFalse()
+        ->and((array) $tombstone)->not->toHaveKey('key_hash_algorithm')
+        ->and((array) $tombstone)->not->toHaveKey('fingerprint_algorithm')
+        ->and((array) $tombstone)->not->toHaveKey('bucket_version')
+        ->and(DB::table('idempotency_records')->where('bucket', 'other-principal:42')->value('status_code'))->toBe(201);
+})->with([
+    'explicit subject model' => ['http-basics.idempotency.database.subject_model'],
+    'default Laravel users provider' => ['auth.providers.users.model'],
+]);
+
+it('seals successful responses whose representation cannot be replayed', function (string $format, int $status): void {
+    $runs = 0;
+    $route = Route::post('/api/pre-release', function () use (&$runs, $format) {
+        $runs++;
+
+        return match ($format) {
+            'cookie' => response()->json(['run' => $runs], 201)->cookie('test-cookie', 'private'),
+            'redirect' => redirect('/done', 303),
+            default => response()->json(['private' => 'first response'], 201),
+        };
+    });
+    $route->middleware(HandleIdempotencyMiddleware::class.($format === 'route' ? ':replayable=false' : ''));
+    $key = (string) Str::uuid();
+    $headers = ['Idempotency-Key' => $key];
+
+    $this->postJson('/api/pre-release', [], $headers)->assertStatus($status);
+    $this->postJson('/api/pre-release', [], $headers)->assertConflict()->assertJsonPath('error', 'idempotency_not_replayable');
+    expect($runs)->toBe(1);
+    $record = Cache::store('array')->get('http-basics:v1:account:42:'.hash('sha256', $key));
+    expect($record['body'] ?? null)->toBeNull()->and($record['headers'] ?? [])->toBe([]);
+})->with([
+    'cookie' => ['cookie', 201],
+    'redirect' => ['redirect', 303],
+    'secrets route' => ['route', 201],
+]);
+
+it('retains the response body and allowed headers in the default replay cache until expiry', function (): void {
+    config(['http-basics.idempotency.ttl_seconds' => 90]);
+    Route::post('/api/pre-release', fn () => response()->json(['reference' => 'value'], 201)
+        ->header('Content-Language', 'en'))->middleware(HandleIdempotencyMiddleware::class);
+    $key = (string) Str::uuid();
+
+    $this->freezeTime(function () use ($key): void {
+        $this->postJson('/api/pre-release', [], ['Idempotency-Key' => $key])->assertCreated();
+        $cacheKey = 'http-basics:v1:account:42:'.hash('sha256', $key);
+        $cache = Cache::store('array');
+
+        expect($cache->get($cacheKey))->body->toBe('{"reference":"value"}')
+            ->headers->toHaveKey('content-language', 'en');
+        $this->travel(91)->seconds();
+        expect($cache->get($cacheKey))->toBeNull();
+    });
+});
+
+it('uses the format index for the new-claim guard on SQLite', function (): void {
+    if (DB::connection()->getDriverName() !== 'sqlite') {
+        return;
+    }
+
+    configurePreReleaseDatabase();
+    $guardQuery = null;
+    DB::listen(function (QueryExecuted $query) use (&$guardQuery): void {
+        if (str_starts_with($query->sql, 'select exists') && str_contains($query->sql, 'expires_at')) {
+            $guardQuery ??= $query;
+        }
+    });
+    Route::post('/api/pre-release', fn () => response()->json([], 201))->middleware(HandleIdempotencyMiddleware::class);
+    $this->postJson('/api/pre-release', [], ['Idempotency-Key' => (string) Str::uuid()])->assertCreated();
+
+    expect($guardQuery)->toBeInstanceOf(QueryExecuted::class);
+    $details = array_column(DB::select('EXPLAIN QUERY PLAN '.$guardQuery->sql, $guardQuery->bindings), 'detail');
+    expect(implode("\n", $details))->toContain('bucket=? AND is_v2_key_hash=? AND expires_at>?');
+});
+
+it('writes and reads all database timestamps in UTC under a non-UTC app timezone', function (): void {
+    configurePreReleaseDatabase();
+    config(['app.timezone' => 'Europe/Rome']);
+    $previousTimezone = date_default_timezone_get();
+    date_default_timezone_set('Europe/Rome');
+
+    try {
+        $now = new DateTimeImmutable('2026-07-12 14:15:16');
+        $store = app(IdempotencyStoreContract::class);
+        $scope = new IdempotencyScopeData('account:42', 'POST', '/api/pre-release');
+        $claim = $store->claim($scope, 'key', 'request-fingerprint', $now, idempotencyContext());
+        $store->sealUnreplayable($claim, $now->modify('+3 seconds'));
+
+        expect((array) DB::table('idempotency_records')->sole())->toMatchArray([
+            'created_at' => '2026-07-12 12:15:16',
+            'updated_at' => '2026-07-12 12:15:19',
+            'completed_at' => '2026-07-12 12:15:19',
+            'expires_at' => '2026-07-13 12:15:19',
+        ]);
+        expect($store->claim($scope, 'key', 'request-fingerprint', $now->modify('+1 day'), idempotencyContext())->outcome)
+            ->toBe(ClaimOutcomeEnum::NotReplayable);
+    } finally {
+        date_default_timezone_set($previousTimezone);
+    }
+});
+
+it('uses the raw body when JSON enforcement is disabled for multipart requests', function (): void {
+    config(['http-basics.idempotency.require_json' => false]);
+    Route::post('/api/pre-release', static fn (Request $request) => response()->json([
+        'quantity' => $request->input('quantity'),
+    ], 201))->middleware(HandleIdempotencyMiddleware::class);
+    $headers = ['Idempotency-Key' => (string) Str::uuid(), 'Content-Type' => 'multipart/form-data; boundary=example'];
+
+    $this->post('/api/pre-release', ['quantity' => '1'], $headers)->assertCreated()->assertJsonPath('quantity', '1');
+    $this->post('/api/pre-release', ['quantity' => '2'], $headers)
+        ->assertCreated()->assertJsonPath('quantity', '1')->assertHeader('Idempotent-Replayed', 'true');
+});
+
+it('treats UUID keys in different letter cases as distinct key strings', function (): void {
+    $runs = 0;
+    Route::post('/api/pre-release', function () use (&$runs) {
+        return response()->json(['run' => ++$runs], 201);
+    })->middleware(HandleIdempotencyMiddleware::class);
+    $key = '550e8400-e29b-41d4-a716-446655440099';
+
+    $this->postJson('/api/pre-release', [], ['Idempotency-Key' => $key])->assertCreated()->assertJsonPath('run', 1);
+    $this->postJson('/api/pre-release', [], ['Idempotency-Key' => strtoupper($key)])->assertCreated()->assertJsonPath('run', 2);
+});
+
+it('reserves generated bucket prefixes even for short product buckets', function (string $prefix): void {
+    configurePreReleaseDatabase();
+    $rawBucket = $prefix.str_repeat('a', 64);
+    $this->app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver($rawBucket));
+    Route::post('/api/pre-release', static fn () => response()->json([], 201))->middleware(HandleIdempotencyMiddleware::class);
+
+    $this->postJson('/api/pre-release', [], ['Idempotency-Key' => (string) Str::uuid()])->assertCreated();
+
+    expect(DB::table('idempotency_records')->sole()->bucket)->toBe('v1:sha256:'.hash('sha256', $rawBucket));
+})->with(['v1:organisation:sha256:', 'v1:sha256:', 'v1:anonymous:hmac-sha256:']);
+
+it('rejects invalid trusted organisation identifiers before creating claims', function (mixed $organisationId): void {
+    $request = Request::create('/api/pre-release', 'POST', server: [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_IDEMPOTENCY_KEY' => (string) Str::uuid(),
+    ]);
+    $request->attributes->set(HandleIdempotencyMiddleware::ORGANISATION_ID_ATTRIBUTE, $organisationId);
+
+    expect(fn () => app(HandleIdempotencyMiddleware::class)->handle($request, static fn () => response('wrong')))
+        ->toThrow(InvalidArgumentException::class, 'The organisation id must be a UUID.');
+})->with(['friendly-slug', 42]);

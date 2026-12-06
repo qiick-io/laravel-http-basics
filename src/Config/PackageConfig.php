@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Config;
 
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\Security\CspModeEnum;
@@ -36,7 +37,7 @@ final class PackageConfig
             'request_id.trust_wildcard_proxies' => false,
             'request_id.outbound.allowed_hosts' => [],
             'locale.supported' => [],
-            'locale.api_routes' => ['api', 'api/*', 'mcp', 'mcp/*'],
+            'api_routes' => ['api', 'api/*', 'mcp', 'mcp/*'],
             'locale.cookie' => 'locale',
             'locale.fallback' => 'en',
             'locale.max_header_bytes' => 1024,
@@ -94,6 +95,14 @@ final class PackageConfig
     public function __construct(
         private ConfigRepository $config,
     ) {}
+
+    /** Resolve the configured subject model without consulting the request's active guard. */
+    public function idempotencySubjectModel(): ?string
+    {
+        $model = $this->value('idempotency.database.subject_model') ?? $this->config->get('auth.providers.users.model');
+
+        return is_string($model) && is_a($model, Authenticatable::class, true) ? $model : null;
+    }
 
     /** @throws \InvalidArgumentException for an unknown request ID trust policy. */
     public function requestIdAcceptFrom(): RequestIdAcceptFromEnum

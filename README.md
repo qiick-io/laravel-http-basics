@@ -24,19 +24,21 @@ Part of the qiick fleet.
 
 ## Status
 
-The API and database schema remain provisional until `1.0.0`. Follow the
+The first release candidate freezes the public API and database schema. Follow the
 installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADING.md).
 
 ## Requirements
 
 - PHP `^8.4` with `ext-fileinfo` (upload MIME sniffing)
+- `ext-zip` for upload contexts with an archive expansion limit, including the shipped default.
+  `http-basics:check` reports when the extension is missing.
 - Illuminate cache / contracts / http / support `^12.0 \|\| ^13.0` (never
   `laravel/framework`)
 
 ## Install after the beta tag appears on Packagist
 
 ```bash
-composer require qiick/laravel-http-basics:1.0.0-beta.2
+composer require qiick/laravel-http-basics:1.0.0-beta.3
 php artisan vendor:publish --tag=http-basics-config
 ```
 
@@ -78,7 +80,7 @@ fleet member stays as an extension member: `error` (a product's own code is
 kept), `errors`, `documentation_url`. Status and headers (`Retry-After`,
 `Allow`) are kept. The golden shapes are in `tests/Feature/golden/problem-details/`.
 
-Idempotency refusals already use `ErrorRendererContract` with translated `message` and a
+Idempotency refusals already use `IdempotencyErrorRendererContract` with translated `message` and a
 stable `error` code from the shared `ErrorCodeEnum` (see `docs/error-codes.md`).
 The augmenter covers framework and product exceptions the same way.
 
@@ -101,12 +103,16 @@ app(RequestIdPropagator::class)->applyTo($pending, $url);
 | `HTTP_BASICS_REQUEST_ID_ACCEPT_FROM` | `trusted_proxy` | Keep inbound id only from a trusted proxy hop (`any` / `never` also valid). |
 | `HTTP_BASICS_TRUST_WILDCARD_PROXIES` | `false` | When TrustProxies is `*` / `**` (Cloud/Forge/Vapor), still reject client ids unless true. |
 | `HTTP_BASICS_OUTBOUND_HOSTS` | empty | Comma-separated `host` or `host:port`; empty = never propagate; `*` = all hosts. |
-| `http-basics.request_id.accept_pattern` | `RequestId::PATTERN` | Boot checks compilation and absolute anchors `\A` and `\z`. Keep the alphanumeric requirement in custom patterns. |
+| `http-basics.request_id.accept_pattern` | `RequestIdData::PATTERN` | Boot checks compilation and absolute anchors `\A` and `\z`. Keep the alphanumeric requirement in custom patterns. |
 | `http-basics.request_id.hidden_context_keys` | `['http_basics.request_id']` | Hidden Context aliases for product code that reads the bound ID. |
 
 The id is stored in **visible** Context as `request_id` (Laravel logs it and queued jobs inherit it). Provenance (`generated` / `trusted_proxy` / `client`) stays in hidden Context.
 
 Trust is computed by `ConfigTrustedProxyDetector` from the same sources as TrustProxies (`TrustProxies::at()` and `trustedproxy.proxies`) via `IpUtils::checkIp` on `REMOTE_ADDR`. It does **not** call `$request->isFromTrustedProxy()`, so middleware order and Octane static request state cannot flip the decision.
+
+In `trusted_proxy` mode the package accepts a valid ID forwarded by the trusted
+proxy. Configure each trusted ingress to overwrite `X-Request-Id` with its own
+ID or strip the client header before forwarding.
 
 ### Locale (landed)
 
@@ -175,7 +181,11 @@ $middleware->prepend(SetSecurityHeadersMiddleware::class);
 | `HTTP_BASICS_CSP_NONCE` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. The `strict` profile turns it on by itself. |
 | `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs the nonce (`HTTP_BASICS_CSP_NONCE=true` or the `strict` profile), checked at boot. |
 | `HTTP_BASICS_HSTS_MAX_AGE_SECONDS` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
-| `HTTP_BASICS_BASELINE_ON_API_ROUTES` | `true` | API routes still get nosniff / Referrer / Permissions. |
+| `HTTP_BASICS_BASELINE_ON_API_ROUTES` | `true` | API routes get nosniff, Referrer-Policy, Permissions-Policy and configured HSTS over HTTPS. |
+
+The default `vite` policy permits inline scripts and eval, and accepts broad
+HTTP(S) connections. Enable the nonce or the `strict` profile for CSP-based
+XSS mitigation.
 
 With `HTTP_BASICS_CSP_NONCE=true` the middleware takes the request's nonce from
 `CspNonceProviderContract` before the handler runs and hands it to `Vite::useCspNonce()`, so
@@ -236,7 +246,7 @@ left as it is. To relax one route (a third-party widget, a
 legacy page), set the attribute on that request and send the route's own policy:
 
 ```php
-use Qiick\HttpBasics\Security\CspNonceProviderContract;
+use Qiick\HttpBasics\Contracts\CspNonceProviderContract;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 
 $request->attributes->set(SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE, true);
@@ -284,7 +294,9 @@ app()->bind(CredentialBucketResolverContract::class, MyCredentialBucketResolver:
 | --- | --- | --- |
 | `HTTP_BASICS_IDEMPOTENCY_STORE` | `cache` | `cache` or `database` (see `docs/reference-schema.md`). |
 | `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS` | `86400` | Completed record TTL from completion time, up to 24 hours. Must be greater than `lock_ttl_seconds` so the record outlives the active lock. |
-| `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS` | `60` | Must be > `max_handler_seconds`. |
+| `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS` | `60` | Must be positive and greater than `max_handler_seconds`. Sets `Retry-After` on 409 conflicts. |
+| `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS` | `55` | Positive handler budget. A route override must be below the lock TTL and at most the stale window. |
+| `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS` | `60` | Positive window before an in-flight claim can be recovered. Must cover the handler budget. Sets `Retry-After` on 503 responses. |
 | `HTTP_BASICS_IDEMPOTENCY_KEY_FORMAT` | `uuid` | `uuid` or `sf-string`. Both read the RFC 9651 String of draft-ietf-httpapi-idempotency-key-header-09 (`"8e03…"`, quotes and `\"` / `\\` escapes removed before storage) or the same key bare; `uuid` then requires a UUID. |
 | `HTTP_BASICS_IDEMPOTENCY_ANON_ENABLED` | `false` | Public writes via HMAC bucket (`ip`, `user_agent`, `route`). |
 | `HTTP_BASICS_IDEMPOTENCY_ANON_SECRET` | — | Required ≥32 bytes when anon is enabled. |
@@ -300,23 +312,28 @@ A key is stored per bucket, not per route: the record is identified by
 path live in the fingerprint. Reusing a key on another route therefore answers
 `idempotency_payload_mismatch` (or 409 while the first is in flight); it never
 replays another route's response. Clients should send a fresh key per operation.
+For organisation-scoped writes, set `HandleIdempotencyMiddleware::ORGANISATION_ID_ATTRIBUTE`
+to the immutable organisation UUID resolved from trusted server state. Both
+stores incorporate that UUID in the bucket, so retries replay only within
+the same organisation.
 
-A custom `IdempotencyStoreContract` receives an `IdempotencyContext` with every claim: the
+A custom `IdempotencyStoreContract` receives an `IdempotencyContextData` with every claim: the
 key format, the fingerprint version, the request id, and room for a trace id, a
 credential public id and namespaced metadata. The database store writes them to the
 record (see `docs/reference-schema.md`). The cache store keeps only what a replay needs
 and drops the rest, so an audit trail of idempotent operations (who, which request,
 which trace) requires `HTTP_BASICS_IDEMPOTENCY_STORE=database`.
 
-When the response cannot be stored, the store seals the key so a retry gets
-`idempotency_not_replayable` instead of running the handler again. If the record
-itself cannot be written either (a database outage, a cache item too large), a
-separate `:sealed` cache entry carries the seal; only when that write fails too does
-the request end with a 503 whose key can run again once it goes stale.
+Successful 2xx and redirect responses keep their claim even when the response
+contains a denied header, a stream, a binary body or more than the response
+size limit. Routes marked `replayable=false` require the same claim and never
+persist or replay the response payload. Use them for secret-issuing routes.
+Retries of a sealed claim receive `409 idempotency_not_replayable`. If completing
+or sealing the record fails, the store attempts a separate `:sealed` cache marker.
 
-**Handlers must be atomic.** A 5xx, a 429 or an exception frees the key, so a retry
-runs the handler again. That is only safe when a failing handler leaves nothing
-behind: wrap its writes in one database transaction, make no external call (payment,
+**Handlers must be atomic.** Exceptions, 429, 5xx and other unstorable
+responses outside 2xx/3xx release the claim. A retry can safely run the handler
+again only if a failing handler leaves nothing behind: wrap its writes in one database transaction, make no external call (payment,
 email, webhook) before the point where it can still fail, or make those calls
 idempotent themselves (pass the same key downstream). A handler that writes or calls
 out and then throws will run twice.
@@ -368,14 +385,17 @@ $report = app(HttpBasicsEraser::class)->erase(
 );
 ```
 
-Run idempotency after authentication so the database adapter can record the user's
-key. For a principal or API key, set the trusted request attribute
+Run idempotency after authentication. The database adapter records the auth
+identifier for the exact canonical user model from
+`http-basics.idempotency.database.subject_model`, defaulting to
+`auth.providers.users.model`. Set it explicitly for a custom user provider.
+Other principal classes use the trusted credential public ID for attribution. For a principal or API key, set the trusted request attribute
 `HandleIdempotencyMiddleware::CREDENTIAL_PUBLIC_ID_ATTRIBUTE` to its UUID. An
 invalid value raises `InvalidArgumentException` before the store is called. Set
 `HandleIdempotencyMiddleware::ORGANISATION_ID_ATTRIBUTE` from trusted server state
-for organisation-scoped requests, and pass the same organisation key to
+for organisation-scoped requests, and pass the same immutable organisation UUID to
 `erase(organisationId: ...)`. Direct adapter callers supply these values through
-`IdempotencyContext`. Supply an organisation UUID for both capture and scoped
+`IdempotencyContextData`. Supply an organisation UUID for both capture and scoped
 erasure. Both boundaries normalize it to lowercase.
 
 `DELETE` and `ANONYMISE` both remove every personal value and leave a detached
@@ -455,7 +475,7 @@ in the product.
 
 ## Uploads (floor)
 
-`Qiick\HttpBasics\Uploads\UploadValidator` (or the `SafeUpload` rule) checks an
+`Qiick\HttpBasics\Uploads\UploadValidator` (or the `SafeUploadRule` rule) checks an
 upload against `http-basics.uploads.contexts.<context>`: the hard floor on every
 filename suffix and on the sniffed MIME, the extension and MIME allowlists,
 `max_bytes`, magic bytes, the archive budget, and the bound `MalwareScannerContract`.

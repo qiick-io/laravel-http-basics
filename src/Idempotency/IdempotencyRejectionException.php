@@ -10,7 +10,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 /**
  * @api Idempotency refusal thrown by middleware; products may catch and render.
  */
-final class IdempotencyRejection extends HttpException
+final class IdempotencyRejectionException extends HttpException
 {
     /**
      * @param  array<string, string>  $headers

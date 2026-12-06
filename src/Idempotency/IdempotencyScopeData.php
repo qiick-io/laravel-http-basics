@@ -22,7 +22,7 @@ namespace Qiick\HttpBasics\Idempotency;
  *   SHA-256, and both stores derive their records, locks and `:sealed` markers
  *   from it.
  */
-final readonly class IdempotencyScope
+final readonly class IdempotencyScopeData
 {
     public const string KEY_HASH_PREFIX = 'v2:sha256:';
 
