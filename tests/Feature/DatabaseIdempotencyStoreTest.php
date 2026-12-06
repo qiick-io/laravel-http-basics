@@ -40,6 +40,11 @@ beforeEach(function (): void {
     $migration->up();
 });
 
+afterEach(function (): void {
+    // Drop this test's server connection while Laravel's callbacks may still retain it.
+    DB::purge();
+});
+
 it('creates a portable metadata column and a native organisation UUID where available', function (): void {
     $metadataType = match (DB::connection()->getDriverName()) {
         'sqlite' => 'text',

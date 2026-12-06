@@ -39,7 +39,7 @@ case names and backing values (backing values are wire values).
 
 ### `Qiick\HttpBasics\Erasure`
 
-- `ErasureReportData` (class)
+- `ErasureReport` (class)
 - `HttpBasicsEraser` (class)
 - `OrganisationScopeUnsupportedException` (class)
 
@@ -296,7 +296,7 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 
 ## Events
 
-`Qiick\HttpBasics\Events\SubjectErasedEvent` carries an `ErasureReportData` with
+`Qiick\HttpBasics\Events\SubjectErasedEvent` carries an `ErasureReport` with
 counts and retention reasons. The eraser dispatches it after a successful real
 run and after the transaction commits when a transaction is active. Dry runs
 only return the report.
@@ -316,7 +316,7 @@ public function export(
 ```
 
 The result is JSON-encodable and keyed by the same stores as
-`ErasureReportData::toArray()`:
+`ErasureReport::toArray()`:
 
 ```json
 {

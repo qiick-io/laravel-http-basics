@@ -71,8 +71,8 @@ it('keeps API interfaces, response data, exceptions and rules in their named rol
             expect($name)->toEndWith('Exception');
         } elseif ($reflection->implementsInterface(ValidationRule::class)) {
             expect($name)->toEndWith('Rule');
-        } elseif ($reflection->isReadOnly() && ! in_array($name, ['ApiRouteClassifier', 'SubjectErasedEvent'], true)) {
-            // The classifier is a service. The event carries a report, which is the DTO.
+        } elseif ($reflection->isReadOnly() && ! in_array($name, ['ApiRouteClassifier', 'ErasureReport', 'SubjectErasedEvent'], true)) {
+            // The fleet erasure suite requires ErasureReport. Classifiers and events have their own roles.
             expect($name)->toEndWith('Data');
         }
     }

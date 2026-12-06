@@ -136,7 +136,7 @@ final class ErasureConformanceRunner
         $eventParameterType = $eventConstructor?->getParameters()[0]?->getType();
 
         if (! $eventParameterType instanceof ReflectionNamedType || $eventParameterType->getName() !== $this->reportClass()) {
-            $this->fail('E1', "the event {$eventClass} must exist and take the ErasureReportData as its first parameter");
+            $this->fail('E1', "the event {$eventClass} must exist and take the ErasureReport as its first parameter");
         }
 
         if (! app()->make($eraserClass) instanceof $eraserClass) {
@@ -844,7 +844,7 @@ final class ErasureConformanceRunner
         $expectedConstructor = [['package', 'string'], ['mode', 'string'], ['dryRun', 'bool'], ['stores', 'array']];
 
         if (! $report->isFinal() || ! $report->isReadOnly() || $constructorParameters !== $expectedConstructor) {
-            $this->fail('E1', 'ErasureReportData must be final readonly with constructor (string $package, string $mode, bool $dryRun, array $stores)');
+            $this->fail('E1', 'ErasureReport must be final readonly with constructor (string $package, string $mode, bool $dryRun, array $stores)');
         }
 
         $publicMethods = array_map(
@@ -854,7 +854,7 @@ final class ErasureConformanceRunner
         sort($publicMethods);
 
         if ($publicMethods !== ['changed:int', 'toArray:array']) {
-            $this->fail('E1', 'ErasureReportData must expose exactly changed(): int and toArray(): array');
+            $this->fail('E1', 'ErasureReport must expose exactly changed(): int and toArray(): array');
         }
     }
 
@@ -1518,7 +1518,7 @@ final class ErasureConformanceRunner
 
     private function reportClass(): string
     {
-        return $this->erasureNamespace().'\\ErasureReportData';
+        return $this->erasureNamespace().'\\ErasureReport';
     }
 
     private function packageEventClass(): string

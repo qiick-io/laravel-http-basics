@@ -9,7 +9,7 @@ namespace Qiick\HttpBasics\Erasure;
  *
  * @phpstan-type StoreCounts array{deleted: int, anonymised: int, kept: int, reason: ?string}
  */
-final readonly class ErasureReportData
+final readonly class ErasureReport
 {
     /** @param array<string, StoreCounts> $stores */
     public function __construct(

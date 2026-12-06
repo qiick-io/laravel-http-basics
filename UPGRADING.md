@@ -67,7 +67,6 @@ Update the imports and container bindings below. Names are relative to
 | `RequestId\RequestId` | `RequestId\RequestIdData` |
 | `Locale\LocaleResolution` | `Locale\LocaleResolutionData` |
 | `Uploads\ValidatedUpload` | `Uploads\ValidatedUploadData` |
-| `Erasure\ErasureReport` | `Erasure\ErasureReportData` |
 | `Security\SecurityHeadersPolicy` | `Security\SecurityHeadersPolicyData` |
 | `Contracts\ErrorRendererContract` | `Contracts\IdempotencyErrorRendererContract` |
 | `Idempotency\JsonErrorRenderer` | `Errors\JsonErrorRenderer` |

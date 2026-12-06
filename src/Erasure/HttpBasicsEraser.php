@@ -63,7 +63,7 @@ final class HttpBasicsEraser
         array $identifiers = [],
         ?string $organisationId = null,
         bool $dryRun = false,
-    ): ErasureReportData {
+    ): ErasureReport {
         $credentialPublicIds = $this->validatedPublicIds($userPublicId, $mode, $publicIds, $identifiers);
         $organisationId = $this->normalizeOrganisationId($organisationId);
         $connection = $this->connection;
@@ -89,7 +89,7 @@ final class HttpBasicsEraser
     }
 
     /** Cache-only stores cannot filter by owner, so only a global retention count is honest. */
-    private function eraseFromCacheOnly(string $mode, ?string $organisationId, bool $dryRun): ErasureReportData
+    private function eraseFromCacheOnly(string $mode, ?string $organisationId, bool $dryRun): ErasureReport
     {
         if ($organisationId !== null) {
             throw new OrganisationScopeUnsupportedException('Organisation-scoped erasure requires database-backed idempotency.');
@@ -123,11 +123,11 @@ final class HttpBasicsEraser
         ?string $organisationId,
         string $mode,
         bool $dryRun,
-    ): ErasureReportData {
+    ): ErasureReport {
         $committedReport = null;
 
         try {
-            $report = $connection->transaction(function () use ($connection, $userId, $credentialPublicIds, $organisationId, $mode, $dryRun, &$committedReport): ErasureReportData {
+            $report = $connection->transaction(function () use ($connection, $userId, $credentialPublicIds, $organisationId, $mode, $dryRun, &$committedReport): ErasureReport {
                 $subjectRows = $this->subjectRows($connection, $userId, $credentialPublicIds, $organisationId, $dryRun);
                 $changedRows = 0;
                 $sealedKeys = [];
@@ -265,7 +265,7 @@ final class HttpBasicsEraser
     /**
      * @param  list<string>  $sealedKeys
      */
-    private function finalizeSealCleanup(string $mode, int $changedRows, array $sealedKeys): ErasureReportData
+    private function finalizeSealCleanup(string $mode, int $changedRows, array $sealedKeys): ErasureReport
     {
         $deletedSeals = 0;
 
@@ -335,7 +335,7 @@ final class HttpBasicsEraser
         return false;
     }
 
-    private function dispatchErased(ErasureReportData $report): void
+    private function dispatchErased(ErasureReport $report): void
     {
         try {
             $this->events->dispatch(new SubjectErasedEvent($report));
@@ -344,9 +344,9 @@ final class HttpBasicsEraser
         }
     }
 
-    private function report(string $mode, bool $dryRun, int $changedRows = 0, int $deletedSeals = 0, int $keptCache = 0): ErasureReportData
+    private function report(string $mode, bool $dryRun, int $changedRows = 0, int $deletedSeals = 0, int $keptCache = 0): ErasureReport
     {
-        return new ErasureReportData('qiick/laravel-http-basics', $mode, $dryRun, [
+        return new ErasureReport('qiick/laravel-http-basics', $mode, $dryRun, [
             $this->table => [
                 'deleted' => $mode === self::DELETE ? $changedRows : 0,
                 'anonymised' => $mode === self::ANONYMISE ? $changedRows : 0,
