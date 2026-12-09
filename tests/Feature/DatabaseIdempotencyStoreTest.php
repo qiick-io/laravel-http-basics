@@ -12,6 +12,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -46,18 +47,35 @@ afterEach(function (): void {
 });
 
 it('creates a portable metadata column and a native organisation UUID where available', function (): void {
-    $metadataType = match (DB::connection()->getDriverName()) {
-        'sqlite' => 'text',
-        'mariadb' => 'longtext',
-        default => 'json',
-    };
+    $driver = DB::connection()->getDriverName();
 
-    expect(Schema::getColumnType('idempotency_records', 'metadata'))->toBe($metadataType);
+    if ($driver === 'mariadb') {
+        config(['cache.default' => 'array', 'http-basics.idempotency.store' => 'database']);
 
-    if (in_array(DB::connection()->getDriverName(), ['pgsql', 'mariadb'], true)) {
+        $this->artisan('http-basics:check')->assertSuccessful();
+    } else {
+        expect(Schema::getColumnType('idempotency_records', 'metadata'))->toBe($driver === 'sqlite' ? 'text' : 'json');
+    }
+
+    if (in_array($driver, ['pgsql', 'mariadb'], true)) {
         expect(Schema::getColumnType('idempotency_records', 'organisation_id'))->toBe('uuid');
     }
 });
+
+it('rejects unchecked MariaDB metadata longtext even when another column has a JSON check', function (): void {
+    config(['cache.default' => 'array', 'http-basics.idempotency.store' => 'database']);
+    Schema::table('idempotency_records', static function (Blueprint $table): void {
+        $table->dropColumn('metadata');
+    });
+    Schema::table('idempotency_records', static function (Blueprint $table): void {
+        $table->longText('metadata')->nullable()->collation('utf8mb4_bin');
+        $table->json('other_metadata')->nullable();
+    });
+
+    $this->artisan('http-basics:check')
+        ->expectsOutputToContain('Column [idempotency_records.metadata] must use json; found longtext.')
+        ->assertFailed();
+})->skip(fn (): bool => getenv('DB_CONNECTION') !== 'mariadb', 'MariaDB stores JSON as longtext.');
 
 it('erases a middleware claim by its trusted user and organisation even when its bucket is opaque', function (): void {
     config()->set('http-basics.idempotency.store', 'database');
