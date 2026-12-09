@@ -7,11 +7,15 @@ use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository as CacheRepositoryContract;
 use Illuminate\Contracts\Cache\Store;
+use Illuminate\Database\Connection;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Database\Schema\Builder as SchemaBuilder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Qiick\HttpBasics\Services\IdempotencySchemaService;
 use Qiick\HttpBasics\Tests\Support\FaultyCacheRepository;
 
 it('reports a healthy cache-backed configuration', function (): void {
@@ -207,6 +211,42 @@ it('requires the current primary and unique keys and the correct column types', 
         Schema::drop('idempotency_records');
     }
 })->group('schema-validation');
+
+it('recognises JSON from the selected schema metadata and writer', function (string $driver, string $metadataType, ?array $checkedColumns, array $expectedProblems): void {
+    $query = Mockery::mock(QueryBuilder::class);
+    $query->expects('useWritePdo')->andReturnSelf();
+    $query->expects('exists')->andReturnFalse();
+
+    $connection = Mockery::mock(Connection::class);
+    $connection->allows('getDriverName')->andReturn($driver);
+    $connection->expects('table')->with('idempotency_records')->andReturn($query);
+
+    if ($checkedColumns === null) {
+        $connection->shouldNotReceive('selectFromWriteConnection');
+    } else {
+        $connection->expects('getTablePrefix')->andReturn('product_');
+        $connection->expects('selectFromWriteConnection')
+            ->with(Mockery::type('string'), ['product_idempotency_records'])
+            ->andReturn($checkedColumns);
+    }
+
+    $schema = Mockery::mock(SchemaBuilder::class);
+    $schema->allows('getConnection')->andReturn($connection);
+    $schema->expects('getColumns')->with('idempotency_records')->andReturn([
+        ['name' => 'metadata', 'type' => $metadataType, 'nullable' => true, 'collation' => null],
+    ]);
+    $schema->expects('getIndexes')->with('idempotency_records')->andReturn([]);
+
+    $problems = (new IdempotencySchemaService)->problems($schema);
+
+    expect(array_values(array_filter($problems, static fn (string $problem): bool => str_contains($problem, '[idempotency_records.metadata]'))))
+        ->toBe($expectedProblems);
+})->with([
+    'legacy MariaDB JSON' => ['mariadb', 'longtext', [(object) ['column_name' => 'metadata'], (object) ['column_name' => 'other_metadata']], []],
+    'legacy MariaDB plain longtext' => ['mariadb', 'longtext', [], ['Column [idempotency_records.metadata] must use json; found longtext.']],
+    'current MariaDB JSON' => ['mariadb', 'json', null, []],
+    'non-MariaDB longtext' => ['mysql', 'longtext', null, ['Column [idempotency_records.metadata] must use json; found longtext.']],
+]);
 
 it('rejects a case-insensitive bucket collation and checks that rows can be read from the writer', function (): void {
     config([

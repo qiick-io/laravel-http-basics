@@ -76,7 +76,7 @@ return [
             'longtext' => 'longtext',
             'varchar(128)' => 'varchar\(128\)',
             'char(32)' => 'char\(32\)',
-            'json' => 'longtext',
+            'json' => 'json',
             'datetime' => 'datetime',
         ],
         'pgsql' => [
