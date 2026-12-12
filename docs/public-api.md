@@ -61,6 +61,12 @@ case names and backing values (backing values are wire values).
 
 - `HttpBasicsExporter` (class)
 
+### `Qiick\HttpBasics\Http`
+
+- `PaginationLinkHeaderBuilder` (class)
+- `SetDeprecationHeadersMiddleware` (class)
+- `ThrottleRequestsWithRateLimitHeadersMiddleware` (class)
+
 ### `Qiick\HttpBasics\Idempotency`
 
 - `AnonymousBucketResolver` (class)
@@ -293,6 +299,14 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 - `error` codes: `docs/error-codes.md` (`Qiick\HttpBasics\Errors\ErrorCodeEnum`).
 - Headers: `X-Request-Id`, `Idempotency-Key`, `Idempotent-Replayed` (configurable),
   `Content-Language`, and the security headers listed in the README.
+- Opt-in API headers: `Deprecation`, `Sunset` and `Link` (`rel` `deprecation`,
+  `first`, `prev`, `next`, `last`), `RateLimit-Policy`, `RateLimit` and
+  `Retry-After`, in the forms the README documents.
+- Not frozen: the `X-RateLimit-Limit`, `X-RateLimit-Remaining` and
+  `X-RateLimit-Reset` headers `ThrottleRequestsWithRateLimitHeadersMiddleware`
+  inherits from Laravel. They are deprecated from their first release, as an
+  announced exception to the major-only removal rule, and are removed in the
+  first minor release after 1.0.0.
 
 ## Events
 

@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update imports, upload digest fields and the shared `api_routes` setting as
   listed in [the contract upgrade notes](./UPGRADING.md#pre-rc-contract-changes).
 
+### Deprecated
+
+- The `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers
+  that `ThrottleRequestsWithRateLimitHeadersMiddleware` still sends. They are
+  removed in the first minor release after 1.0.0 (they are outside the frozen wire
+  formats); read `RateLimit` and `RateLimit-Policy` instead. `Retry-After` stays.
+
 ### Security
 
 - Database idempotency refuses live rows using unknown schema versions or body
@@ -107,6 +114,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   blank line before control-flow statements.
 
 ### Added
+
+- `Qiick\HttpBasics\Http\SetDeprecationHeadersMiddleware` marks a route as
+  deprecated with `Deprecation` (RFC 9745), an optional `Sunset` (RFC 8594) and an
+  optional `Link rel="deprecation"`.
+- `Qiick\HttpBasics\Http\PaginationLinkHeaderBuilder` builds an RFC 8288 `Link`
+  header (`first`, `prev`, `next`, `last`) from a Laravel paginator.
+- `Qiick\HttpBasics\Http\ThrottleRequestsWithRateLimitHeadersMiddleware` adds the
+  IETF `RateLimit-Policy` and `RateLimit` fields
+  (draft-ietf-httpapi-ratelimit-headers-12) to Laravel's `throttle` middleware.
+- `CorsHeaderCatalog::exposedHeaders()` exposes `RateLimit` and `RateLimit-Policy`.
 
 - F37: `Qiick\HttpBasics\Export\HttpBasicsExporter` exports the same stores as the
   eraser, read-only and JSON-encodable, for Art. 15 / 20 answers. Owned claims are

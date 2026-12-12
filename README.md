@@ -445,6 +445,81 @@ after existing keys have expired.
 | Cache poisoning | `Vary: Accept-Language` whenever Accept-Language was read on an API route; authenticated responses documented `Cache-Control: private`. |
 | Proxy trust | Same configured proxies as TrustProxies, evaluated independently of middleware order / request static state. |
 
+## API response headers (opt-in)
+
+Three helpers for REST APIs. Nothing is registered globally: a product adds them
+to the routes that need them.
+
+### Deprecation and Sunset
+
+`SetDeprecationHeadersMiddleware` tells clients a route is going away before it
+does. Every response of the route (errors included) gets `Deprecation: @<unix>`
+(RFC 9745 §2), plus `Sunset: <HTTP-date>` (RFC 8594 §3) and
+`Link: <url>; rel="deprecation"` (RFC 9745 §3) when given. The `Link` value is
+appended, so other links survive.
+
+```php
+use Qiick\HttpBasics\Http\SetDeprecationHeadersMiddleware;
+
+Route::middleware(SetDeprecationHeadersMiddleware::using(
+    deprecatedAt: new DateTimeImmutable('2026-11-20T00:00:00Z'),
+    sunsetAt: new DateTimeImmutable('2027-11-20T00:00:00Z'),
+    documentationUrl: 'https://docs.example.com/upgrade#v2',
+))->group(base_path('routes/api_v1.php'));
+```
+
+`using()` throws when the sunset is earlier than the deprecation (RFC 9745 §4) or
+the URL is not an absolute `http(s)` URL. The fleet rule is at least six months
+between the two.
+
+### Pagination `Link`
+
+`PaginationLinkHeaderBuilder` mirrors a paginator's URLs into an RFC 8288 `Link`
+header: `first`, `prev`, `next` and `last` for `paginate()`, no `last` for
+`simplePaginate()`, only `prev` and `next` for `cursorPaginate()`. Relations
+without a page are left out. The JSON body keeps its `links` and `meta`.
+
+```php
+use Qiick\HttpBasics\Http\PaginationLinkHeaderBuilder;
+
+$users = User::query()->paginate(25)->withQueryString();
+
+return PaginationLinkHeaderBuilder::addTo(UserResource::collection($users)->response(), $users);
+```
+
+### Rate limit fields
+
+`ThrottleRequestsWithRateLimitHeadersMiddleware` extends Laravel's
+`ThrottleRequests`: limits, named limiters and keys work unchanged. On top of
+Laravel's headers it sends `RateLimit-Policy` and `RateLimit` in the Structured
+Field form of draft-ietf-httpapi-ratelimit-headers-12, on successful responses and
+on the 429 (where `Retry-After` stays). Redirects get neither (draft §5).
+
+```http
+RateLimit-Policy: "api";q=60;w=60
+RateLimit: "api";a=59;w=60
+```
+
+`q` is the limit, the policy `w` the decay in seconds, `a` the attempts left and the
+`RateLimit` `w` the seconds until the window resets. Each limit a named limiter
+returns is one policy, named after the limiter (`api`, then `api-2`, …), or
+`default` for `throttle:60,1`. The limit key (user id, IP address) and the draft's
+`pk` partition key are never sent.
+
+Use it as the `throttle` alias, in `bootstrap/app.php`:
+
+```php
+->withMiddleware(function (Middleware $middleware): void {
+    $middleware->alias(['throttle' => ThrottleRequestsWithRateLimitHeadersMiddleware::class]);
+})
+```
+
+`X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` are
+deprecated: they are still sent in 1.0 and removed in 1.1 (an announced exception
+to the major-only removal rule, see [the public API](docs/public-api.md#wire-formats)).
+`Retry-After` stays. Products that use `ThrottleRequestsWithRedis` keep it until
+they switch; this middleware works with any cache store.
+
 ## CORS (fleet)
 
 Use Laravel's `HandleCors` (Fruitcake). Prepend
@@ -468,7 +543,7 @@ the next request. Octane provides additional isolation through its per-request c
 sandbox. Concurrent requests in one process require an isolated configuration per request.
 
 Merge `CorsHeaderCatalog::exposedHeaders()` / `allowedRequestHeaders()` into
-`config/cors.php`. Catalog includes `X-Request-Id`, `X-RateLimit-*`,
+`config/cors.php`. Catalog includes `X-Request-Id`, `RateLimit`, `RateLimit-Policy`, `X-RateLimit-*`,
 `Retry-After`, `Deprecation`, `Sunset`, `Content-Language`, `Vary`, `Link`,
 `Location`, and `Idempotent-Replayed`. Origin enforcement with API keys stays
 in the product.

@@ -51,5 +51,8 @@ of it.
 | E1 | Augmenter touches only API route JSON ≥400, never overwrites | `ErrorCodeAugmenterTest` › adds error only on JSON responses with status at least 400; › never overwrites an existing error member | Covered |
 | E2 | No Foundation imports in `src` | `PackageArchitectureTest` › src never imports Illuminate Foundation types | Covered |
 | E3 | `ApiRouteJson` without an `Accept` header | `ErrorCodeAugmenterTest` › E3 builds a machine-door JSON gate callback without an Accept header | Covered |
+| A1 | A deprecation documentation URL cannot break out of `<…>` or inject a header line | `SetDeprecationHeadersMiddlewareTest` › rejects a documentation link that could break out of the header | Covered |
+| A2 | Pagination `Link` targets cannot break out of `<…>` or split the header | `PaginationLinkHeaderBuilderTest` › percent-encodes characters that would end the link target or split the header | Covered |
+| A3 | `RateLimit` fields never carry the limit key (user id or IP address) | `ThrottleRequestsWithRateLimitHeadersMiddlewareTest` › lists one policy per limit, and never the limit key | Covered |
 
 Summary: 41 covered.
