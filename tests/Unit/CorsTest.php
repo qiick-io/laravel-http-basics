@@ -14,6 +14,8 @@ use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
 it('exposes the fleet CORS header catalogues without wildcards', function (): void {
     expect(CorsHeaderCatalog::exposedHeaders())->toBe([
         'X-Request-Id',
+        'RateLimit',
+        'RateLimit-Policy',
         'X-RateLimit-Limit',
         'X-RateLimit-Remaining',
         'X-RateLimit-Reset',

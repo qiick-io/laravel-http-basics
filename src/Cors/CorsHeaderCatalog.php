@@ -19,6 +19,8 @@ final class CorsHeaderCatalog
     {
         return [
             'X-Request-Id',
+            'RateLimit',
+            'RateLimit-Policy',
             'X-RateLimit-Limit',
             'X-RateLimit-Remaining',
             'X-RateLimit-Reset',
