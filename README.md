@@ -172,7 +172,6 @@ $middleware->prepend(SetSecurityHeadersMiddleware::class);
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
-| `HTTP_BASICS_SECURITY_ENABLED` | `true` | Master switch. |
 | `HTTP_BASICS_PERMISSIONS_POLICY` (`http-basics.security.permissions_policy`) | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | Default `Permissions-Policy` header. A header already set on the response takes precedence. |
 | `HTTP_BASICS_CSP_MODE` | `enforce` | `enforce` / `report-only` / `off` / `both`. |
 | `HTTP_BASICS_CSP` | empty → Vite-friendly default | Full CSP override (verbatim). |

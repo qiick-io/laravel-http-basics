@@ -42,7 +42,6 @@ final class PackageConfig
             'locale.fallback' => 'en',
             'locale.max_header_bytes' => 1024,
             'locale.max_languages' => 20,
-            'security.enabled' => true,
             'security.x_frame_options' => 'DENY',
             'security.referrer_policy' => 'strict-origin-when-cross-origin',
             'security.permissions_policy' => 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',

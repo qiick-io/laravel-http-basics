@@ -137,7 +137,6 @@ return [
     ],
 
     'security' => [
-        'enabled' => (bool) env('HTTP_BASICS_SECURITY_ENABLED', true),
         'x_frame_options' => env('HTTP_BASICS_X_FRAME_OPTIONS', 'DENY'),
         'referrer_policy' => env('HTTP_BASICS_REFERRER_POLICY', 'strict-origin-when-cross-origin'),
         'permissions_policy' => env(
