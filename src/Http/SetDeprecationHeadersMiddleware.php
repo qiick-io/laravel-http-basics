@@ -26,6 +26,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class SetDeprecationHeadersMiddleware
 {
+    /** 9999-12-31 23:59:59 UTC. */
+    private const int LAST_FOUR_DIGIT_YEAR_SECOND = 253402300799;
+
     /**
      * Builds the middleware string for a route.
      *
@@ -74,12 +77,14 @@ final class SetDeprecationHeadersMiddleware
 
     private static function validate(string $deprecatedAt, string $sunsetAt, string $documentationUrl): void
     {
-        if (preg_match('/^-?\d+$/', $deprecatedAt) !== 1) {
+        // A Structured Field Date is an Integer of at most 15 digits (RFC 9651 §3.3.1, §3.3.7).
+        if (preg_match('/\A(?:0|-?[1-9]\d{0,14})\z/', $deprecatedAt) !== 1) {
             throw new InvalidArgumentException('The deprecation date must be Unix seconds.');
         }
 
-        if ($sunsetAt !== '' && preg_match('/^-?\d+$/', $sunsetAt) !== 1) {
-            throw new InvalidArgumentException('The sunset date must be Unix seconds.');
+        // An IMF-fixdate has a four-digit year (RFC 9110 §5.6.7): 1970 up to the end of 9999.
+        if ($sunsetAt !== '' && (preg_match('/\A(?:0|[1-9]\d{0,11})\z/', $sunsetAt) !== 1 || $sunsetAt > self::LAST_FOUR_DIGIT_YEAR_SECOND)) {
+            throw new InvalidArgumentException('The sunset date must be Unix seconds between 1970 and the end of 9999.');
         }
 
         // Both are digit strings here, so PHP compares them as numbers.
@@ -87,8 +92,9 @@ final class SetDeprecationHeadersMiddleware
             throw new InvalidArgumentException('The sunset must not be earlier than the deprecation (RFC 9745 §4).');
         }
 
-        // The URL lands inside `<…>` of a header value: only a plain absolute http(s) URL fits.
-        if ($documentationUrl !== '' && preg_match('#\Ahttps?://[^\s<>"]+\z#i', $documentationUrl) !== 1) {
+        // The URL lands inside `<…>` of a header value: only an absolute http(s) URI
+        // (RFC 3986 characters, no controls, spaces or non-ASCII bytes) fits.
+        if ($documentationUrl !== '' && preg_match('#\Ahttps?://[^\x00-\x20\x7F-\xFF<>"\\\\^`{|}]+\z#i', $documentationUrl) !== 1) {
             throw new InvalidArgumentException('The deprecation documentation link must be an absolute http(s) URL.');
         }
     }

@@ -474,17 +474,28 @@ between the two.
 
 ### Pagination `Link`
 
-`PaginationLinkHeaderBuilder` mirrors a paginator's URLs into an RFC 8288 `Link`
+`PaginationLinkHeaderBuilder` mirrors a paginator's pages into an RFC 8288 `Link`
 header: `first`, `prev`, `next` and `last` for `paginate()`, no `last` for
 `simplePaginate()`, only `prev` and `next` for `cursorPaginate()`. Relations
 without a page are left out. The JSON body keeps its `links` and `meta`.
 
+Each target is rebuilt on the trusted origin you pass (`config('app.url')`; only
+its scheme, host and port are used), never on the request's `Host`. Its query keeps
+the page or cursor parameter and only the parameters you allow. List your filter
+and sort keys, never `withQueryString()` alone: that copies every incoming
+parameter, including signatures and tokens.
+
 ```php
 use Qiick\HttpBasics\Http\PaginationLinkHeaderBuilder;
 
-$users = User::query()->paginate(25)->withQueryString();
+$users = User::query()->paginate(25)->appends($request->only(['sort', 'filter']));
 
-return PaginationLinkHeaderBuilder::addTo(UserResource::collection($users)->response(), $users);
+return PaginationLinkHeaderBuilder::addTo(
+    UserResource::collection($users)->response(),
+    $users,
+    config('app.url'),
+    ['sort', 'filter'],
+);
 ```
 
 ### Rate limit fields
@@ -505,6 +516,12 @@ RateLimit: "api";a=59;w=60
 returns is one policy, named after the limiter (`api`, then `api-2`, …), or
 `default` for `throttle:60,1`. The limit key (user id, IP address) and the draft's
 `pk` partition key are never sent.
+
+Nested throttles (a group limiter and a route limiter) keep each other's items; a
+repeated identifier gets the next free suffix. A fractional decay
+(`throttle:5,0.125`) sends no policy `w`, and a quota beyond 15 digits is not
+advertised. These fields are optional: when the limiter's cache cannot be read
+after Laravel decided the request, the response goes out without them.
 
 Use it as the `throttle` alias, in `bootstrap/app.php`:
 

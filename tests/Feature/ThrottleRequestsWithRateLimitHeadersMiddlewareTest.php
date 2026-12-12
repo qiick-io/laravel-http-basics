@@ -85,11 +85,90 @@ it('names the policy default for throttle:max,minutes', function (): void {
         ->assertHeader('RateLimit', '"default";a=4;w=60');
 });
 
-it('escapes a limiter name into a valid Structured Field String', function (): void {
-    RateLimiter::for("a\"b\\c\u{e9}", fn () => Limit::perMinute(2));
-    Route::middleware(ThrottleRequestsWithRateLimitHeadersMiddleware::using("a\"b\\c\u{e9}"))->get('/api/v1/ping', fn () => 'pong');
+it('reduces a limiter name to a Structured Field String that needs no escaping', function (): void {
+    // A comma cannot travel through a route's middleware string, so the middleware is called directly.
+    RateLimiter::for("a\"b\\c,d;e\u{e9}", fn () => Limit::perMinute(2));
+    $middleware = app(ThrottleRequestsWithRateLimitHeadersMiddleware::class);
 
-    $this->get('/api/v1/ping')->assertHeader('RateLimit-Policy', '"a\"b\\\\c";q=2;w=60');
+    $response = $middleware->handle(Request::create('/api/v1/ping'), fn () => response('pong'), "a\"b\\c,d;e\u{e9}");
+
+    expect($response->headers->get('RateLimit-Policy'))->toBe('"abcde";q=2;w=60');
+});
+
+it('advertises only whole-second windows and representable quotas', function (): void {
+    RateLimiter::for('huge', fn () => [Limit::perMinute(1_000_000_000_000_000)->by('a'), Limit::perMinute(999_999_999_999_999)->by('b')]);
+    Route::middleware(ThrottleRequestsWithRateLimitHeadersMiddleware::with(5, 0.125))->get('/api/v1/fraction', fn () => 'pong');
+    Route::middleware(ThrottleRequestsWithRateLimitHeadersMiddleware::using('huge'))->get('/api/v1/huge', fn () => 'pong');
+
+    $this->get('/api/v1/fraction')
+        ->assertHeader('X-RateLimit-Remaining', '4')
+        ->assertHeader('RateLimit-Policy', '"default";q=5')
+        ->assertHeader('RateLimit', '"default";a=4;w=7');
+    $this->get('/api/v1/huge')->assertOk()
+        ->assertHeader('RateLimit-Policy', '"huge-2";q=999999999999999;w=60')
+        ->assertHeader('RateLimit', '"huge-2";a=999999999999998;w=60');
+});
+
+it('advertises a zero quota and nothing when no limit is representable', function (): void {
+    RateLimiter::for('closed', fn () => Limit::perMinute(0));
+    RateLimiter::for('negative', fn () => new Limit('', -1, 60));
+    Route::middleware(ThrottleRequestsWithRateLimitHeadersMiddleware::using('closed'))->get('/api/v1/closed', fn () => 'pong');
+    Route::middleware(ThrottleRequestsWithRateLimitHeadersMiddleware::using('negative'))->get('/api/v1/negative', fn () => 'pong');
+
+    $this->get('/api/v1/closed')->assertHeader('RateLimit-Policy', '"closed";q=0;w=60')->assertHeader('RateLimit', '"closed";a=0;w=60');
+    $this->get('/api/v1/negative')->assertOk()->assertHeader('X-RateLimit-Limit', '-1')->assertHeaderMissing('RateLimit-Policy')->assertHeaderMissing('RateLimit');
+});
+
+it('keeps the inner policy when throttles are nested, on success and on the inner 429', function (): void {
+    RateLimiter::for('group', fn () => Limit::perMinute(100));
+    RateLimiter::for('route', fn () => Limit::perMinute(1));
+    Route::middleware(ThrottleRequestsWithRateLimitHeadersMiddleware::using('group'))->group(function (): void {
+        Route::middleware(ThrottleRequestsWithRateLimitHeadersMiddleware::using('route'))->get('/api/v1/upload', fn () => 'ok');
+    });
+    Route::middleware([ThrottleRequestsWithRateLimitHeadersMiddleware::with(10, 1), ThrottleRequestsWithRateLimitHeadersMiddleware::with(20, 1)])
+        ->get('/api/v1/twice', fn () => 'ok');
+
+    $this->get('/api/v1/upload')
+        ->assertOk()
+        ->assertHeader('RateLimit-Policy', '"route";q=1;w=60, "group";q=100;w=60')
+        ->assertHeader('RateLimit', '"route";a=0;w=60, "group";a=99;w=60');
+    $this->get('/api/v1/upload')
+        ->assertTooManyRequests()
+        ->assertHeader('Retry-After', '60')
+        ->assertHeader('RateLimit-Policy', '"route";q=1;w=60, "group";q=100;w=60')
+        ->assertHeader('RateLimit', '"route";a=0;w=60, "group";a=98;w=60');
+    // Identifiers compare case-insensitively (draft §2.1); the outer limiter takes the next free suffix.
+    RateLimiter::for('api', fn () => Limit::perMinute(50));
+    RateLimiter::for('API', fn () => [Limit::perMinute(60), Limit::perHour(600)]);
+    RateLimiter::for('MULTI', fn () => [Limit::perMinute(70), Limit::perHour(700)]);
+    RateLimiter::for('multi', fn () => Limit::perMinute(80));
+    Route::middleware([ThrottleRequestsWithRateLimitHeadersMiddleware::using('API'), ThrottleRequestsWithRateLimitHeadersMiddleware::using('api')])
+        ->get('/api/v1/cased', fn () => 'ok');
+    Route::middleware([ThrottleRequestsWithRateLimitHeadersMiddleware::using('multi'), ThrottleRequestsWithRateLimitHeadersMiddleware::using('MULTI')])
+        ->get('/api/v1/suffixed', fn () => 'ok');
+
+    $this->get('/api/v1/cased')->assertHeader('RateLimit-Policy', '"api";q=50;w=60, "API-2";q=60;w=60, "API-2-2";q=600;w=3600');
+    $this->get('/api/v1/suffixed')->assertHeader('RateLimit-Policy', '"MULTI";q=70;w=60, "MULTI-2";q=700;w=3600, "multi-3";q=80;w=60');
+    $this->get('/api/v1/twice')->assertHeader('RateLimit-Policy', '"default";q=20;w=60, "default-2";q=10;w=60');
+});
+
+it('keeps the successful response and omits the fields when the metadata cannot be read', function (): void {
+    $limiter = new class(new Repository(new ArrayStore)) extends CacheRateLimiter
+    {
+        public function availableIn($key)
+        {
+            throw new RuntimeException('limiter store down');
+        }
+    };
+    $limiter->for('api', fn () => Limit::perMinute(5)->by('client'));
+    $middleware = new ThrottleRequestsWithRateLimitHeadersMiddleware($limiter);
+
+    $response = $middleware->handle(Request::create('/api/v1/ping'), fn () => response('pong'), 'api');
+
+    expect($response->getStatusCode())->toBe(200)
+        ->and($response->headers->get('X-RateLimit-Remaining'))->toBe('4')
+        ->and($response->headers->has('RateLimit'))->toBeFalse()
+        ->and($response->headers->has('RateLimit-Policy'))->toBeFalse();
 });
 
 it('leaves redirects without the fields', function (): void {

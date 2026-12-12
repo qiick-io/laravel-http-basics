@@ -67,10 +67,29 @@ it('rejects a documentation link that could break out of the header', function (
     'angle bracket' => ['https://docs.example.test/a>; rel="next"'],
     'line break' => ["https://docs.example.test/a\r\nSet-Cookie: x=1"],
     'trailing line break' => ["https://docs.example.test/a\n"],
+    'control character' => ["https://docs.example.test/a\x01b"],
+    'non-ASCII' => ["https://docs.example.test/\u{e9}"],
+    'backslash' => ['https://docs.example.test\\@evil.test/'],
 ]);
 
-it('rejects a hand-written middleware string with a malformed date', function (): void {
-    Route::middleware(SetDeprecationHeadersMiddleware::class.':2026-11-21')->get('/api/v1/bad', fn () => 'ok');
+it('rejects a hand-written middleware string with a malformed or unrepresentable date', function (string $parameters): void {
+    Route::middleware(SetDeprecationHeadersMiddleware::class.':'.$parameters)->get('/api/v1/bad', fn () => 'ok');
 
     $this->withoutExceptionHandling()->get('/api/v1/bad');
-})->throws(InvalidArgumentException::class, 'Unix seconds');
+})->throws(InvalidArgumentException::class, 'Unix seconds')->with([
+    'ISO date' => ['2026-11-21'],
+    'leading zero' => ['01795132800'],
+    'sixteen digits' => ['1000000000000000'],
+    'trailing line break' => ["1795132800\n"],
+    'sunset after 9999' => ['1795132800,253402300800'],
+    'negative sunset' => ['-10,-5'],
+    'sunset trailing line break' => ["1795132800,1826668800\n"],
+]);
+
+it('accepts the widest representable dates', function (): void {
+    Route::middleware(SetDeprecationHeadersMiddleware::class.':-999999999999999,253402300799')->get('/api/v1/edge', fn () => 'ok');
+
+    $this->get('/api/v1/edge')
+        ->assertHeader('Deprecation', '@-999999999999999')
+        ->assertHeader('Sunset', 'Fri, 31 Dec 9999 23:59:59 GMT');
+});

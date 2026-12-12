@@ -119,7 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deprecated with `Deprecation` (RFC 9745), an optional `Sunset` (RFC 8594) and an
   optional `Link rel="deprecation"`.
 - `Qiick\HttpBasics\Http\PaginationLinkHeaderBuilder` builds an RFC 8288 `Link`
-  header (`first`, `prev`, `next`, `last`) from a Laravel paginator.
+  header (`first`, `prev`, `next`, `last`) from a Laravel paginator, on the trusted
+  origin the product passes and with only the query parameters it allows.
 - `Qiick\HttpBasics\Http\ThrottleRequestsWithRateLimitHeadersMiddleware` adds the
   IETF `RateLimit-Policy` and `RateLimit` fields
   (draft-ietf-httpapi-ratelimit-headers-12) to Laravel's `throttle` middleware.

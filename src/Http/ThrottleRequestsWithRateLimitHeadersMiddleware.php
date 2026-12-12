@@ -10,7 +10,9 @@ use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\HeaderBag;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 /**
  * @api Laravel's `throttle` middleware plus the IETF `RateLimit-Policy` and
@@ -34,6 +36,9 @@ final class ThrottleRequestsWithRateLimitHeadersMiddleware extends ThrottleReque
 {
     private const string UNNAMED_POLICY = 'default';
 
+    /** RFC 9651 §3.3.1: at most 15 digits. */
+    private const int STRUCTURED_INTEGER_MAX = 999_999_999_999_999;
+
     /**
      * The named limiter the current request is going through. Set just before
      * `handleRequest()` runs: Laravel resolves middleware per request, so it is never
@@ -55,10 +60,10 @@ final class ThrottleRequestsWithRateLimitHeadersMiddleware extends ThrottleReque
     /**
      * Adds the fields to a passed response and to the 429 Laravel builds when a
      * limit is exhausted. An exception thrown further down the stack (after the
-     * limiter let the request through) is left alone: it is not a throttling answer.
+     * limiter let the request through) is left alone: it is not this limiter's answer.
      *
      * @param  Request  $request
-     * @param  array<array-key, object{key: string, maxAttempts: int, decaySeconds: int}>  $limits
+     * @param  array<array-key, object{key: string, maxAttempts: int, decaySeconds: int|float}>  $limits
      */
     protected function handleRequest($request, Closure $next, array $limits)
     {
@@ -73,16 +78,13 @@ final class ThrottleRequestsWithRateLimitHeadersMiddleware extends ThrottleReque
                 return $next($request);
             }, $limits);
         } catch (RuntimeException $exception) {
-            // Laravel throws ThrottleRequestsException, or HttpResponseException when the
-            // limit has a response callback; both are RuntimeExceptions.
-            if (! $hasReachedNext) {
-                $rateLimitFields = $this->rateLimitFields($policyName, $limits);
-
-                if ($exception instanceof ThrottleRequestsException) {
-                    $exception->setHeaders($exception->getHeaders() + $rateLimitFields);
-                } elseif ($exception instanceof HttpResponseException) {
-                    $exception->getResponse()->headers->add($rateLimitFields);
-                }
+            // Only this limiter's own answers are decorated: ThrottleRequestsException, or
+            // HttpResponseException when the exhausted limit has a response callback.
+            if (! $hasReachedNext && $exception instanceof ThrottleRequestsException) {
+                $exception->setHeaders($exception->getHeaders() + $this->rateLimitFields(new HeaderBag, $policyName, $limits));
+            } elseif (! $hasReachedNext && $exception instanceof HttpResponseException) {
+                $headers = $exception->getResponse()->headers;
+                $headers->add($this->rateLimitFields($headers, $policyName, $limits));
             }
 
             throw $exception;
@@ -90,45 +92,97 @@ final class ThrottleRequestsWithRateLimitHeadersMiddleware extends ThrottleReque
 
         // Draft §5: servers should avoid the fields on redirects.
         if ($response instanceof Response && ! $response->isRedirection()) {
-            $response->headers->add($this->rateLimitFields($policyName, $limits));
+            $response->headers->add($this->rateLimitFields($response->headers, $policyName, $limits));
         }
 
         return $response;
     }
 
     /**
-     * @param  array<array-key, object{key: string, maxAttempts: int, decaySeconds: int}>  $limits
-     * @return array{RateLimit-Policy: string, RateLimit: string}
+     * The fields to set: items already on the response (an inner `throttle` of the
+     * same route) come first and are kept, this middleware's items follow under
+     * identifiers not used yet (draft §2.1 forbids duplicates). Returns no fields when
+     * the optional metadata cannot be read: Laravel has already decided the request,
+     * and a cache hiccup must not turn its answer into an error.
+     *
+     * @param  array<array-key, object{key: string, maxAttempts: int, decaySeconds: int|float}>  $limits
+     * @return array<string, string>
      */
-    private function rateLimitFields(string $policyName, array $limits): array
+    private function rateLimitFields(HeaderBag $existingHeaders, string $policyName, array $limits): array
     {
-        $policyItems = [];
-        $limitItems = [];
+        $policyItems = $existingHeaders->all('RateLimit-Policy');
+        $limitItems = $existingHeaders->all('RateLimit');
+        // An inner throttle writes the same identifiers to both fields, so the policy field lists them all.
+        $takenIdentifiers = self::identifiers($policyItems);
 
-        foreach (array_values($limits) as $position => $limit) {
-            $identifier = self::structuredString($position === 0 ? $policyName : $policyName.'-'.($position + 1));
+        try {
+            foreach (array_values($limits) as $position => $limit) {
+                // `q` is a required Structured Field Integer (draft §2.1.1): a limit that cannot be one is not advertised.
+                if (! self::isStructuredInteger($limit->maxAttempts)) {
+                    continue;
+                }
 
-            // Policy `w` must be non-zero (draft §2.1.3); a zero-second decay sends no window.
-            $policyItems[] = $identifier.';q='.$limit->maxAttempts.($limit->decaySeconds > 0 ? ';w='.$limit->decaySeconds : '');
-            $limitItems[] = $identifier.';a='.$this->limiter->retriesLeft($limit->key, $limit->maxAttempts)
-                .';w='.$this->limiter->availableIn($limit->key);
+                $identifier = self::freeIdentifier($position === 0 ? $policyName : $policyName.'-'.($position + 1), $takenIdentifiers);
+                $takenIdentifiers[] = strtolower($identifier);
+
+                // Policy `w` must be a non-zero Integer (draft §2.1.3): a fractional or zero decay sends none.
+                $hasWindow = self::isStructuredInteger($limit->decaySeconds) && $limit->decaySeconds > 0;
+                $policyItems[] = '"'.$identifier.'";q='.$limit->maxAttempts.($hasWindow ? ';w='.$limit->decaySeconds : '');
+                // Laravel clamps both at zero; `a` never exceeds `q`.
+                $limitItems[] = '"'.$identifier.'";a='.$this->limiter->retriesLeft($limit->key, $limit->maxAttempts)
+                    .';w='.$this->limiter->availableIn($limit->key);
+            }
+        } catch (Throwable) {
+            return [];
         }
 
-        return [
+        return $limitItems === [] ? [] : [
             'RateLimit-Policy' => implode(', ', $policyItems),
             'RateLimit' => implode(', ', $limitItems),
         ];
     }
 
     /**
-     * A Structured Field String (RFC 9651 §3.3.3): printable ASCII only, with `"` and
-     * `\` escaped. A limiter name outside that range loses the offending characters
-     * rather than producing a field clients must reject.
+     * Lower-cased identifiers of items already sent, compared case-insensitively (draft §2.1).
+     *
+     * @param  list<string|null>  $fieldValues
+     * @return list<string>
      */
-    private static function structuredString(string $value): string
+    private static function identifiers(array $fieldValues): array
     {
-        $printable = (string) preg_replace('/[^\x20-\x7E]/', '', $value);
+        $identifiers = [];
 
-        return '"'.addcslashes($printable, '"\\').'"';
+        foreach ($fieldValues as $fieldValue) {
+            foreach (explode(',', (string) $fieldValue) as $item) {
+                $identifiers[] = strtolower(trim(explode(';', $item)[0], ' "'));
+            }
+        }
+
+        return $identifiers;
+    }
+
+    /**
+     * The identifier as a Structured Field String body (RFC 9651 §3.3.3): printable
+     * ASCII without `"`, `\`, `,` or `;`, so it needs no escaping and splits cleanly
+     * when a later middleware reads it back. Suffixed `-2`, `-3`, … while taken.
+     *
+     * @param  list<string>  $takenIdentifiers
+     */
+    private static function freeIdentifier(string $name, array $takenIdentifiers): string
+    {
+        $base = (string) preg_replace('/[^\x20-\x7E]|["\\\\,;]/', '', $name);
+        $identifier = $base;
+        $suffix = 2;
+
+        while (in_array(strtolower($identifier), $takenIdentifiers, true)) {
+            $identifier = $base.'-'.$suffix++;
+        }
+
+        return $identifier;
+    }
+
+    private static function isStructuredInteger(int|float $value): bool
+    {
+        return is_int($value) && $value >= 0 && $value <= self::STRUCTURED_INTEGER_MAX;
     }
 }

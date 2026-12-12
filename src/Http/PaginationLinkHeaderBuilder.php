@@ -7,45 +7,67 @@ namespace Qiick\HttpBasics\Http;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Pagination\AbstractCursorPaginator;
+use Illuminate\Pagination\AbstractPaginator;
+use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * @api Builds an RFC 8288 `Link` header (rel `first`, `prev`, `next`, `last`) from a
  * Laravel paginator, so API clients can walk a list without parsing the JSON body.
- * The body keeps its `links` / `meta` keys; the header mirrors the same URLs.
+ * The body keeps its `links` / `meta` keys; the header mirrors the same pages.
  *
  * Which relations appear follows what the paginator knows: a length-aware paginator
  * has all four, a simple paginator has no `last`, a cursor paginator only `prev` and
- * `next`. A relation without a page (no `next` on the last page) is left out. The
- * URLs carry the query string only when the product calls `withQueryString()` or
- * `appends()` on the paginator, as for the body links.
+ * `next`. A relation without a page (no `next` on the last page) is left out.
+ *
+ * Laravel builds paginator URLs from the request's own host and, with
+ * `withQueryString()`, from every incoming query parameter. Neither belongs in a
+ * header clients follow: a spoofed `Host` would point them elsewhere, and a signature
+ * or token in the query would be echoed. So each target is rebuilt from the
+ * product's trusted origin (`config('app.url')`), the paginator's path, the page or
+ * cursor parameter and only the query parameters the product allows.
  */
 final class PaginationLinkHeaderBuilder
 {
     /**
      * Returns the header value, or null when the paginator has no page to link to.
      *
-     * @param  Paginator<array-key, mixed>|CursorPaginator<array-key, mixed>  $paginator
+     * @param  (Paginator<array-key, mixed>&AbstractPaginator<array-key, mixed>)|(CursorPaginator<array-key, mixed>&AbstractCursorPaginator<array-key, mixed>)  $paginator
+     * @param  string  $trustedOrigin  the app's canonical URL; only its scheme, host and port are used
+     * @param  list<string>  $allowedQueryParameters  top-level query keys kept besides the page or cursor (`sort`, `filter`)
+     *
+     * @throws InvalidArgumentException when the trusted origin is not an absolute http(s) URL
+     *                                  or the paginator path cannot be parsed
      */
-    public static function build(Paginator|CursorPaginator $paginator): ?string
-    {
-        $targetsByRelation = $paginator instanceof Paginator
-            ? [
+    public static function build(
+        (Paginator&AbstractPaginator)|(CursorPaginator&AbstractCursorPaginator) $paginator,
+        string $trustedOrigin,
+        array $allowedQueryParameters = [],
+    ): ?string {
+        $origin = self::origin($trustedOrigin);
+
+        if ($paginator instanceof AbstractPaginator) {
+            $keptQueryParameters = [...$allowedQueryParameters, $paginator->getPageName()];
+            $targetsByRelation = [
                 'first' => $paginator->url(1),
                 'prev' => $paginator->previousPageUrl(),
                 'next' => $paginator->nextPageUrl(),
                 'last' => $paginator instanceof LengthAwarePaginator ? $paginator->url($paginator->lastPage()) : null,
-            ]
-            : [
+            ];
+        } else {
+            $keptQueryParameters = [...$allowedQueryParameters, $paginator->getCursorName()];
+            $targetsByRelation = [
                 'prev' => $paginator->previousPageUrl(),
                 'next' => $paginator->nextPageUrl(),
             ];
+        }
 
         $linkValues = [];
 
         foreach ($targetsByRelation as $relation => $target) {
             if ($target !== null) {
-                $linkValues[] = '<'.self::escapeTarget($target).'>; rel="'.$relation.'"';
+                $linkValues[] = '<'.self::trustedTarget($target, $origin, $keptQueryParameters).'>; rel="'.$relation.'"';
             }
         }
 
@@ -56,11 +78,18 @@ final class PaginationLinkHeaderBuilder
      * Appends the header to the response, keeping any `Link` already there (a
      * deprecation link, say). Leaves the response untouched when there is nothing to link.
      *
-     * @param  Paginator<array-key, mixed>|CursorPaginator<array-key, mixed>  $paginator
+     * @param  (Paginator<array-key, mixed>&AbstractPaginator<array-key, mixed>)|(CursorPaginator<array-key, mixed>&AbstractCursorPaginator<array-key, mixed>)  $paginator
+     * @param  list<string>  $allowedQueryParameters
+     *
+     * @throws InvalidArgumentException when the trusted origin is not an absolute http(s) URL
      */
-    public static function addTo(Response $response, Paginator|CursorPaginator $paginator): Response
-    {
-        $headerValue = self::build($paginator);
+    public static function addTo(
+        Response $response,
+        (Paginator&AbstractPaginator)|(CursorPaginator&AbstractCursorPaginator) $paginator,
+        string $trustedOrigin,
+        array $allowedQueryParameters = [],
+    ): Response {
+        $headerValue = self::build($paginator, $trustedOrigin, $allowedQueryParameters);
 
         if ($headerValue !== null) {
             $response->headers->set('Link', $headerValue, false);
@@ -69,15 +98,57 @@ final class PaginationLinkHeaderBuilder
         return $response;
     }
 
-    /**
-     * The target sits inside `<…>` (RFC 8288 §3). The paginator URL embeds the
-     * request path, so a `>`, a quote, a space or a control character must not end
-     * the reference early or split the header: they are percent-encoded.
-     */
-    private static function escapeTarget(string $target): string
+    private static function origin(string $trustedOrigin): string
     {
-        $unsafeCharacters = [...array_map(chr(...), range(0x00, 0x20)), "\x7F", '<', '>', '"'];
+        if (preg_match('#\A(https?://[A-Za-z0-9.-]+(?::\d{1,5})?)(?:[/?\#]|\z)#i', $trustedOrigin, $originMatch) !== 1) {
+            throw new InvalidArgumentException("The trusted origin must be an absolute http(s) URL, such as config('app.url').");
+        }
 
-        return str_replace($unsafeCharacters, array_map(rawurlencode(...), $unsafeCharacters), $target);
+        return strtolower($originMatch[1]);
+    }
+
+    /**
+     * The paginator always puts its page or cursor in the query, so the query is never empty.
+     *
+     * @param  list<string>  $keptQueryParameters
+     */
+    private static function trustedTarget(string $paginatorUrl, string $origin, array $keptQueryParameters): string
+    {
+        $targetParts = self::urlParts($paginatorUrl);
+        parse_str($targetParts['query'] ?? '', $queryParameters);
+
+        return $origin
+            .self::escapePath('/'.ltrim($targetParts['path'] ?? '', '/'))
+            .'?'.http_build_query(array_intersect_key($queryParameters, array_flip($keptQueryParameters)), encoding_type: PHP_QUERY_RFC3986);
+    }
+
+    /**
+     * @return array{path?: string, query?: string}
+     *
+     * @throws InvalidArgumentException when the URL cannot be parsed
+     */
+    private static function urlParts(string $url): array
+    {
+        $parts = parse_url($url);
+
+        if ($parts === false) {
+            throw new InvalidArgumentException('The pagination link URL cannot be parsed.');
+        }
+
+        return $parts;
+    }
+
+    /**
+     * The target must be a URI reference inside `<…>` (RFC 8288 §3.1): controls, space,
+     * DEL, the characters RFC 3986 §2 leaves out of URIs and non-ASCII bytes (an IRI
+     * path) are percent-encoded, so nothing can end the reference early or split the header.
+     */
+    private static function escapePath(string $path): string
+    {
+        return (string) preg_replace_callback(
+            '/[^\x21-\x7E]|[<>"\\\\^`{|}]/',
+            static fn (array $match): string => rawurlencode($match[0]),
+            $path,
+        );
     }
 }
