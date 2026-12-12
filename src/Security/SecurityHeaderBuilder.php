@@ -34,10 +34,6 @@ final class SecurityHeaderBuilder
         Response $response,
         SecurityHeadersPolicyData $policy,
     ): array {
-        if (! $policy->isEnabled) {
-            return [];
-        }
-
         // Request::is() with no patterns is false, so an empty list means no API routes.
         if ($request->is(...$policy->apiRoutePatterns)) {
             if (! $policy->shouldApplyBaselineOnApiRoutes) {

@@ -194,6 +194,18 @@ removed: the published migration and every store, command and eraser now use the
 fixed table `idempotency_records`. Only `http-basics.idempotency.database.connection`
 (`HTTP_BASICS_IDEMPOTENCY_CONNECTION`) remains configurable.
 
+### Security headers have no off switch
+
+`http-basics.security.enabled`, `HTTP_BASICS_SECURITY_ENABLED` and the
+`SecurityHeadersPolicyData::$isEnabled` constructor argument are removed.
+`SetSecurityHeadersMiddleware` now always sets the headers it owns. Tune the policy
+instead: `security.x_frame_options`, `security.referrer_policy`,
+`security.permissions_policy`, `security.csp.*`, `security.hsts.*` and
+`security.baseline_on_api_routes`. Remove the key from a published
+`config/http-basics.php` and the variable from `.env`; a leftover value is ignored.
+A product that builds `SecurityHeadersPolicyData` itself drops the `isEnabled:`
+argument.
+
 ### Frozen idempotency schema
 
 The `create_idempotency_records_table` migration now carries the 1.0 schema. Every

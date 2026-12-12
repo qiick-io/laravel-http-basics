@@ -118,7 +118,6 @@ it('defaults to en when the app locale is unusable', function (mixed $appLocale)
 
 it('wires the security headers policy from config', function (): void {
     config([
-        'http-basics.security.enabled' => false,
         'http-basics.security.x_frame_options' => 'SAMEORIGIN',
         'http-basics.security.referrer_policy' => 'no-referrer',
         'http-basics.security.permissions_policy' => 'camera=()',
@@ -134,7 +133,6 @@ it('wires the security headers policy from config', function (): void {
     ]);
 
     expect(app(SecurityHeadersPolicyData::class))->toEqual(new SecurityHeadersPolicyData(
-        isEnabled: false,
         xFrameOptions: 'SAMEORIGIN',
         referrerPolicy: 'no-referrer',
         permissionsPolicy: 'camera=()',
