@@ -172,16 +172,15 @@ $middleware->prepend(SetSecurityHeadersMiddleware::class);
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
-| `HTTP_BASICS_SECURITY_ENABLED` | `true` | Master switch. |
 | `HTTP_BASICS_PERMISSIONS_POLICY` (`http-basics.security.permissions_policy`) | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | Default `Permissions-Policy` header. A header already set on the response takes precedence. |
-| `HTTP_BASICS_CSP_MODE` | `enforce` | `enforce` / `report-only` / `off` / `both`. |
+| `security.csp.mode` (config only, no env) | `enforce` | `enforce` / `report-only` / `both`. There is no `off`, and a deploy cannot change it. |
 | `HTTP_BASICS_CSP` | empty → Vite-friendly default | Full CSP override (verbatim). |
 | `HTTP_BASICS_CSP_REPORT_URI` | empty | Appended to the built/override CSP string before set. |
 | `HTTP_BASICS_CSP_PROFILE` | `vite` | `vite`, or `strict` for the ASVS 5.0 Level 2 policy (below). |
 | `HTTP_BASICS_CSP_NONCE` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. The `strict` profile turns it on by itself. |
 | `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs the nonce (`HTTP_BASICS_CSP_NONCE=true` or the `strict` profile), checked at boot. |
 | `HTTP_BASICS_HSTS_MAX_AGE_SECONDS` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
-| `HTTP_BASICS_BASELINE_ON_API_ROUTES` | `true` | API routes get nosniff, Referrer-Policy, Permissions-Policy and configured HSTS over HTTPS. |
+| `security.baseline_on_api_routes` (config only, no env) | `true` | API routes get nosniff, Referrer-Policy, Permissions-Policy and configured HSTS over HTTPS. |
 
 The default `vite` policy permits inline scripts and eval, and accepts broad
 HTTP(S) connections. Enable the nonce or the `strict` profile for CSP-based
@@ -234,8 +233,9 @@ What keeps working, and what needs work in the app:
   working.
 - A page that renders a `<base>` tag needs the `vite` profile.
 
-Roll it out in two steps. First set `HTTP_BASICS_CSP_MODE=report-only` (with
-`HTTP_BASICS_CSP_REPORT_URI`) and fix what the reports show, then switch to `enforce`.
+Roll it out in two steps. First set `security.csp.mode` to `report-only` in the
+published config (with `HTTP_BASICS_CSP_REPORT_URI`) and fix what the reports show,
+then set it back to `enforce`.
 
 `HTTP_BASICS_CSP` and `HTTP_BASICS_CSP_REPORT_ONLY` are refused at boot with the strict
 profile, because they would replace the strict policy on every route. Under strict, the

@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update imports, upload digest fields and the shared `api_routes` setting as
   listed in [the contract upgrade notes](./UPGRADING.md#pre-rc-contract-changes).
 
+- The security headers master switch is removed: drop
+  `HTTP_BASICS_SECURITY_ENABLED`, `security.enabled`, `HTTP_BASICS_CSP_MODE` and
+  `HTTP_BASICS_BASELINE_ON_API_ROUTES`, and replace their `env()` calls in a
+  published config, as described in
+  [Security headers have no off switch](./UPGRADING.md#security-headers-have-no-off-switch).
+
 ### Deprecated
 
 - The `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers
@@ -27,6 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The security headers can no longer be switched off. `HTTP_BASICS_SECURITY_ENABLED`,
+  `http-basics.security.enabled` and `SecurityHeadersPolicyData::$isEnabled` are
+  removed, so `SetSecurityHeadersMiddleware` always sends its headers. Products tune
+  the policy values in config instead.
+- No environment variable can weaken CSP or strip the API baseline headers.
+  `CspModeEnum::Off` is removed and boot refuses `security.csp.mode = 'off'`.
+  `HTTP_BASICS_CSP_MODE` and `HTTP_BASICS_BASELINE_ON_API_ROUTES` are no longer read:
+  `security.csp.mode` (`enforce`) and `security.baseline_on_api_routes` (`true`) are
+  config-only.
 - Database idempotency refuses live rows using unknown schema versions or body
   encodings. An indexed generated format guard keeps new claims from scanning
   the bucket. Stored digests carry their tags without redundant algorithm columns.

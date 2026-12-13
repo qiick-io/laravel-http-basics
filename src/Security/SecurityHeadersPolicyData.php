@@ -17,7 +17,6 @@ final readonly class SecurityHeadersPolicyData
      * @param  list<string>|null  $apiRoutePatterns  Null uses the default API route patterns.
      */
     public function __construct(
-        public bool $isEnabled = true,
         public string $xFrameOptions = 'DENY',
         public string $referrerPolicy = 'strict-origin-when-cross-origin',
         public string $permissionsPolicy = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',

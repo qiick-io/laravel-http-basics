@@ -183,7 +183,6 @@ file documents each one.
 - `locale.fallback`
 - `locale.max_header_bytes`
 - `locale.max_languages`
-- `security.enabled`
 - `security.x_frame_options`
 - `security.referrer_policy`
 - `security.permissions_policy`
@@ -230,9 +229,7 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 ## Environment variables
 
 - `APP_FALLBACK_LOCALE`
-- `HTTP_BASICS_BASELINE_ON_API_ROUTES`
 - `HTTP_BASICS_CSP`
-- `HTTP_BASICS_CSP_MODE`
 - `HTTP_BASICS_CSP_NONCE`
 - `HTTP_BASICS_CSP_PROFILE`
 - `HTTP_BASICS_CSP_REPORT_ONLY`
@@ -264,7 +261,6 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 - `HTTP_BASICS_REFERRER_POLICY`
 - `HTTP_BASICS_PERMISSIONS_POLICY`
 - `HTTP_BASICS_REQUEST_ID_ACCEPT_FROM`
-- `HTTP_BASICS_SECURITY_ENABLED`
 - `HTTP_BASICS_SUPPORTED_LOCALES`
 - `HTTP_BASICS_TRUST_WILDCARD_PROXIES`
 - `HTTP_BASICS_X_FRAME_OPTIONS`

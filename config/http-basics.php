@@ -137,7 +137,6 @@ return [
     ],
 
     'security' => [
-        'enabled' => (bool) env('HTTP_BASICS_SECURITY_ENABLED', true),
         'x_frame_options' => env('HTTP_BASICS_X_FRAME_OPTIONS', 'DENY'),
         'referrer_policy' => env('HTTP_BASICS_REFERRER_POLICY', 'strict-origin-when-cross-origin'),
         'permissions_policy' => env(
@@ -146,9 +145,10 @@ return [
         ),
         'csp' => [
             /*
-             * enforce | report-only | off | both
+             * enforce | report-only | both. Not read from env, so a deploy cannot weaken
+             * enforcement; a product rolling out a stricter policy edits its published config.
              */
-            'mode' => env('HTTP_BASICS_CSP_MODE', 'enforce'),
+            'mode' => 'enforce',
             'policy' => env('HTTP_BASICS_CSP'),
             'report_only_policy' => env('HTTP_BASICS_CSP_REPORT_ONLY'),
             'report_uri' => env('HTTP_BASICS_CSP_REPORT_URI'),
@@ -178,7 +178,8 @@ return [
             'preload' => (bool) env('HTTP_BASICS_HSTS_PRELOAD', false),
         ],
         // API and MCP routes keep the baseline headers without CSP or X-Frame-Options.
-        'baseline_on_api_routes' => (bool) env('HTTP_BASICS_BASELINE_ON_API_ROUTES', true),
+        // Not read from env, so a deploy cannot strip them.
+        'baseline_on_api_routes' => true,
     ],
 
     'idempotency' => [

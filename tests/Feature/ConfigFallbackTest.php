@@ -136,8 +136,9 @@ it('refuses an invalid csp mode or request-id source at boot', function (string 
 
     expect(fn () => bootProvider())->toThrow(InvalidArgumentException::class, $message);
 })->with([
-    'csp mode' => ['http-basics.security.csp.mode', 'strict', 'http-basics.security.csp.mode must be enforce, report-only, off, or both.'],
-    'csp mode null' => ['http-basics.security.csp.mode', null, 'http-basics.security.csp.mode must be enforce, report-only, off, or both.'],
+    'csp mode' => ['http-basics.security.csp.mode', 'strict', 'http-basics.security.csp.mode must be enforce, report-only, or both.'],
+    'csp mode off' => ['http-basics.security.csp.mode', 'off', 'http-basics.security.csp.mode must be enforce, report-only, or both.'],
+    'csp mode null' => ['http-basics.security.csp.mode', null, 'http-basics.security.csp.mode must be enforce, report-only, or both.'],
     'accept from' => ['http-basics.request_id.accept_from', 'everyone', 'http-basics.request_id.accept_from must be trusted_proxy, any, or never.'],
 ]);
 
@@ -172,7 +173,6 @@ it('reads the current env name for every renamed value', function (string $varia
         clearEnvironmentVariable($variable);
     }
 })->with([
-    'baseline on API routes' => ['HTTP_BASICS_BASELINE_ON_API_ROUTES', 'security.baseline_on_api_routes', false],
     'HSTS max age' => ['HTTP_BASICS_HSTS_MAX_AGE_SECONDS', 'security.hsts.max_age_seconds', 31536000],
     'idempotency TTL' => ['HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS', 'idempotency.ttl_seconds', 600],
     'idempotency lock TTL' => ['HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS', 'idempotency.lock_ttl_seconds', 30],
@@ -249,4 +249,21 @@ it('accepts a valid whole-value request-id pattern at boot', function (string $p
 })->with([
     'single delimiter' => ['#\A[a-z0-9]{8,64}\z#i'],
     'paired delimiters' => ['{\A[a-z0-9]{8,64}\z}i'],
+]);
+
+it('lets no env variable weaken CSP or strip the API baseline headers', function (string $variable, string $value, string $key, mixed $shippedDefault): void {
+    setEnvironmentVariable($variable, $value);
+
+    try {
+        /** @var array<string, mixed> $shippedConfig */
+        $shippedConfig = require __DIR__.'/../../config/http-basics.php';
+
+        expect(data_get($shippedConfig, $key))->toBe($shippedDefault);
+    } finally {
+        clearEnvironmentVariable($variable);
+    }
+})->with([
+    'CSP off' => ['HTTP_BASICS_CSP_MODE', 'off', 'security.csp.mode', 'enforce'],
+    'CSP report-only' => ['HTTP_BASICS_CSP_MODE', 'report-only', 'security.csp.mode', 'enforce'],
+    'API baseline off' => ['HTTP_BASICS_BASELINE_ON_API_ROUTES', 'false', 'security.baseline_on_api_routes', true],
 ]);

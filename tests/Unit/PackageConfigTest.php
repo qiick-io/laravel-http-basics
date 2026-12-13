@@ -62,7 +62,7 @@ it('refuses an integer key with no integer default', function (): void {
 });
 
 it('reads a boolean, taking the default only when null or missing', function (mixed $configured, bool $expected): void {
-    expect(packageConfig(['security' => ['enabled' => $configured]])->bool('security.enabled'))->toBe($expected);
+    expect(packageConfig(['security' => ['baseline_on_api_routes' => $configured]])->bool('security.baseline_on_api_routes'))->toBe($expected);
 })->with([
     'false over the default true' => [false, false],
     'true' => [true, true],

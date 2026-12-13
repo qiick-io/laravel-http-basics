@@ -182,7 +182,6 @@ final class HttpBasicsServiceProvider extends ServiceProvider
             $settings = $this->settings($app);
 
             return new SecurityHeadersPolicyData(
-                isEnabled: $settings->bool('security.enabled'),
                 xFrameOptions: $settings->string('security.x_frame_options'),
                 referrerPolicy: $settings->string('security.referrer_policy'),
                 permissionsPolicy: $settings->string('security.permissions_policy'),

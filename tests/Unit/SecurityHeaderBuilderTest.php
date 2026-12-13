@@ -38,7 +38,6 @@ function makeSecurityBuilder(?CspPolicyBuilderContract $csp = null): SecurityHea
 function makeSecurityPolicy(array $overrides = []): SecurityHeadersPolicyData
 {
     return new SecurityHeadersPolicyData(...array_merge([
-        'isEnabled' => true,
         'xFrameOptions' => 'DENY',
         'referrerPolicy' => 'strict-origin-when-cross-origin',
         'permissionsPolicy' => 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
@@ -53,14 +52,6 @@ function makeSecurityPolicy(array $overrides = []): SecurityHeadersPolicyData
         'apiRoutePatterns' => ['api/*', 'mcp', 'mcp/*'],
     ], $overrides));
 }
-
-it('returns no headers when security is disabled', function (): void {
-    $builder = makeSecurityBuilder();
-    $request = Request::create('/dashboard', 'GET');
-    $response = new Response('ok');
-
-    expect($builder->forResponse($request, $response, makeSecurityPolicy(['isEnabled' => false])))->toBe([]);
-});
 
 it('sets the full web header set including CSP in enforce mode', function (): void {
     $builder = makeSecurityBuilder();
@@ -109,20 +100,6 @@ it('emits both CSP headers when mode is both', function (): void {
 
     expect($headers['Content-Security-Policy'])->toBe("default-src 'self'")
         ->and($headers['Content-Security-Policy-Report-Only'])->toBe("default-src 'none'");
-});
-
-it('skips CSP headers when mode is off', function (): void {
-    $builder = makeSecurityBuilder();
-    $request = Request::create('/dashboard', 'GET');
-    $response = new Response('ok');
-
-    $headers = $builder->forResponse($request, $response, makeSecurityPolicy([
-        'cspMode' => CspModeEnum::Off,
-    ]));
-
-    expect($headers)->not->toHaveKey('Content-Security-Policy')
-        ->and($headers)->not->toHaveKey('Content-Security-Policy-Report-Only')
-        ->and($headers)->toHaveKey('X-Frame-Options');
 });
 
 it('never clobbers an existing HSTS header', function (): void {
