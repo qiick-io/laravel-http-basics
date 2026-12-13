@@ -14,11 +14,15 @@ PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Acti
 
 > **The betas are for product integration and testing.**
 
-Shared HTTP runtime for qiick Laravel products: trusted `X-Request-Id`,
-Accept-Language / `Content-Language` negotiation, configurable security headers,
-and `Idempotency-Key` (middleware + store). Thin helpers for fleet `error`
-augmentation and API route JSON classification — without owning product error
-enums.
+Shared HTTP runtime for qiick Laravel products: X-Request-Id, Accept-Language / Content-Language, security headers, and Idempotency-Key.
+
+## What it is / who it is for / not for
+
+**What it is.** Trusted `X-Request-Id`, Accept-Language / `Content-Language` negotiation, configurable security headers, and `Idempotency-Key` (middleware + store), plus thin helpers for fleet `error` augmentation and API route JSON classification.
+
+**Who it is for.** qiick Laravel 12–13 products that should share one HTTP runtime.
+
+**Who it is not for.** Does not own product error enums or application business routes. It is not a full API framework.
 
 Part of the qiick fleet.
 
