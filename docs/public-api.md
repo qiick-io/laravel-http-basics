@@ -229,9 +229,7 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 ## Environment variables
 
 - `APP_FALLBACK_LOCALE`
-- `HTTP_BASICS_BASELINE_ON_API_ROUTES`
 - `HTTP_BASICS_CSP`
-- `HTTP_BASICS_CSP_MODE`
 - `HTTP_BASICS_CSP_NONCE`
 - `HTTP_BASICS_CSP_PROFILE`
 - `HTTP_BASICS_CSP_REPORT_ONLY`

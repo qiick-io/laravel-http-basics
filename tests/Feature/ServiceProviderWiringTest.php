@@ -152,7 +152,7 @@ it('refuses an unknown CSP mode', function (mixed $mode): void {
     config(['http-basics.security.csp.mode' => $mode]);
 
     expect(fn () => app(SecurityHeadersPolicyData::class))
-        ->toThrow(InvalidArgumentException::class, 'http-basics.security.csp.mode must be enforce, report-only, off, or both.');
+        ->toThrow(InvalidArgumentException::class, 'http-basics.security.csp.mode must be enforce, report-only, or both.');
 })->with(['unknown' => ['loud'], 'null' => [null]]);
 
 it('wires the idempotency helpers from config', function (): void {

@@ -102,20 +102,6 @@ it('emits both CSP headers when mode is both', function (): void {
         ->and($headers['Content-Security-Policy-Report-Only'])->toBe("default-src 'none'");
 });
 
-it('skips CSP headers when mode is off', function (): void {
-    $builder = makeSecurityBuilder();
-    $request = Request::create('/dashboard', 'GET');
-    $response = new Response('ok');
-
-    $headers = $builder->forResponse($request, $response, makeSecurityPolicy([
-        'cspMode' => CspModeEnum::Off,
-    ]));
-
-    expect($headers)->not->toHaveKey('Content-Security-Policy')
-        ->and($headers)->not->toHaveKey('Content-Security-Policy-Report-Only')
-        ->and($headers)->toHaveKey('X-Frame-Options');
-});
-
 it('never clobbers an existing HSTS header', function (): void {
     $builder = makeSecurityBuilder();
     $request = Request::create('/dashboard', 'GET');

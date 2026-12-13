@@ -200,11 +200,33 @@ fixed table `idempotency_records`. Only `http-basics.idempotency.database.connec
 `SecurityHeadersPolicyData::$isEnabled` constructor argument are removed.
 `SetSecurityHeadersMiddleware` now always sets the headers it owns. Tune the policy
 instead: `security.x_frame_options`, `security.referrer_policy`,
-`security.permissions_policy`, `security.csp.*`, `security.hsts.*` and
-`security.baseline_on_api_routes`. Remove the key from a published
-`config/http-basics.php` and the variable from `.env`; a leftover value is ignored.
-A product that builds `SecurityHeadersPolicyData` itself drops the `isEnabled:`
-argument.
+`security.permissions_policy`, `security.csp.*` and `security.hsts.*`. Remove the
+key from a published `config/http-basics.php` and the variable from `.env`; a
+leftover value is ignored. A product that builds `SecurityHeadersPolicyData` itself
+drops the `isEnabled:` argument.
+
+No environment variable can weaken the headers either:
+
+- `CspModeEnum::Off` and the `off` CSP mode are removed. Boot refuses
+  `security.csp.mode = 'off'` with "must be enforce, report-only, or both".
+- `HTTP_BASICS_CSP_MODE` and `HTTP_BASICS_BASELINE_ON_API_ROUTES` are no longer
+  read. The shipped config holds `security.csp.mode = 'enforce'` and
+  `security.baseline_on_api_routes = true` as literals.
+
+Upgrade steps:
+
+1. Delete both variables from `.env`. With the shipped config they are ignored, and
+   CSP enforces.
+2. A published `config/http-basics.php` still holds the old `env()` calls. Replace
+   them with the literals `'enforce'` and `true`, otherwise the old variables keep
+   working there, and an `HTTP_BASICS_CSP_MODE=off` stops the boot.
+3. A product that needs a CSP rollout window sets `security.csp.mode` to
+   `report-only` in its published config, as a reviewed code change, and returns it
+   to `enforce` afterwards. A product that must leave API routes without the
+   baseline headers sets `security.baseline_on_api_routes` to `false` in its
+   published config and records why.
+4. Rebuild the config cache (`php artisan config:cache`); a cache built before the
+   upgrade still holds the old values.
 
 ### Frozen idempotency schema
 
@@ -260,11 +282,11 @@ To adopt the ASVS 5.0 Level 2 policy:
 2. Remove `HTTP_BASICS_CSP` and `HTTP_BASICS_CSP_REPORT_ONLY` (boot refuses them with the
    strict profile). Give every executable inline script the request nonce or a hash,
    and use full page loads where a route sends its own policy (see the README).
-3. Set `HTTP_BASICS_CSP_PROFILE=strict` and `HTTP_BASICS_CSP_MODE=report-only`, rebuild
+3. Set `HTTP_BASICS_CSP_PROFILE=strict`, and `security.csp.mode` to `report-only` in the published config, rebuild
    the config cache (`php artisan config:cache`), and run `php artisan http-basics:check`.
 4. Check a page's response: `Content-Security-Policy-Report-Only` must hold
    `'strict-dynamic'` and `base-uri 'none'`. Fix what the reports show.
-5. Set `HTTP_BASICS_CSP_MODE=enforce`, rebuild the config cache again
+5. Set `security.csp.mode` back to `enforce`, rebuild the config cache again
    (`php artisan config:cache`), and check that a page's response now carries
    `Content-Security-Policy` with `'strict-dynamic'` and `base-uri 'none'`. Only the
    enforced policy meets ASVS 3.4.3.
@@ -330,10 +352,10 @@ product-owned migrations.
 
 - **Excubia.** Replace the product's `SecurityHeadersMiddleware` and
   `SetLocaleMiddleware` registrations in `bootstrap/app.php`. Transfer
-  `EXCUBIA_HSTS_MAX_AGE` to `HTTP_BASICS_HSTS_MAX_AGE_SECONDS` and use
-  `HTTP_BASICS_CSP_MODE=off` to match the existing web baseline. Verify the
-  branding route's own CSP, the Vite assets and the inline appearance script
-  before enabling a stronger policy.
+  `EXCUBIA_HSTS_MAX_AGE` to `HTTP_BASICS_HSTS_MAX_AGE_SECONDS`. CSP has no `off`
+  mode: roll a stronger policy out with `security.csp.mode` set to `report-only`
+  in the published config, and verify the branding route's own CSP, the Vite
+  assets and the inline appearance script before returning it to `enforce`.
 - **Instituta.** Replace the product's `SetSecurityHeadersMiddleware` and
   `SetLocaleMiddleware` registrations in `bootstrap/app.php`. Preserve the
   `AddContractErrorCodeMiddleware` contract for the public API and verify

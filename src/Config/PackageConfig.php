@@ -118,7 +118,7 @@ final class PackageConfig
         $cspMode = $this->value('security.csp.mode');
 
         return (is_string($cspMode) ? CspModeEnum::tryFrom($cspMode) : null)
-            ?? throw new \InvalidArgumentException('http-basics.security.csp.mode must be enforce, report-only, off, or both.');
+            ?? throw new \InvalidArgumentException('http-basics.security.csp.mode must be enforce, report-only, or both.');
     }
 
     /**

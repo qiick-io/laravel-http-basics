@@ -76,7 +76,6 @@ final class SecurityHeaderBuilder
         Response $response,
         SecurityHeadersPolicyData $policy,
     ): void {
-        // CspModeEnum::Off matches neither branch below, so it adds nothing.
         // Strict profile: a header some other middleware set (a telemetry report-only one,
         // say) must not switch enforcement off, so only an explicit opt-out keeps it.
         $isResponsePolicyKept = ! $policy->isCspStrict
