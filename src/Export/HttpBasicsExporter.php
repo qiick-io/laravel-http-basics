@@ -196,7 +196,8 @@ final class HttpBasicsExporter
     }
 
     /**
-     * The database stores UTC wall-clock time without a timezone.
+     * The database stores UTC wall-clock time without a timezone. The wire
+     * format truncates any fractional seconds to keep one precision.
      *
      * @param  array<string, mixed>  $row
      */
@@ -208,7 +209,8 @@ final class HttpBasicsExporter
             return null;
         }
 
-        $timestamp = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new DateTimeZone('UTC'));
+        $format = str_contains($value, '.') ? '!Y-m-d H:i:s.u' : '!Y-m-d H:i:s';
+        $timestamp = DateTimeImmutable::createFromFormat($format, $value, new DateTimeZone('UTC'));
 
         return $timestamp === false ? null : $timestamp->format('Y-m-d\TH:i:s\Z');
     }

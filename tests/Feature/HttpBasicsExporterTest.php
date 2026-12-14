@@ -131,6 +131,25 @@ it('exports a credential-only match as a reference without the other subject val
         ->and(json_encode($export, flags: JSON_THROW_ON_ERROR))->toBeString();
 });
 
+it('exports persisted fractional seconds at the same UTC precision as whole seconds', function (): void {
+    $subjectPublicId = (string) Str::uuid();
+    seedExportRow([
+        'completed_at' => '2026-11-30 10:00:00.123456',
+        'expires_at' => '2026-12-01 10:00:00.000001',
+    ]);
+    seedExportRow([
+        'user_id' => 'another-user',
+        'credential_public_id' => $subjectPublicId,
+        'created_at' => '2026-11-30 09:00:00.1',
+    ]);
+
+    $rows = app(HttpBasicsExporter::class)->export('user-1', $subjectPublicId)['idempotency_records']['rows'];
+
+    expect($rows[0]['completed_at'])->toBe('2026-11-30T10:00:00Z')
+        ->and($rows[0]['expires_at'])->toBe('2026-12-01T10:00:00Z')
+        ->and($rows[1]['created_at'])->toBe('2026-11-30T09:00:00Z');
+});
+
 it('exports a credential match without a user id as the subject own row', function (): void {
     $credentialPublicId = (string) Str::uuid();
     seedExportRow(['user_id' => null, 'credential_public_id' => $credentialPublicId, 'path' => '/by-key-only']);

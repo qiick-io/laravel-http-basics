@@ -276,8 +276,8 @@ read-only and JSON-encodable. Every row is marked `observed`: this package holds
 operational metadata, not data the person provided under consent or contract.
 Full rows cover claims the person owns; a claim matched only by their credential
 is returned as a reference. For 1.0, timestamps are ISO 8601 UTC strings with
-a `Z` suffix, and metadata is a JSON object or `null`. Export consumers can
-read the values directly after decoding the envelope.
+a `Z` suffix and fractional seconds truncated. Metadata is a JSON object or
+`null`. Export consumers can read the values directly after decoding the envelope.
 See [docs/public-api.md](./docs/public-api.md) for the shape.
 
 ### Non-JSON idempotency and upload limits

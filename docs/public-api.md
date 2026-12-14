@@ -350,9 +350,10 @@ The result is JSON-encodable and keyed by the same stores as
 }
 ```
 
-The 1.0 JSON contract uses ISO 8601 UTC timestamps with a `Z` suffix, or
-`null` for absent timestamps. The `metadata` member is a JSON object when
-present, with nested objects and arrays preserved, or `null`.
+The 1.0 JSON contract uses ISO 8601 UTC timestamps at whole-second precision
+with a `Z` suffix. Fractional seconds are truncated and absent timestamps are
+`null`. The `metadata` member is a JSON object when present, with nested objects
+and arrays preserved, or `null`.
 
 Every store is `observed`: this package stores operational metadata, not data the
 person provided under consent or contract. Rows come in `id` order. Full rows are
