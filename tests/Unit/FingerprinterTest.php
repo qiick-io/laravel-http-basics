@@ -379,12 +379,23 @@ it('distinguishes client filenames and MIME types for identical multipart file b
 
 it('refuses to fingerprint uploads whose size or contents cannot be read', function (bool $hasSize): void {
     $source = UploadedFile::fake()->createWithContent('receipt.txt', 'paid');
-    $file = Mockery::mock(UploadedFile::class, [$source->getPathname(), 'receipt.txt', 'text/plain', UPLOAD_ERR_OK, true])->makePartial();
-    $file->expects('getSize')->andReturn($hasSize ? 4 : false);
+    $file = new class($source->getPathname(), $hasSize) extends UploadedFile
+    {
+        public function __construct(string $pathname, private bool $hasSize)
+        {
+            parent::__construct($pathname, 'receipt.txt', 'text/plain', test: true);
+        }
 
-    if ($hasSize) {
-        $file->expects('getPathname')->andReturn($source->getPathname().'/missing');
-    }
+        public function getSize(): int|false
+        {
+            return $this->hasSize ? 4 : false;
+        }
+
+        public function getPathname(): string
+        {
+            return parent::getPathname().'/missing';
+        }
+    };
 
     $request = Request::create('/items', 'POST', [], [], ['file' => $file], ['CONTENT_TYPE' => 'multipart/form-data']);
 

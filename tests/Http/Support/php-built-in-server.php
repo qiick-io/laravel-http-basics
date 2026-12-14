@@ -79,8 +79,9 @@ function startPhpBuiltInServer(
         $environment[$key] = $value;
     }
 
+    // Keep PHP diagnostics in the server log so they cannot corrupt a response body.
     if ($setsid !== null) {
-        $command = [$setsid, PHP_BINARY, '-S', "127.0.0.1:{$port}", $server];
+        $command = [$setsid, PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-S', "127.0.0.1:{$port}", $server];
         $proc = proc_open($command, $descriptors, $pipes, $root, $environment);
     } else {
         // exec replaces the shell so proc_terminate hits php -S, not sh.
@@ -90,7 +91,7 @@ function startPhpBuiltInServer(
             $exported .= sprintf(' %s=%s', $key, escapeshellarg($value));
         }
         $command = sprintf(
-            'exec env HTTP_BASICS_TRUST_PROXIES=%s%s %s -S 127.0.0.1:%d %s',
+            'exec env HTTP_BASICS_TRUST_PROXIES=%s%s %s -d display_errors=0 -d log_errors=1 -S 127.0.0.1:%d %s',
             escapeshellarg($trustProxies),
             $exported,
             escapeshellarg(PHP_BINARY),
