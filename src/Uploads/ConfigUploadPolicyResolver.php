@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Uploads;
 
+use InvalidArgumentException;
 use Qiick\HttpBasics\Contracts\UploadPolicyContract;
 use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
 
@@ -12,100 +13,138 @@ use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
  */
 final class ConfigUploadPolicyResolver implements UploadPolicyResolverContract
 {
+    /** @var array<string, UploadPolicyContract> */
+    private array $policies = [];
+
     /**
      * @param  array<mixed, mixed>  $contexts
      * @param  array<mixed, mixed>  $defaultMagic
+     *
+     * @throws InvalidArgumentException for malformed policies, including limits that would otherwise be lifted.
      */
-    public function __construct(
-        private array $contexts,
-        private array $defaultMagic = [],
-    ) {}
+    public function __construct(array $contexts, array $defaultMagic = [])
+    {
+        $magic = $this->magicSignatures($defaultMagic, 'http-basics.uploads.magic_signatures');
+
+        foreach ($contexts as $context => $config) {
+            if (! is_string($context) || $context === '') {
+                throw new InvalidArgumentException('http-basics.uploads.contexts must map context names to policy arrays.');
+            }
+
+            $key = "http-basics.uploads.contexts.{$context}";
+
+            if (! is_array($config)) {
+                throw new InvalidArgumentException("{$key} must be a policy array.");
+            }
+
+            $this->policies[$context] = $this->policy($config, $key, $magic);
+        }
+    }
 
     public function forContext(string $context): UploadPolicyContract
     {
-        $config = $this->contexts[$context] ?? null;
-
-        if (! is_array($config)) {
-            throw new \InvalidArgumentException("Unknown upload context [{$context}].");
-        }
-
-        return new ArrayUploadPolicy(
-            $this->stringList($config['allowed_extensions'] ?? null),
-            $this->stringList($config['allowed_mime_types'] ?? null),
-            $this->intOrNull($config['max_bytes'] ?? null),
-            (bool) ($config['allows_svg'] ?? false),
-            $this->mismatchMode($config['content_type_mismatch'] ?? MismatchModeEnum::Reject->value),
-            $this->intOrNull($config['max_uncompressed_ratio'] ?? null),
-            $this->stringListMap(is_array($config['magic_signatures'] ?? null) ? $config['magic_signatures'] : $this->defaultMagic),
-            $this->intOrNull($config['max_uncompressed_bytes'] ?? null),
-            (bool) ($config['allows_archives'] ?? false),
-        );
+        return $this->policies[$context] ?? throw new InvalidArgumentException("Unknown upload context [{$context}].");
     }
 
     /**
-     * @return list<string>|null
+     * @param  array<mixed, mixed>  $config
+     * @param  array<string, list<string>>  $defaultMagic
      */
-    private function stringList(mixed $value): ?array
+    private function policy(array $config, string $key, array $defaultMagic): UploadPolicyContract
     {
-        if (! is_array($value)) {
+        $mode = array_key_exists('content_type_mismatch', $config) ? $config['content_type_mismatch'] : MismatchModeEnum::Reject->value;
+        $mode = is_string($mode) ? MismatchModeEnum::tryFrom($mode) : null;
+
+        if ($mode === null) {
+            throw new InvalidArgumentException("{$key}.content_type_mismatch must be reject or trust_sniffed.");
+        }
+
+        return new ArrayUploadPolicy(
+            $this->stringList($config['allowed_extensions'] ?? null, "{$key}.allowed_extensions"),
+            $this->stringList($config['allowed_mime_types'] ?? null, "{$key}.allowed_mime_types"),
+            $this->limit($config['max_bytes'] ?? null, "{$key}.max_bytes"),
+            $this->flag($config, 'allows_svg', $key),
+            $mode,
+            $this->limit($config['max_uncompressed_ratio'] ?? null, "{$key}.max_uncompressed_ratio"),
+            array_key_exists('magic_signatures', $config)
+                ? $this->magicSignatures($config['magic_signatures'], "{$key}.magic_signatures")
+                : $defaultMagic,
+            $this->limit($config['max_uncompressed_bytes'] ?? null, "{$key}.max_uncompressed_bytes"),
+            $this->flag($config, 'allows_archives', $key),
+        );
+    }
+
+    /** @return ($value is null ? null : list<string>) */
+    private function stringList(mixed $value, string $key): ?array
+    {
+        if ($value === null) {
             return null;
+        }
+
+        $message = "{$key} must be a list of strings.";
+
+        if (! is_array($value) || ! array_is_list($value)) {
+            throw new InvalidArgumentException($message);
         }
 
         $strings = [];
 
         foreach ($value as $item) {
-            if (is_string($item)) {
-                $strings[] = $item;
+            if (! is_string($item) || trim($item) === '') {
+                throw new InvalidArgumentException($message);
             }
+
+            $strings[] = $item;
         }
 
         return $strings;
     }
 
-    /**
-     * A non-integer means "no limit"; zero or a negative integer is kept, so a
-     * mistyped limit fails closed (it refuses every file) instead of lifting the limit.
-     */
-    private function intOrNull(mixed $value): ?int
+    /** Integer strings are useful for application config backed by infrastructure limits. */
+    private function limit(mixed $value, string $key): ?int
     {
-        if (! is_int($value)) {
-            return null;
+        if ($value === null || is_int($value)) {
+            return $value;
+        }
+
+        if (is_string($value)) {
+            $integer = filter_var($value, FILTER_VALIDATE_INT);
+
+            if ($integer !== false) {
+                return $integer;
+            }
+        }
+
+        throw new InvalidArgumentException("{$key} must be an integer, an integer string, or null.");
+    }
+
+    /** @param  array<mixed, mixed>  $config */
+    private function flag(array $config, string $name, string $key): bool
+    {
+        $value = array_key_exists($name, $config) ? $config[$name] : false;
+
+        if (! is_bool($value)) {
+            throw new InvalidArgumentException("{$key}.{$name} must be a boolean.");
         }
 
         return $value;
     }
 
-    private function mismatchMode(mixed $value): MismatchModeEnum
+    /** @return array<string, list<string>> */
+    private function magicSignatures(mixed $magic, string $key): array
     {
-        if (! is_string($value)) {
-            return MismatchModeEnum::Reject;
+        if (! is_array($magic)) {
+            throw new InvalidArgumentException("{$key} must map extensions to lists of signatures.");
         }
 
-        return MismatchModeEnum::tryFrom($value) ?? MismatchModeEnum::Reject;
-    }
-
-    /**
-     * @param  array<mixed, mixed>  $magic
-     * @return array<string, list<string>>
-     */
-    private function stringListMap(array $magic): array
-    {
         $normalized = [];
 
         foreach ($magic as $extension => $signatures) {
-            if (! is_string($extension) || ! is_array($signatures)) {
-                continue;
+            if (! is_string($extension) || $extension === '' || $signatures === null) {
+                throw new InvalidArgumentException("{$key} must map extensions to lists of signatures.");
             }
 
-            $hexSignatures = [];
-
-            foreach ($signatures as $signature) {
-                if (is_string($signature)) {
-                    $hexSignatures[] = $signature;
-                }
-            }
-
-            $normalized[$extension] = $hexSignatures;
+            $normalized[$extension] = $this->stringList($signatures, "{$key}.{$extension}");
         }
 
         return $normalized;

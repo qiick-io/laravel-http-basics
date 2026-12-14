@@ -37,7 +37,7 @@ final class SetLocaleMiddleware
         $final = $this->negotiator->current($request);
         App::setLocale($final->locale);
 
-        $response->headers->set('Content-Language', $final->locale);
+        $response->headers->set('Content-Language', str_replace('_', '-', $final->locale));
 
         // Vary whenever Accept-Language was read, not only when it won.
         if ($final->didReadAcceptLanguage) {

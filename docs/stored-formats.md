@@ -28,6 +28,13 @@ Fail closed:
 | untagged value from a custom caller of the store | compared byte for byte |
 | any other `v<n>:` form, stored or passed in | not computable: answered as not replayable, never taken over, also while the record is in progress |
 
+The JSON body component retains the canonical JSON encoding. With JSON
+enforcement disabled, other media types use a `non-json:` body component with a
+SHA-256 digest of the submitted bytes, parsed fields and upload identities.
+Multipart POST supplies its parsed parts in place of the raw stream. File
+identity includes the client path, client MIME type and a SHA-256 content digest.
+The prefix prevents a match with non-JSON requests fingerprinted by earlier betas.
+
 ## Database row and body
 
 The database store writes `schema_version = 1` and `body_encoding = 'utf-8'`. A

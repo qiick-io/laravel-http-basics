@@ -6,8 +6,10 @@ namespace Qiick\HttpBasics\Config;
 
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
+use InvalidArgumentException;
 use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\Security\CspModeEnum;
+use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
 
 /**
  * @internal Typed reads of `http-basics.*` with one fallback rule: a key that is
@@ -22,15 +24,57 @@ use Qiick\HttpBasics\Security\CspModeEnum;
  */
 final class PackageConfig
 {
+    /** Method length supported by the idempotency reference schema. */
+    private const int MAX_IDEMPOTENCY_METHOD_LENGTH = 16;
+
     /**
      * The shipped default of every key that has one, by its path under `http-basics.`.
      *
-     * @return array<string, string|int|bool|list<string>>
+     * @return array<string, string|int|bool|array<mixed>>
      */
     public static function defaults(): array
     {
         return [
             'errors.format' => 'fleet',
+            'uploads.magic_signatures' => [
+                'pdf' => ['255044462D'],
+                'jpg' => ['FFD8FF'],
+                'jpeg' => ['FFD8FF'],
+                'png' => ['89504E470D0A1A0A'],
+                'gif' => ['474946383761', '474946383961'],
+                /*
+                 * RIFF: a prefix check only. The `WEBP` tag at offset 8 is left to the MIME
+                 * sniff, which must still say image/webp.
+                 */
+                'webp' => ['52494646'],
+            ],
+            'uploads.contexts' => [
+                'files' => [
+                    'allowed_extensions' => ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt'],
+                    'allowed_mime_types' => [
+                        'application/pdf',
+                        'image/png',
+                        'image/jpeg',
+                        'image/gif',
+                        'image/webp',
+                        'text/plain',
+                    ],
+                    'max_bytes' => 10 * 1024 * 1024,
+                    'allows_svg' => false,
+                    /*
+                     * Archives (zip, docx, 7z, tar.gz, …) are refused unless true. A
+                     * context that accepts them must validate every extracted file.
+                     */
+                    'allows_archives' => false,
+                    'content_type_mismatch' => 'reject',
+                    'max_uncompressed_ratio' => 100,
+                    /*
+                     * Absolute ceiling on the real inflated bytes of an archive, measured
+                     * in streaming whatever its headers declare.
+                     */
+                    'max_uncompressed_bytes' => 256 * 1024 * 1024,
+                ],
+            ],
             'request_id.hidden_context_keys' => ['http_basics.request_id'],
             'request_id.accept_pattern' => '/\A(?=[A-Za-z0-9\-_.:]{8,128}$)(?=.*[A-Za-z0-9])[A-Za-z0-9\-_.:]+\z/D',
             'request_id.accept_from' => 'trusted_proxy',
@@ -95,6 +139,51 @@ final class PackageConfig
         private ConfigRepository $config,
     ) {}
 
+    /** Builds upload policies at boot as well as when resolving the default binding. */
+    public function uploadPolicyResolver(): ConfigUploadPolicyResolver
+    {
+        $contexts = $this->value('uploads.contexts');
+        $magic = $this->value('uploads.magic_signatures');
+
+        if (! is_array($contexts)) {
+            throw new InvalidArgumentException('http-basics.uploads.contexts must map context names to policy arrays.');
+        }
+
+        if (! is_array($magic)) {
+            throw new InvalidArgumentException('http-basics.uploads.magic_signatures must map extensions to lists of signatures.');
+        }
+
+        return new ConfigUploadPolicyResolver($contexts, $magic);
+    }
+
+    /**
+     * @return non-empty-list<string>
+     *
+     * @throws InvalidArgumentException for methods the middleware cannot apply or persist.
+     */
+    public function idempotencyMethods(): array
+    {
+        $methods = $this->value('idempotency.methods');
+        $message = 'http-basics.idempotency.methods must be a non-empty list of HTTP method tokens of at most '.self::MAX_IDEMPOTENCY_METHOD_LENGTH.' characters.';
+
+        if (! is_array($methods) || ! array_is_list($methods) || $methods === []) {
+            throw new InvalidArgumentException($message);
+        }
+
+        $normalized = [];
+
+        foreach ($methods as $method) {
+            if (! is_string($method) || strlen($method) > self::MAX_IDEMPOTENCY_METHOD_LENGTH
+                || preg_match('/\A[!#$%&\'*+.^_`|~0-9A-Za-z-]+\z/D', $method) !== 1) {
+                throw new InvalidArgumentException($message);
+            }
+
+            $normalized[] = strtoupper($method);
+        }
+
+        return $normalized;
+    }
+
     /** Resolve the configured subject model without consulting the request's active guard. */
     public function idempotencySubjectModel(): ?string
     {
@@ -103,22 +192,22 @@ final class PackageConfig
         return is_string($model) && is_a($model, Authenticatable::class, true) ? $model : null;
     }
 
-    /** @throws \InvalidArgumentException for an unknown request ID trust policy. */
+    /** @throws InvalidArgumentException for an unknown request ID trust policy. */
     public function requestIdAcceptFrom(): RequestIdAcceptFromEnum
     {
         $acceptFrom = $this->value('request_id.accept_from');
 
         return (is_string($acceptFrom) ? RequestIdAcceptFromEnum::tryFrom($acceptFrom) : null)
-            ?? throw new \InvalidArgumentException('http-basics.request_id.accept_from must be trusted_proxy, any, or never.');
+            ?? throw new InvalidArgumentException('http-basics.request_id.accept_from must be trusted_proxy, any, or never.');
     }
 
-    /** @throws \InvalidArgumentException for an unknown CSP mode. */
+    /** @throws InvalidArgumentException for an unknown CSP mode. */
     public function cspMode(): CspModeEnum
     {
         $cspMode = $this->value('security.csp.mode');
 
         return (is_string($cspMode) ? CspModeEnum::tryFrom($cspMode) : null)
-            ?? throw new \InvalidArgumentException('http-basics.security.csp.mode must be enforce, report-only, or both.');
+            ?? throw new InvalidArgumentException('http-basics.security.csp.mode must be enforce, report-only, or both.');
     }
 
     /**
@@ -126,14 +215,14 @@ final class PackageConfig
      *
      * @return 'vite'|'strict'
      *
-     * @throws \InvalidArgumentException for an unknown CSP profile.
+     * @throws InvalidArgumentException for an unknown CSP profile.
      */
     public function cspProfile(): string
     {
         return match ($this->value('security.csp.profile')) {
             'vite' => 'vite',
             'strict' => 'strict',
-            default => throw new \InvalidArgumentException('http-basics.security.csp.profile must be vite or strict.'),
+            default => throw new InvalidArgumentException('http-basics.security.csp.profile must be vite or strict.'),
         };
     }
 

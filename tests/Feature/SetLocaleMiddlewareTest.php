@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Route;
 use Qiick\HttpBasics\Contracts\DefaultLocaleResolverContract;
 use Qiick\HttpBasics\Contracts\SupportedLocalesContract;
+use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Qiick\HttpBasics\Locale\LocaleNegotiator;
 use Qiick\HttpBasics\Locale\SetLocaleMiddleware;
@@ -167,3 +168,38 @@ it('applies principal locale inside $next when header did not win', function ():
     // Empty Accept-Language was still read → Vary under the amended rule.
     assertVaryAcceptLanguage($response->baseResponse);
 });
+
+it('matches language tags case-insensitively and writes hyphenated Content-Language', function (string $header, string $locale, string $tag): void {
+    $this->app->instance(SupportedLocalesContract::class, new ArraySupportedLocales(['en', 'pt_BR', 'en_US']));
+
+    $this->get('/api/ping', ['Accept-Language' => $header])
+        ->assertOk()->assertHeader('Content-Language', $tag);
+    expect(App::getLocale())->toBe($locale);
+})->with([
+    'mixed case region' => ['pt-br', 'pt_BR', 'pt-BR'],
+    'language prefix' => ['PT', 'pt_BR', 'pt-BR'],
+    'exact match before prefix' => ['EN-us', 'en_US', 'en-US'],
+]);
+
+it('renders idempotency errors in the negotiated locale', function (string $format, string $messageKey): void {
+    config([
+        'http-basics.errors.format' => $format,
+        'http-basics.errors.problem_type_base_uri' => 'https://example.test/problems',
+    ]);
+    $this->app->instance(SupportedLocalesContract::class, new ArraySupportedLocales(['en', 'it']));
+    app('translator')->addLines(['errors.titles.idempotency_key_required' => 'Chiave obbligatoria'], 'it', 'http-basics');
+    Route::post('/api/required', static fn () => response()->json([], 201))
+        ->middleware([SetLocaleMiddleware::class, HandleIdempotencyMiddleware::class.':required']);
+
+    $response = $this->postJson('/api/required', [], ['Accept-Language' => 'it']);
+
+    $response->assertBadRequest()->assertHeader('Content-Language', 'it')
+        ->assertJsonPath($messageKey, "L'header Idempotency-Key è obbligatorio.");
+
+    if ($format === 'problem_details') {
+        $response->assertJsonPath('title', 'Chiave obbligatoria');
+    }
+})->with([
+    'fleet' => ['fleet', 'message'],
+    'problem details' => ['problem_details', 'detail'],
+]);

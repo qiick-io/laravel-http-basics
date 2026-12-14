@@ -24,6 +24,9 @@ final class LocaleNegotiator
      */
     private const string Q_VALUE_PATTERN = '/^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$/D';
 
+    /** RFC 4647 basic ranges, allowing underscores for configured locale names. */
+    private const string LANGUAGE_RANGE_PATTERN = '/\A(?:[a-z]{1,8}(?:-[a-z0-9]{1,8})*|\*)\z/D';
+
     public function __construct(
         private SupportedLocalesContract $supported,
         private DefaultLocaleResolverContract $default,
@@ -228,7 +231,7 @@ final class LocaleNegotiator
     /**
      * Parse Accept-Language parts into tags ordered by quality (desc). Drops
      * quality=0 and malformed quality values. Duplicate tags keep the highest
-     * quality. '*' is appended last (lowest priority among remaining).
+     * quality across case and separator variants. '*' is appended last (lowest priority among remaining).
      *
      * @param  list<string>  $rangeParts
      * @return list<string>
@@ -252,7 +255,12 @@ final class LocaleNegotiator
                 continue;
             }
 
-            // Highest quality wins duplicate tags (it is always > 0 here); do not case-fold tags.
+            $tag = $this->normalizeTag($tag);
+
+            if (preg_match(self::LANGUAGE_RANGE_PATTERN, $tag) !== 1) {
+                continue;
+            }
+
             $scores[$tag] = max($quality, $scores[$tag] ?? $quality);
         }
 
@@ -289,23 +297,21 @@ final class LocaleNegotiator
     }
 
     /**
-     * Exact (and normalised exact) match across the whole available list first,
-     * then language-prefix match. No case folding: `EN` does not match `en`.
+     * Match normalised tags exactly before trying language prefixes. Keep the
+     * configured spelling for translation directories and application locale.
      *
      * @param  list<string>  $available
      */
     private function matchAvailable(string $tag, array $available): ?string
     {
-        $normalizedTag = $this->normalizeTag($tag);
-
         foreach ($available as $locale) {
-            if ($this->normalizeTag($locale) === $normalizedTag) {
+            if ($this->normalizeTag($locale) === $tag) {
                 return $locale;
             }
         }
 
         foreach ($available as $locale) {
-            if ($this->isLanguagePrefixMatch($normalizedTag, $this->normalizeTag($locale))) {
+            if ($this->isLanguagePrefixMatch($tag, $this->normalizeTag($locale))) {
                 return $locale;
             }
         }
@@ -315,7 +321,7 @@ final class LocaleNegotiator
 
     private function normalizeTag(string $tag): string
     {
-        return str_replace('_', '-', $tag);
+        return strtolower(str_replace('_', '-', $tag));
     }
 
     /**

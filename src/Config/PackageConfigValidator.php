@@ -43,6 +43,8 @@ final class PackageConfigValidator
         }
 
         foreach ([
+            $this->settings->idempotencyMethods(...),
+            $this->settings->uploadPolicyResolver(...),
             $this->settings->requestIdAcceptFrom(...),
             $this->validateRequestIdAcceptPattern(...),
             $this->settings->cspMode(...),

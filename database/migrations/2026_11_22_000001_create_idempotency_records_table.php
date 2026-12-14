@@ -10,9 +10,9 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Optional idempotency table for DatabaseIdempotencyStore.
  *
- * Loaded by default so `php artisan migrate` creates it; a product that publishes
- * it with `php artisan vendor:publish --tag=http-basics-migrations` sets
- * `HTTP_BASICS_MIGRATIONS_LOAD=false` so Laravel does not run it twice.
+ * Loaded by default for the database store. A product that publishes its own
+ * copy with `php artisan vendor:publish --tag=http-basics-migrations` sets
+ * `migrations.load` to false so Laravel runs only the app's copy.
  * Edited in place until the first release candidate or stable tag.
  */
 return new class extends Migration

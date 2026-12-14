@@ -44,6 +44,9 @@ final class HandleIdempotencyMiddleware
 
     private const int MAX_BUCKET_BYTES = 128;
 
+    /** Path length supported by the idempotency reference schema. */
+    private const int MAX_PATH_LENGTH = 2048;
+
     public function __construct(
         private IdempotencyStoreContract $store,
         private Fingerprinter $fingerprinter,
@@ -100,8 +103,16 @@ final class HandleIdempotencyMiddleware
             return $this->reject($request, ErrorCodeEnum::IdempotencyKeyInvalid, 400);
         }
 
-        if ($this->shouldRequireJson && ! $this->isJsonRequest($request)) {
+        $isJsonRequest = $this->isJsonRequest($request);
+
+        if ($this->shouldRequireJson && ! $isJsonRequest) {
             return $this->reject($request, ErrorCodeEnum::IdempotencyUnsupportedMedia, 415);
+        }
+
+        $path = $request->getPathInfo();
+
+        if (mb_strlen($path, 'UTF-8') > self::MAX_PATH_LENGTH) {
+            throw new HttpException(414, 'Request URI is too long.');
         }
 
         $bucket = $this->resolveBucket($request);
@@ -114,13 +125,13 @@ final class HandleIdempotencyMiddleware
         $bucket = $organisationId === null
             ? $bucket
             : self::ORGANISATION_BUCKET_PREFIX.hash('sha256', $organisationId."\n".$bucket);
-        $fingerprint = $this->validatedFingerprint($request, $bucket);
+        $fingerprint = $this->validatedFingerprint($request, $bucket, $isJsonRequest);
 
         if ($fingerprint instanceof Response) {
             return $fingerprint;
         }
 
-        $scope = new IdempotencyScopeData($bucket, $request->getMethod(), $request->getPathInfo());
+        $scope = new IdempotencyScopeData($bucket, $request->getMethod(), $path);
         $claim = $this->claimKey($request, $scope, $key, $fingerprint, $this->claimContext($request, $organisationId));
 
         if ($claim instanceof Response) {
@@ -131,7 +142,7 @@ final class HandleIdempotencyMiddleware
     }
 
     /** A body the fingerprint cannot read is a rejection, except for size, which stays a 413. */
-    private function validatedFingerprint(Request $request, string $bucket): string|Response
+    private function validatedFingerprint(Request $request, string $bucket, bool $isJsonRequest): string|Response
     {
         try {
             return $this->fingerprinter->fingerprint(
@@ -139,6 +150,7 @@ final class HandleIdempotencyMiddleware
                 $this->maxBodyBytes,
                 $this->acceptLanguageSuffix($request),
                 $bucket,
+                shouldUseJsonBody: $isJsonRequest,
             );
         } catch (PayloadTooLargeException) {
             throw new HttpException(413, 'Request entity too large.');

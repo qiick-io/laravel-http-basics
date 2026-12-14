@@ -22,11 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update imports, upload digest fields and the shared `api_routes` setting as
   listed in [the contract upgrade notes](./UPGRADING.md#pre-rc-contract-changes).
 
-- The security headers master switch is removed: drop
-  `HTTP_BASICS_SECURITY_ENABLED`, `security.enabled`, `HTTP_BASICS_CSP_MODE` and
-  `HTTP_BASICS_BASELINE_ON_API_ROUTES`, and replace their `env()` calls in a
-  published config, as described in
-  [Security headers have no off switch](./UPGRADING.md#security-headers-have-no-off-switch).
+- Customise security headers only in published `config/http-basics.php` or in
+  application code. Replace older published `env()` calls with literal settings
+  and remove the former variables. See the [config upgrade steps](./UPGRADING.md#security-headers-are-configured-in-code).
 
 ### Deprecated
 
@@ -41,11 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `http-basics.security.enabled` and `SecurityHeadersPolicyData::$isEnabled` are
   removed, so `SetSecurityHeadersMiddleware` always sends its headers. Products tune
   the policy values in config instead.
-- No environment variable can weaken CSP or strip the API baseline headers.
-  `CspModeEnum::Off` is removed and boot refuses `security.csp.mode = 'off'`.
-  `HTTP_BASICS_CSP_MODE` and `HTTP_BASICS_BASELINE_ON_API_ROUTES` are no longer read:
-  `security.csp.mode` (`enforce`) and `security.baseline_on_api_routes` (`true`) are
-  config-only.
+- The package reads no environment variables for security headers, including
+  CSP, HSTS, frame options, referrer policy and permissions policy. It defaults
+  to enforced CSP and API baseline headers.
+- Upload policy config rejects mistyped limits and allowlists at boot, and accepts
+  integer strings for limits. The Eloquent idempotency record guards its fields
+  against mass assignment. Request ID proxy detection refuses trust if the
+  expected Laravel middleware properties are unavailable.
 - Database idempotency refuses live rows using unknown schema versions or body
   encodings. An indexed generated format guard keeps new claims from scanning
   the bucket. Stored digests carry their tags without redundant algorithm columns.
@@ -67,9 +67,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   anonymous HMAC bucket are pinned (`docs/stored-formats.md`). Deploy every instance
   at once; no rollback across this release.
 
+### Fixed
+
+- Preserve the idempotency migration basename across publication, including
+  forced republishing.
+- Include form fields and uploads in non-JSON replay identity, recognise
+  idempotency methods regardless of configuration case, and return HTTP 414 for
+  keyed paths that exceed the database column.
+- Match Accept-Language case-insensitively, emit hyphenated language tags and
+  translate idempotency refusals using the negotiated locale.
+
 ### Changed
 
 - Require PHP 8.4 or later.
+- Freeze the 1.0 export shape with ISO 8601 UTC timestamps and JSON objects for
+  metadata. Move request ID trust, error response format and idempotency
+  behaviour switches to published config.
 
 - Naming, before 1.0 (no behaviour change). Every interface now uses the
   `Contract` suffix: `CredentialBucketResolver`,

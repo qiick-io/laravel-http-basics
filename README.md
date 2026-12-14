@@ -36,13 +36,13 @@ installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADIN
 - PHP `^8.4` with `ext-fileinfo` (upload MIME sniffing)
 - `ext-zip` for upload contexts with an archive expansion limit, including the shipped default.
   `http-basics:check` reports when the extension is missing.
-- Illuminate cache / contracts / http / support `^12.0 \|\| ^13.0` (never
-  `laravel/framework`)
+- Illuminate components `^12.0 || ^13.0` and Guzzle Promises `^2.0.3 || ^3.0`.
+  See the [dependency register](./docs/dependencies.md) for all runtime requirements.
 
-## Install after the beta tag appears on Packagist
+## Install the published beta
 
 ```bash
-composer require qiick/laravel-http-basics:1.0.0-beta.3
+composer require qiick/laravel-http-basics:1.0.0-beta.2
 php artisan vendor:publish --tag=http-basics-config
 ```
 
@@ -104,8 +104,8 @@ app(RequestIdPropagator::class)->applyTo($pending, $url);
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
-| `HTTP_BASICS_REQUEST_ID_ACCEPT_FROM` | `trusted_proxy` | Keep inbound id only from a trusted proxy hop (`any` / `never` also valid). |
-| `HTTP_BASICS_TRUST_WILDCARD_PROXIES` | `false` | When TrustProxies is `*` / `**` (Cloud/Forge/Vapor), still reject client ids unless true. |
+| `request_id.accept_from` | `trusted_proxy` | Keep inbound id only from a trusted proxy hop (`any` / `never` also valid). |
+| `request_id.trust_wildcard_proxies` | `false` | When TrustProxies is `*` / `**` (Cloud/Forge/Vapor), still reject client ids unless true. |
 | `HTTP_BASICS_OUTBOUND_HOSTS` | empty | Comma-separated `host` or `host:port`; empty = never propagate; `*` = all hosts. |
 | `http-basics.request_id.accept_pattern` | `RequestIdData::PATTERN` | Boot checks compilation and absolute anchors `\A` and `\z`. Keep the alphanumeric requirement in custom patterns. |
 | `http-basics.request_id.hidden_context_keys` | `['http_basics.request_id']` | Hidden Context aliases for product code that reads the bound ID. |
@@ -156,7 +156,7 @@ route, not only when it won.
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
-| `HTTP_BASICS_SUPPORTED_LOCALES` | empty → app locale + fallback | Comma-separated supported tags (case-sensitive). |
+| `HTTP_BASICS_SUPPORTED_LOCALES` | empty → app locale + fallback | Comma-separated supported locale names. Accept-Language matching ignores case and treats underscores as hyphens. |
 | `HTTP_BASICS_LOCALE_MAX_HEADER_BYTES` | `1024` | Oversize `Accept-Language` is ignored (fall through). |
 | `HTTP_BASICS_LOCALE_MAX_LANGUAGES` | `20` | Too many ranges (counted before dedupe) → treat header as absent. |
 
@@ -174,29 +174,36 @@ use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
 $middleware->prepend(SetSecurityHeadersMiddleware::class);
 ```
 
-| Config / env | Default | Meaning |
+Customise security headers only in published `config/http-basics.php` or in
+application code. The package reads no environment variables for security headers.
+
+| Config key under `http-basics` | Default | Meaning |
 | --- | --- | --- |
-| `HTTP_BASICS_PERMISSIONS_POLICY` (`http-basics.security.permissions_policy`) | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | Default `Permissions-Policy` header. A header already set on the response takes precedence. |
-| `security.csp.mode` (config only, no env) | `enforce` | `enforce` / `report-only` / `both`. There is no `off`, and a deploy cannot change it. |
-| `HTTP_BASICS_CSP` | empty → Vite-friendly default | Full CSP override (verbatim). |
-| `HTTP_BASICS_CSP_REPORT_URI` | empty | Appended to the built/override CSP string before set. |
-| `HTTP_BASICS_CSP_PROFILE` | `vite` | `vite`, or `strict` for the ASVS 5.0 Level 2 policy (below). |
-| `HTTP_BASICS_CSP_NONCE` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. The `strict` profile turns it on by itself. |
-| `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs the nonce (`HTTP_BASICS_CSP_NONCE=true` or the `strict` profile), checked at boot. |
-| `HTTP_BASICS_HSTS_MAX_AGE_SECONDS` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
-| `security.baseline_on_api_routes` (config only, no env) | `true` | API routes get nosniff, Referrer-Policy, Permissions-Policy and configured HSTS over HTTPS. |
+| `security.x_frame_options` | `DENY` | Default `X-Frame-Options` header for web responses. |
+| `security.referrer_policy` | `strict-origin-when-cross-origin` | Default `Referrer-Policy` header. |
+| `security.permissions_policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | Default `Permissions-Policy` header. A header already set on the response takes precedence. |
+| `security.csp.mode` | `enforce` | `enforce` / `report-only` / `both`. |
+| `security.csp.policy` | `null` → built policy | Full enforced CSP override. |
+| `security.csp.report_only_policy` | `null` → built policy | Full report-only CSP override. |
+| `security.csp.report_uri` | empty | Appended to the built/override CSP string before set. |
+| `security.csp.profile` | `vite` | `vite`, or `strict` for the ASVS 5.0 Level 2 policy (below). |
+| `security.csp.nonce` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. The `strict` profile turns it on by itself. |
+| `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs the nonce (`security.csp.nonce=true` or the `strict` profile), checked at boot. |
+| `security.hsts.max_age_seconds` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
+| `security.hsts.include_subdomains` and `security.hsts.preload` | `false` | Optional HSTS directives. |
+| `security.baseline_on_api_routes` | `true` | API routes get nosniff, Referrer-Policy, Permissions-Policy and configured HSTS over HTTPS. |
 
 The default `vite` policy permits inline scripts and eval, and accepts broad
 HTTP(S) connections. Enable the nonce or the `strict` profile for CSP-based
 XSS mitigation.
 
-With `HTTP_BASICS_CSP_NONCE=true` the middleware takes the request's nonce from
+With `security.csp.nonce` set to `true` the middleware takes the request's nonce from
 `CspNonceProviderContract` before the handler runs and hands it to `Vite::useCspNonce()`, so
 every tag `@vite` renders carries it. Other inline scripts need the same nonce
 (`nonce="{{ Vite::cspNonce() }}"`) or a hash in `security.csp.script_hashes`.
 `'unsafe-inline'` stays in `script-src` only as the fallback for pre-CSP2 browsers,
 which ignore nonces. `style-src` keeps `'unsafe-inline'`: a style nonce would block the
-inline `style` attributes most front ends render. A full override (`HTTP_BASICS_CSP`) is
+inline `style` attributes most front ends render. A full override (`security.csp.policy`) is
 sent as written, without a nonce.
 
 Before turning the nonce on, give every inline script in your layout the nonce. The
@@ -216,13 +223,12 @@ with a nonce in a shared cache (a full-page response cache, a CDN with
 `Cache-Control: public`): every visitor would get the same nonce, and an injection that
 knows it would run.
 
-#### ASVS Level 2 policy (`HTTP_BASICS_CSP_PROFILE=strict`)
+#### ASVS Level 2 policy (`security.csp.profile` set to `strict`)
 
 The strict profile (`StrictCspPolicyBuilder`) is the Vite-friendly policy with three
-changes: the nonce is always on (whatever `HTTP_BASICS_CSP_NONCE` says); `script-src`
-holds only `'nonce-…' 'strict-dynamic'` and the configured hashes, with no
-`'unsafe-inline'`, `'unsafe-eval'` or host sources; and `base-uri 'none'` replaces
-`base-uri 'self'`. With `object-src 'none'`, `frame-ancestors 'none'` and
+changes. The nonce is always on. The `script-src` directive holds only
+`'nonce-…' 'strict-dynamic'` and the configured hashes. The profile uses
+`base-uri 'none'`. With `object-src 'none'`, `frame-ancestors 'none'` and
 `form-action 'self'` from the Vite profile, an **enforced** strict policy covers ASVS 5.0
 requirement 3.4.3. Report-only mode only previews it and does not meet the requirement.
 
@@ -238,10 +244,10 @@ What keeps working, and what needs work in the app:
 - A page that renders a `<base>` tag needs the `vite` profile.
 
 Roll it out in two steps. First set `security.csp.mode` to `report-only` in the
-published config (with `HTTP_BASICS_CSP_REPORT_URI`) and fix what the reports show,
+published config (with `security.csp.report_uri`) and fix what the reports show,
 then set it back to `enforce`.
 
-`HTTP_BASICS_CSP` and `HTTP_BASICS_CSP_REPORT_ONLY` are refused at boot with the strict
+`security.csp.policy` and `security.csp.report_only_policy` are refused at boot with the strict
 profile, because they would replace the strict policy on every route. Under strict, the
 header(s) the mode sends (`Content-Security-Policy` for `enforce`, `-Report-Only` for
 `report-only`, both for `both`) replace one already on the response (set by the handler
@@ -301,8 +307,8 @@ app()->bind(CredentialBucketResolverContract::class, MyCredentialBucketResolver:
 | `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS` | `60` | Must be positive and greater than `max_handler_seconds`. Sets `Retry-After` on 409 conflicts. |
 | `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS` | `55` | Positive handler budget. A route override must be below the lock TTL and at most the stale window. |
 | `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS` | `60` | Positive window before an in-flight claim can be recovered. Must cover the handler budget. Sets `Retry-After` on 503 responses. |
-| `HTTP_BASICS_IDEMPOTENCY_KEY_FORMAT` | `uuid` | `uuid` or `sf-string`. Both read the RFC 9651 String of draft-ietf-httpapi-idempotency-key-header-09 (`"8e03…"`, quotes and `\"` / `\\` escapes removed before storage) or the same key bare; `uuid` then requires a UUID. |
-| `HTTP_BASICS_IDEMPOTENCY_ANON_ENABLED` | `false` | Public writes via HMAC bucket (`ip`, `user_agent`, `route`). |
+| `idempotency.key_format` | `uuid` | `uuid` or `sf-string`. Both read the RFC 9651 String of draft-ietf-httpapi-idempotency-key-header-09 (`"8e03…"`, quotes and `\"` / `\\` escapes removed before storage) or the same key bare; `uuid` then requires a UUID. |
+| `idempotency.anonymous.enabled` | `false` | Public writes via HMAC bucket (`ip`, `user_agent`, `route`). |
 | `HTTP_BASICS_IDEMPOTENCY_ANON_SECRET` | — | Required ≥32 bytes when anon is enabled. |
 
 Refusals use fleet JSON (`message` + `error`): `idempotency_key_required`,
@@ -367,10 +373,17 @@ unsupported `fr`, no header and `en` when `en` is the default). The database sto
 treats an `expires_at` it cannot read as never expiring, so such a row keeps
 answering instead of letting the handler run again.
 
-The fingerprint includes the media type in lower case with parameters removed.
+The JSON fingerprint includes the lowercased media type without parameters.
 JSON and JSON Merge Patch represent distinct operations. A known limit of
 `JSON_BIGINT_AS_STRING` is that a JSON integer outside the native integer range
 and a JSON string containing the same digits have the same fingerprint.
+
+`idempotency.methods` accepts a non-empty list of method tokens, compared
+case-insensitively. A keyed path over 2,048 characters receives HTTP 414 before
+the middleware claims a key. With `idempotency.require_json = false`, retries
+must match the submitted body and parsed form fields. For parsed multipart POST
+requests, the fingerprint incorporates uploaded file names, MIME types and
+content digests and ignores the transport boundary.
 
 ### Personal data erasure
 

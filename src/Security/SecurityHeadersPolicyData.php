@@ -35,6 +35,6 @@ final readonly class SecurityHeadersPolicyData
         // unless the request opts out with SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE.
         public bool $isCspStrict = false,
     ) {
-        $this->apiRoutePatterns = $apiRoutePatterns ?? ['api/*', 'mcp', 'mcp/*'];
+        $this->apiRoutePatterns = $apiRoutePatterns ?? ['api', 'api/*', 'mcp', 'mcp/*'];
     }
 }

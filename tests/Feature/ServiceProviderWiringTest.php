@@ -168,6 +168,8 @@ it('wires the idempotency helpers from config', function (): void {
         'http-basics.uploads.magic_signatures' => ['pdf' => ['25504446']],
     ]);
 
+    $uploadPolicy = app(UploadPolicyResolverContract::class)->forContext('files');
+
     expect(wiredProperty(app(IdempotencyKeyValidator::class), 'format'))->toBe(IdempotencyKeyFormatEnum::SfString)
         ->and(wiredProperty(app(IdempotencyKeyValidator::class), 'maxLength'))->toBe(64)
         ->and(wiredProperty(app(AnonymousBucketResolver::class), 'secret'))->toBe('  untrimmed-secret  ')
@@ -176,20 +178,22 @@ it('wires the idempotency helpers from config', function (): void {
         ->and(wiredProperty(app(ReplayHeaderSanitizer::class), 'deniedHeaders'))->toBe(['X-Secret'])
         ->and(wiredProperty(app(JsonErrorRenderer::class), 'documentationUrl'))->toBe('https://docs.test')
         ->and(wiredProperty(app(JsonErrorRenderer::class), 'translator'))->toBe(app('translator'))
-        ->and(wiredProperty(app(UploadPolicyResolverContract::class), 'contexts'))->toBe(['files' => ['max_bytes' => 10]])
-        ->and(wiredProperty(app(UploadPolicyResolverContract::class), 'defaultMagic'))->toBe(['pdf' => ['25504446']]);
+        ->and($uploadPolicy->maxBytes())->toBe(10)
+        ->and($uploadPolicy->magicSignatures())->toBe(['pdf' => ['25504446']]);
 });
 
-it('treats unusable secrets and upload maps as empty', function (): void {
-    config([
-        'http-basics.idempotency.anonymous.secret' => null,
-        'http-basics.uploads.contexts' => 'files',
-        'http-basics.uploads.magic_signatures' => 'pdf',
-    ]);
+it('treats an unusable anonymous secret as empty and rejects unusable upload maps', function (): void {
+    config(['http-basics.idempotency.anonymous.secret' => null]);
 
-    expect(wiredProperty(app(AnonymousBucketResolver::class), 'secret'))->toBe('')
-        ->and(wiredProperty(app(UploadPolicyResolverContract::class), 'contexts'))->toBe([])
-        ->and(wiredProperty(app(UploadPolicyResolverContract::class), 'defaultMagic'))->toBe([]);
+    expect(wiredProperty(app(AnonymousBucketResolver::class), 'secret'))->toBe('');
+
+    config(['http-basics.uploads.contexts' => 'files']);
+    expect(fn () => app(UploadPolicyResolverContract::class))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.uploads.contexts');
+
+    config(['http-basics.uploads.contexts' => [], 'http-basics.uploads.magic_signatures' => 'pdf']);
+    expect(fn () => app(UploadPolicyResolverContract::class))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.uploads.magic_signatures');
 });
 
 it('picks the error renderer and the augmenter mode from errors.format', function (string $format, string $renderer, bool $hasProblemDetails): void {
@@ -284,7 +288,7 @@ it('wires the idempotency middleware from config', function (): void {
     config([
         'http-basics.idempotency.anonymous.enabled' => true,
         'http-basics.idempotency.anonymous.secret' => str_repeat('s', 32),
-        'http-basics.idempotency.methods' => ['PUT', ''],
+        'http-basics.idempotency.methods' => ['put'],
         'http-basics.idempotency.require_json' => false,
         'http-basics.idempotency.max_body_bytes' => 111,
         'http-basics.idempotency.max_response_bytes' => 222,

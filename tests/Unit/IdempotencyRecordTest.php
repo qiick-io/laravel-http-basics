@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\Eloquent\MassAssignmentException;
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
 
 it('always uses the migration table, whatever a published config says', function (mixed $configured): void {
@@ -23,3 +24,11 @@ it('uses the configured connection, or the default for an unusable one', functio
     'empty' => ['', null],
     'not a string' => [['idempotency'], null],
 ]);
+
+it('guards audit and replay columns against mass assignment', function (): void {
+    $record = new IdempotencyRecord;
+
+    expect(fn () => $record->fill(['status' => 'completed']))
+        ->toThrow(MassAssignmentException::class)
+        ->and($record->getAttributes())->toBe([]);
+});

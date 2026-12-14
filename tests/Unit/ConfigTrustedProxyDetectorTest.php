@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Config\Repository;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
@@ -338,4 +339,16 @@ it('honours the conventional App\Http\Middleware\TrustProxies subclass', functio
     } finally {
         App\Http\Middleware\TrustProxies::$testProxies = null;
     }
+});
+
+it('refuses trust when the installed framework no longer exposes the expected properties', function (): void {
+    $detector = new ConfigTrustedProxyDetector(
+        new Repository(['trustedproxy' => ['proxies' => '*']]),
+        shouldTrustWildcardProxies: true,
+        proxyReflection: new ReflectionClass(stdClass::class),
+    );
+
+    $request = Request::create('/', server: ['REMOTE_ADDR' => '192.0.2.1']);
+
+    expect($detector->isTrusted($request))->toBeFalse();
 });

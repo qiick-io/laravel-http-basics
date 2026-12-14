@@ -149,14 +149,21 @@ it('still accepts exactly maxLanguages ranges', function (): void {
     expect($negotiator->resolve($request)->locale)->toBe('de');
 });
 
-it('matches de-DE to available de and rejects case-folded EN', function (): void {
+it('matches de-DE to available de and accepts case-folded EN', function (): void {
     $negotiator = makeNegotiator(['en', 'de']);
 
     $de = $negotiator->resolve(machineRequest(headers: ['Accept-Language' => 'de-DE']));
     expect($de->locale)->toBe('de')->and($de->source)->toBe(LocaleSourceEnum::Header);
 
     $enUpper = $negotiator->resolve(machineRequest(headers: ['Accept-Language' => 'EN']));
-    expect($enUpper->source)->not->toBe(LocaleSourceEnum::Header);
+    expect($enUpper->locale)->toBe('en')->and($enUpper->source)->toBe(LocaleSourceEnum::Header);
+});
+
+it('ignores malformed language ranges while considering the remaining tags', function (): void {
+    $negotiator = makeNegotiator(['en', 'de']);
+
+    expect($negotiator->resolve(machineRequest(headers: ['Accept-Language' => '42,de;q=0.8']))->locale)
+        ->toBe('de');
 });
 
 it('prefers an exact available locale over an earlier prefix match', function (): void {

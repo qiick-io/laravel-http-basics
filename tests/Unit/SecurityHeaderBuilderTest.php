@@ -10,7 +10,7 @@ use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
 use Symfony\Component\HttpFoundation\Response;
 
 it('preserves the default API routes and honors an explicitly empty list', function (): void {
-    expect((new SecurityHeadersPolicyData)->apiRoutePatterns)->toBe(['api/*', 'mcp', 'mcp/*'])
+    expect((new SecurityHeadersPolicyData)->apiRoutePatterns)->toBe(['api', 'api/*', 'mcp', 'mcp/*'])
         ->and((new SecurityHeadersPolicyData(apiRoutePatterns: []))->apiRoutePatterns)->toBe([]);
 });
 

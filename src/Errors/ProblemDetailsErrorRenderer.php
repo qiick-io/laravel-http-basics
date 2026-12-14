@@ -10,6 +10,8 @@ use Illuminate\Http\Request;
 use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Contracts\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
+use Qiick\HttpBasics\Locale\LocaleNegotiator;
+use Qiick\HttpBasics\Locale\LocaleResolutionData;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -92,7 +94,9 @@ final class ProblemDetailsErrorRenderer implements IdempotencyErrorRendererContr
         }
 
         $key = 'http-basics::errors.titles.'.$errorCode;
-        $translated = $this->translator->get($key, [], $request->getLocale());
+        $resolution = $request->attributes->get(LocaleNegotiator::ATTRIBUTE);
+        $locale = $resolution instanceof LocaleResolutionData ? $resolution->locale : $request->getLocale();
+        $translated = $this->translator->get($key, [], $locale);
 
         // A missing catalogue key comes back as the key itself.
         return is_string($translated) && $translated !== $key ? $translated : null;

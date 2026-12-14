@@ -7,8 +7,9 @@ change in any release. `tests/Arch/PublicApiTest.php` fails when a class is neit
 
 ## Classes, interfaces and enums
 
-Public means the class name, its public methods and constructor, and for enums the
-case names and backing values (backing values are wire values).
+The public contract covers class names, public methods and enum cases with their
+backing values. Constructors used by the provider for container wiring are
+internal unless this documentation explicitly supports direct construction.
 
 ### `Qiick\HttpBasics\Contracts`
 
@@ -211,8 +212,8 @@ file documents each one.
 - `idempotency.max_body_bytes`
 - `idempotency.max_response_bytes`
 - `idempotency.replay_header`
-- `idempotency.methods`
-- `idempotency.require_json`
+- `idempotency.methods` (non-empty list of HTTP method tokens up to 16 characters, matched case-insensitively)
+- `idempotency.require_json` (defaults to `true`; `false` includes non-JSON bodies in replay identity)
 - `idempotency.anonymous.enabled`
 - `idempotency.anonymous.secret`
 - `idempotency.anonymous.components`
@@ -229,27 +230,13 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 ## Environment variables
 
 - `APP_FALLBACK_LOCALE`
-- `HTTP_BASICS_CSP`
-- `HTTP_BASICS_CSP_NONCE`
-- `HTTP_BASICS_CSP_PROFILE`
-- `HTTP_BASICS_CSP_REPORT_ONLY`
-- `HTTP_BASICS_CSP_REPORT_URI`
-- `HTTP_BASICS_ERROR_FORMAT`
-- `HTTP_BASICS_HSTS_MAX_AGE_SECONDS`
-- `HTTP_BASICS_HSTS_PRELOAD`
-- `HTTP_BASICS_HSTS_SUBDOMAINS`
-- `HTTP_BASICS_IDEMPOTENCY_ANON_COMPONENTS`
-- `HTTP_BASICS_IDEMPOTENCY_ANON_ENABLED`
 - `HTTP_BASICS_IDEMPOTENCY_ANON_SECRET`
 - `HTTP_BASICS_IDEMPOTENCY_CACHE_STORE`
 - `HTTP_BASICS_IDEMPOTENCY_CONNECTION`
-- `HTTP_BASICS_IDEMPOTENCY_DOCS_URL`
-- `HTTP_BASICS_IDEMPOTENCY_KEY_FORMAT`
 - `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_MAX_BODY_BYTES`
 - `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_MAX_RESPONSE_BYTES`
-- `HTTP_BASICS_IDEMPOTENCY_REPLAY_HEADER`
 - `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_STORE`
 - `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS`
@@ -257,13 +244,7 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 - `HTTP_BASICS_LOCALE_MAX_LANGUAGES`
 - `HTTP_BASICS_MIGRATIONS_LOAD`
 - `HTTP_BASICS_OUTBOUND_HOSTS`
-- `HTTP_BASICS_PROBLEM_TYPE_BASE_URI`
-- `HTTP_BASICS_REFERRER_POLICY`
-- `HTTP_BASICS_PERMISSIONS_POLICY`
-- `HTTP_BASICS_REQUEST_ID_ACCEPT_FROM`
 - `HTTP_BASICS_SUPPORTED_LOCALES`
-- `HTTP_BASICS_TRUST_WILDCARD_PROXIES`
-- `HTTP_BASICS_X_FRAME_OPTIONS`
 
 ## Artisan commands
 
@@ -339,7 +320,7 @@ The result is JSON-encodable and keyed by the same stores as
         "user_id": "123456",
         "organisation_id": null,
         "credential_public_id": null,
-            "key_format": "uuid",
+        "key_format": "uuid",
         "method": "POST",
         "path": "/items",
         "fingerprint_version": 2,
@@ -349,18 +330,18 @@ The result is JSON-encodable and keyed by the same stores as
         "request_id": "…",
         "trace_id": null,
         "schema_version": 1,
-        "completed_at": "2026-11-30 10:00:00",
-        "created_at": "2026-11-30 10:00:00",
-        "updated_at": "2026-11-30 10:00:00",
-        "expires_at": "2026-12-01 10:00:00",
-        "metadata": null
+        "completed_at": "2026-11-30T10:00:00Z",
+        "created_at": "2026-11-30T10:00:00Z",
+        "updated_at": "2026-11-30T10:00:00Z",
+        "expires_at": "2026-12-01T10:00:00Z",
+        "metadata": {"upload": {"size": 2048}}
       },
       {
         "type": "idempotency_record_reference",
         "public_id": "0199…",
         "method": "POST",
         "status": "completed",
-        "completed_at": "2026-11-30 11:00:00",
+        "completed_at": "2026-11-30T11:00:00Z",
         "created_at": null
       }
     ]
@@ -368,6 +349,11 @@ The result is JSON-encodable and keyed by the same stores as
   "cache:<name>": {"basis": "observed", "rows": []}
 }
 ```
+
+The 1.0 JSON contract uses ISO 8601 UTC timestamps at whole-second precision
+with a `Z` suffix. Fractional seconds are truncated and absent timestamps are
+`null`. The `metadata` member is a JSON object when present, with nested objects
+and arrays preserved, or `null`.
 
 Every store is `observed`: this package stores operational metadata, not data the
 person provided under consent or contract. Rows come in `id` order. Full rows are

@@ -1,7 +1,8 @@
 # Reference schema: idempotency records
 
-Optional database store for `Idempotency-Key`. The package migration loads with
-`php artisan migrate` by default:
+Optional database store for `Idempotency-Key`. The package migration loads by
+default when `idempotency.store` is `database`. The `migrations.load` setting can
+override this. Run:
 
 ```bash
 php artisan migrate
@@ -16,6 +17,8 @@ php artisan vendor:publish --tag=http-basics-migrations
 php artisan migrate
 ```
 
+Publishing keeps the basename
+`2026_11_22_000001_create_idempotency_records_table.php` on every run.
 The first release candidate freezes the create migration. Tests load the same migration.
 The database adapter needs SQLite 3.31.0 or later for its stored generated
 column. [SQLite generated columns](https://www.sqlite.org/gencol.html#compatibility)
