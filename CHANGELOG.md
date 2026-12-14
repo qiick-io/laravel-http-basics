@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Root `llms.txt` and a README "what / who / not for" section so agents, GitHub and Packagist share one description.
+- `http-basics:check` warns when keyed requests have neither a credential bucket
+  resolver nor anonymous buckets. This warning leaves the exit status unchanged.
 
 ### Upgrade notes
 

@@ -33,6 +33,10 @@ enforcement disabled, other media types use a `non-json:` body component with a
 SHA-256 digest of the submitted bytes, parsed fields and upload identities.
 Multipart POST supplies its parsed parts in place of the raw stream. File
 identity includes the client path, client MIME type and a SHA-256 content digest.
+Parsed field and file entries retain their order, including within nested arrays.
+Changing that order changes the fingerprint. When a raw body is available, its
+bytes must also match, so reordering fields in an encoded body can cause a
+payload mismatch even if the application parses the same field values.
 The prefix prevents a match with non-JSON requests fingerprinted by earlier betas.
 
 ## Database row and body

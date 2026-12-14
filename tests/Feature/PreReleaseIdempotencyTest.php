@@ -224,6 +224,26 @@ it('replays the same parsed multipart fields and refuses changed fields', functi
         ->assertUnprocessable()->assertJsonPath('error', 'idempotency_payload_mismatch');
 });
 
+it('preserves the rc.1 replay identity for ordered multipart fields and uploads', function (): void {
+    config(['http-basics.idempotency.require_json' => false]);
+    Route::post('/api/pre-release', static fn () => response()->json(['accepted' => true], 201))
+        ->middleware(HandleIdempotencyMiddleware::class);
+    $headers = ['Idempotency-Key' => (string) Str::uuid(), 'Content-Type' => 'multipart/form-data; boundary=example'];
+    $fields = ['item' => 'book', 'quantity' => '1'];
+    $files = [
+        'invoice' => UploadedFile::fake()->createWithContent('invoice.txt', 'invoice'),
+        'receipt' => UploadedFile::fake()->createWithContent('receipt.txt', 'receipt'),
+    ];
+
+    $this->post('/api/pre-release', $fields + ['files' => $files], $headers)->assertCreated();
+    $this->post('/api/pre-release', $fields + ['files' => $files], $headers)
+        ->assertCreated()->assertHeader('Idempotent-Replayed', 'true');
+    $this->post('/api/pre-release', array_reverse($fields) + ['files' => $files], $headers)
+        ->assertUnprocessable()->assertJsonPath('error', 'idempotency_payload_mismatch');
+    $this->post('/api/pre-release', $fields + ['files' => array_reverse($files)], $headers)
+        ->assertUnprocessable()->assertJsonPath('error', 'idempotency_payload_mismatch');
+});
+
 it('uses form-encoded body bytes for replay identity when JSON is optional', function (): void {
     config(['http-basics.idempotency.require_json' => false]);
     Route::post('/api/pre-release', static fn (Request $request) => response()->json([

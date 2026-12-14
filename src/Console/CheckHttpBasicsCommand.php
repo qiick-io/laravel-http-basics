@@ -12,7 +12,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Qiick\HttpBasics\Config\PackageConfig;
 use Qiick\HttpBasics\Config\PackageConfigValidator;
+use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
+use Qiick\HttpBasics\Idempotency\NullCredentialBucketResolver;
 use Qiick\HttpBasics\Services\IdempotencySchemaService;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Throwable;
@@ -36,6 +38,8 @@ final class CheckHttpBasicsCommand extends Command
             $this->warn('PHP ext-zip is unavailable. Upload contexts with an archive expansion limit require it.');
         }
 
+        $this->warnIfBucketUnavailable($settings);
+
         foreach ($validator->problems() as $problem) {
             $problems[] = $problem->getMessage();
         }
@@ -57,6 +61,25 @@ final class CheckHttpBasicsCommand extends Command
         }
 
         return self::FAILURE;
+    }
+
+    private function warnIfBucketUnavailable(PackageConfig $settings): void
+    {
+        if ($settings->bool('idempotency.anonymous.enabled')) {
+            return;
+        }
+
+        try {
+            $resolver = $this->getLaravel()->make(CredentialBucketResolverContract::class);
+        } catch (Throwable) {
+            $this->warn('The idempotency credential bucket resolver could not be resolved by this command.');
+
+            return;
+        }
+
+        if ($resolver instanceof NullCredentialBucketResolver) {
+            $this->warn('No idempotency bucket resolver is configured and anonymous idempotency is disabled. To accept keyed requests, bind CredentialBucketResolverContract or enable anonymous idempotency for public writes.');
+        }
     }
 
     private function cacheProblem(PackageConfig $settings, CacheFactory $cacheFactory): ?string
