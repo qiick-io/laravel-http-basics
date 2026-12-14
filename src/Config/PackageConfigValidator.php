@@ -8,7 +8,7 @@ use Generator;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use InvalidArgumentException;
 use Qiick\HttpBasics\Cors\CorsConfigValidator;
-use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormat;
+use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Security\ViteFriendlyCspPolicyBuilder;
 
 /**
@@ -30,6 +30,12 @@ final class PackageConfigValidator
      */
     public function problems(bool $shouldNormalizeCors = false): Generator
     {
+        $migrationsLoad = $this->settings->value('migrations.load');
+
+        if ($migrationsLoad !== null && ! is_bool($migrationsLoad)) {
+            yield new InvalidArgumentException('http-basics.migrations.load must be a boolean or null.');
+        }
+
         yield from $this->idempotencyProblems();
 
         if (! in_array($this->settings->value('errors.format'), ['fleet', 'problem_details'], true)) {
@@ -37,6 +43,8 @@ final class PackageConfigValidator
         }
 
         foreach ([
+            $this->settings->idempotencyMethods(...),
+            $this->settings->uploadPolicyResolver(...),
             $this->settings->requestIdAcceptFrom(...),
             $this->validateRequestIdAcceptPattern(...),
             $this->settings->cspMode(...),
@@ -72,7 +80,10 @@ final class PackageConfigValidator
     {
         $settings = $this->settings;
 
-        foreach (['ttl_seconds', 'max_body_bytes', 'max_response_bytes'] as $positiveKey) {
+        foreach ([
+            'ttl_seconds', 'lock_ttl_seconds', 'stale_after_seconds', 'max_handler_seconds',
+            'max_key_length', 'max_body_bytes', 'max_response_bytes',
+        ] as $positiveKey) {
             if ($settings->int('idempotency.'.$positiveKey) <= 0) {
                 yield new InvalidArgumentException("http-basics.idempotency.{$positiveKey} must be greater than 0.");
             }
@@ -96,9 +107,19 @@ final class PackageConfigValidator
             );
         }
 
+        if ($settings->int('idempotency.stale_after_seconds') < $settings->int('idempotency.max_handler_seconds')) {
+            yield new InvalidArgumentException(
+                'http-basics.idempotency.stale_after_seconds must be at least max_handler_seconds.',
+            );
+        }
+
+        if ($settings->value('idempotency.database.subject_model') !== null && $settings->idempotencySubjectModel() === null) {
+            yield new InvalidArgumentException('http-basics.idempotency.database.subject_model must be an Authenticatable class or null.');
+        }
+
         $keyFormat = $settings->value('idempotency.key_format');
 
-        if (! is_string($keyFormat) || IdempotencyKeyFormat::tryFrom($keyFormat) === null) {
+        if (! is_string($keyFormat) || IdempotencyKeyFormatEnum::tryFrom($keyFormat) === null) {
             yield new InvalidArgumentException('http-basics.idempotency.key_format must be uuid or sf-string.');
         }
 

@@ -3,28 +3,28 @@
 declare(strict_types=1);
 
 use Illuminate\Http\UploadedFile;
+use Qiick\HttpBasics\Contracts\MalwareScannerContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Testing\FixedIdGenerator;
 use Qiick\HttpBasics\Uploads\ArrayUploadPolicy;
 use Qiick\HttpBasics\Uploads\DetectedMimeExtension;
 use Qiick\HttpBasics\Uploads\FileNameSanitizer;
 use Qiick\HttpBasics\Uploads\HardFloor;
-use Qiick\HttpBasics\Uploads\MalwareScanner;
-use Qiick\HttpBasics\Uploads\MismatchMode;
+use Qiick\HttpBasics\Uploads\MismatchModeEnum;
 use Qiick\HttpBasics\Uploads\NullMalwareScanner;
-use Qiick\HttpBasics\Uploads\SafeUpload;
-use Qiick\HttpBasics\Uploads\ScanResult;
-use Qiick\HttpBasics\Uploads\UploadPolicy;
-use Qiick\HttpBasics\Uploads\UploadPolicyResolver;
+use Qiick\HttpBasics\Uploads\SafeUploadRule;
+use Qiick\HttpBasics\Uploads\ScanResultEnum;
 use Qiick\HttpBasics\Uploads\UploadRejectedException;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 
-function uploadValidatorFor(UploadPolicy $policy): UploadValidator
+function uploadValidatorFor(UploadPolicyContract $policy): UploadValidator
 {
-    $resolver = new class($policy) implements UploadPolicyResolver
+    $resolver = new class($policy) implements UploadPolicyResolverContract
     {
-        public function __construct(private UploadPolicy $policy) {}
+        public function __construct(private UploadPolicyContract $policy) {}
 
-        public function forContext(string $context): UploadPolicy
+        public function forContext(string $context): UploadPolicyContract
         {
             return $this->policy;
         }
@@ -95,16 +95,17 @@ it('validates a png path and marks the scan as not_scanned', function (): void {
     $validated = $validator->validatePath($png, 'shot.png', 'files');
 
     expect($validated->extension)->toBe('png')
-        ->and($validated->scan)->toBe(ScanResult::NotScanned)
+        ->and($validated->scan)->toBe(ScanResultEnum::NotScanned)
         ->and($validated->storageName)->toBe('upload-id-0001.png')
-        ->and($validated->sha256)->not->toBe('')
+        ->and($validated->contentDigest)->toBe(hash_file('sha256', $png))
+        ->and($validated->contentDigestAlgorithm)->toBe('sha256')
         ->and($validated->mimeDetector)->toBe('finfo');
 
     @unlink($png);
 });
 
 it('validates uploaded files through the public Laravel rule', function (): void {
-    $rule = new SafeUpload(app(UploadValidator::class), 'files');
+    $rule = new SafeUploadRule(app(UploadValidator::class), 'files');
     $messages = [];
     $fail = static function (string $message) use (&$messages): void {
         $messages[] = $message;
@@ -174,28 +175,18 @@ it('rejects infected and failed malware scans with dedicated codes', function ()
     expect($png)->toBeString();
     file_put_contents($png, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==') ?: '');
 
-    $infected = new class implements MalwareScanner
+    $infected = new class implements MalwareScannerContract
     {
-        public function scanPath(string $absolutePath): ScanResult
+        public function scanPath(string $absolutePath): ScanResultEnum
         {
-            return ScanResult::Infected;
-        }
-
-        public function scanBytes(string $bytes): ScanResult
-        {
-            return ScanResult::Infected;
+            return ScanResultEnum::Infected;
         }
     };
-    $failed = new class implements MalwareScanner
+    $failed = new class implements MalwareScannerContract
     {
-        public function scanPath(string $absolutePath): ScanResult
+        public function scanPath(string $absolutePath): ScanResultEnum
         {
-            return ScanResult::Failed;
-        }
-
-        public function scanBytes(string $bytes): ScanResult
-        {
-            return ScanResult::Failed;
+            return ScanResultEnum::Failed;
         }
     };
 
@@ -206,11 +197,11 @@ it('rejects infected and failed malware scans with dedicated codes', function ()
         magicSignatures: ['png' => ['89504E470D0A1A0A']],
     );
 
-    $resolver = new class($policy) implements UploadPolicyResolver
+    $resolver = new class($policy) implements UploadPolicyResolverContract
     {
-        public function __construct(private UploadPolicy $policy) {}
+        public function __construct(private UploadPolicyContract $policy) {}
 
-        public function forContext(string $context): UploadPolicy
+        public function forContext(string $context): UploadPolicyContract
         {
             return $this->policy;
         }
@@ -258,7 +249,7 @@ it('rejects svg suffixes unless allows_svg and rejects content-type mismatch', f
         allowedExtensions: ['png'],
         allowedMimeTypes: ['image/png'],
         maxBytes: 1024,
-        contentTypeMismatch: MismatchMode::Reject,
+        contentTypeMismatch: MismatchModeEnum::Reject,
         magicSignatures: ['png' => ['89504E470D0A1A0A']],
     ));
     expect(fn () => $mismatch->validatePath($png, 'shot.png', 'files', 'file', 'text/plain'))

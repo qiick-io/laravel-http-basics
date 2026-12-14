@@ -24,7 +24,7 @@ final class CorsConfigValidator
      */
     public function validate(array $cors): array
     {
-        $supportsCredentials = (bool) ($cors['supports_credentials'] ?? false);
+        $shouldSupportCredentials = (bool) ($cors['supports_credentials'] ?? false);
 
         $origins = $cors['allowed_origins'] ?? [];
         $normalizedOrigins = [];
@@ -38,7 +38,7 @@ final class CorsConfigValidator
                 }
 
                 if (str_contains($origin, '*')) {
-                    if ($supportsCredentials) {
+                    if ($shouldSupportCredentials) {
                         throw new \InvalidArgumentException(
                             'cors.allowed_origins must not contain wildcards when supports_credentials is true.',
                         );
@@ -65,7 +65,7 @@ final class CorsConfigValidator
 
         $patterns = $cors['allowed_origins_patterns'] ?? [];
 
-        if ($supportsCredentials && is_array($patterns) && $patterns !== []) {
+        if ($shouldSupportCredentials && is_array($patterns) && $patterns !== []) {
             throw new \InvalidArgumentException(
                 'cors.allowed_origins_patterns must be empty when supports_credentials is true (patterns are not host-anchored allowlists).',
             );
@@ -74,7 +74,7 @@ final class CorsConfigValidator
         $allowedHeaders = $cors['allowed_headers'] ?? [];
 
         // Fruitcake answers `*` by echoing every requested header, `Authorization` included.
-        if ($supportsCredentials && is_array($allowedHeaders) && in_array('*', $allowedHeaders, true)) {
+        if ($shouldSupportCredentials && is_array($allowedHeaders) && in_array('*', $allowedHeaders, true)) {
             throw new \InvalidArgumentException(
                 'cors.allowed_headers must not contain * when supports_credentials is true.',
             );
@@ -82,7 +82,7 @@ final class CorsConfigValidator
 
         $exposed = $cors['exposed_headers'] ?? [];
 
-        if ($supportsCredentials && is_array($exposed) && in_array('*', $exposed, true)) {
+        if ($shouldSupportCredentials && is_array($exposed) && in_array('*', $exposed, true)) {
             throw new \InvalidArgumentException(
                 'cors.exposed_headers must not contain * when supports_credentials is true.',
             );

@@ -6,8 +6,8 @@ namespace Qiick\HttpBasics\RequestId;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
-use Qiick\HttpBasics\Contracts\IdGenerator;
-use Qiick\HttpBasics\Contracts\TrustedProxyDetector;
+use Qiick\HttpBasics\Contracts\IdGeneratorContract;
+use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
 use Symfony\Component\HttpFoundation\Response;
 
 /** @api */
@@ -19,19 +19,19 @@ final class RequestIdResolver
      * @param  list<string>  $hiddenContextKeys  Optional dual-write aliases (e.g. externa).
      */
     public function __construct(
-        private IdGenerator $ids,
-        private TrustedProxyDetector $proxies,
-        private RequestIdAcceptFrom $acceptFrom,
+        private IdGeneratorContract $ids,
+        private TrustedProxyDetectorContract $proxies,
+        private RequestIdAcceptFromEnum $acceptFrom,
         private array $hiddenContextKeys = [],
         private string $provenanceContextKey = 'http_basics.request_id_source',
-        private string $acceptPattern = RequestId::PATTERN,
+        private string $acceptPattern = RequestIdData::PATTERN,
     ) {}
 
-    public function bind(Request $request): RequestId
+    public function bind(Request $request): RequestIdData
     {
         $id = $this->resolve($request);
 
-        $request->headers->set(RequestId::HEADER, $id->value);
+        $request->headers->set(RequestIdData::HEADER, $id->value);
 
         // Visible so Laravel's context processor logs it and queued jobs inherit it.
         Context::add(self::VISIBLE_CONTEXT_KEY, $id->value);
@@ -45,16 +45,16 @@ final class RequestIdResolver
         return $id;
     }
 
-    public function echoInto(RequestId $id, Response $response): void
+    public function echoInto(RequestIdData $id, Response $response): void
     {
-        $response->headers->set(RequestId::HEADER, $id->value);
+        $response->headers->set(RequestIdData::HEADER, $id->value);
     }
 
     /**
      * Bound id, or null when nothing is bound (CLI / jobs without a prior HTTP bind).
      * Never throws: outbound callers treat null as "send no header".
      */
-    public function current(): ?RequestId
+    public function current(): ?RequestIdData
     {
         $value = null;
 
@@ -77,41 +77,42 @@ final class RequestIdResolver
 
         $sourceRaw = Context::hasHidden($this->provenanceContextKey)
             ? Context::getHidden($this->provenanceContextKey)
-            : RequestIdSource::Generated->value;
+            : RequestIdSourceEnum::Generated->value;
 
         $source = is_string($sourceRaw)
-            ? (RequestIdSource::tryFrom($sourceRaw) ?? RequestIdSource::Generated)
-            : RequestIdSource::Generated;
+            ? (RequestIdSourceEnum::tryFrom($sourceRaw) ?? RequestIdSourceEnum::Generated)
+            : RequestIdSourceEnum::Generated;
 
-        return new RequestId($value, $source);
+        return new RequestIdData($value, $source);
     }
 
-    private function resolve(Request $request): RequestId
+    private function resolve(Request $request): RequestIdData
     {
-        if ($this->acceptFrom === RequestIdAcceptFrom::Never) {
-            return new RequestId($this->ids->generate(), RequestIdSource::Generated);
+        if ($this->acceptFrom === RequestIdAcceptFromEnum::Never) {
+            return new RequestIdData($this->ids->generate(), RequestIdSourceEnum::Generated);
         }
 
         /** @var list<string|null> $flat */
         $flat = [];
-        foreach ($request->headers->all(RequestId::HEADER) as $value) {
+
+        foreach ($request->headers->all(RequestIdData::HEADER) as $value) {
             $flat[] = is_string($value) ? $value : null;
         }
 
-        $incoming = RequestId::tryFromHeaderValues($flat, $this->acceptPattern);
+        $incoming = RequestIdData::tryFromHeaderValues($flat, $this->acceptPattern);
 
         if ($incoming === null) {
-            return new RequestId($this->ids->generate(), RequestIdSource::Generated);
+            return new RequestIdData($this->ids->generate(), RequestIdSourceEnum::Generated);
         }
 
-        if ($this->acceptFrom === RequestIdAcceptFrom::Any) {
-            return new RequestId($incoming->value, RequestIdSource::Client);
+        if ($this->acceptFrom === RequestIdAcceptFromEnum::Any) {
+            return new RequestIdData($incoming->value, RequestIdSourceEnum::Client);
         }
 
         if ($this->proxies->isTrusted($request)) {
-            return new RequestId($incoming->value, RequestIdSource::TrustedProxy);
+            return new RequestIdData($incoming->value, RequestIdSourceEnum::TrustedProxy);
         }
 
-        return new RequestId($this->ids->generate(), RequestIdSource::Generated);
+        return new RequestIdData($this->ids->generate(), RequestIdSourceEnum::Generated);
     }
 }

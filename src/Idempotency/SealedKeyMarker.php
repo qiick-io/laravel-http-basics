@@ -24,18 +24,21 @@ final class SealedKeyMarker
         private int $ttlSeconds,
     ) {}
 
-    public static function key(string $bucket, string $keyHash): string
+    /** The marker of a database row's `key_hash`, null for a form this release does not know. */
+    public static function key(string $bucket, string $keyHash): ?string
     {
-        return IdempotencyScope::cacheKeyFromHash($bucket, $keyHash).self::SUFFIX;
+        $cacheKey = IdempotencyScopeData::cacheKeyFromHash($bucket, $keyHash);
+
+        return $cacheKey === null ? null : $cacheKey.self::SUFFIX;
     }
 
     /**
      * @return bool whether the marker was stored
      */
-    public function mark(IdempotencyScope $scope, string $key): bool
+    public function mark(IdempotencyScopeData $scope, string $key): bool
     {
         try {
-            return $this->cache->put(self::key($scope->bucket, hash('sha256', $key)), true, $this->ttlSeconds);
+            return $this->cache->put($scope->cacheKey($key).self::SUFFIX, true, $this->ttlSeconds);
         } catch (\Throwable) {
             return false;
         }
@@ -46,10 +49,10 @@ final class SealedKeyMarker
      *
      * @throws IdempotencyStoreException when the cache cannot be read
      */
-    public function isMarked(IdempotencyScope $scope, string $key): bool
+    public function isMarked(IdempotencyScopeData $scope, string $key): bool
     {
         try {
-            return $this->cache->get(self::key($scope->bucket, hash('sha256', $key))) === true;
+            return $this->cache->get($scope->cacheKey($key).self::SUFFIX) === true;
         } catch (\Throwable $exception) {
             throw new IdempotencyStoreException('Failed to read idempotency seal.', previous: $exception);
         }

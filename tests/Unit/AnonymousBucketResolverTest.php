@@ -21,7 +21,7 @@ it('derives stable anon buckets without embedding the secret', function (): void
 
     $bucket = $resolver->bucket($request);
 
-    expect($bucket)->toStartWith('anon:')
+    expect($bucket)->toStartWith('v1:anonymous:hmac-sha256:')
         ->and(strlen($bucket))->toBeGreaterThan(10);
 
     assertNoSensitiveBucketData(['bucket' => $bucket]);
@@ -49,8 +49,8 @@ it('includes the client ip in the hmac material', function (): void {
     $withoutIp = Request::create('/api/public', 'POST');
     $withoutIp->server->remove('REMOTE_ADDR');
 
-    expect($resolver->bucket($withIp))->toBe('anon:'.hash_hmac('sha256', '203.0.113.10', $secret))
-        ->and($resolver->bucket($withoutIp))->toBe('anon:'.hash_hmac('sha256', '', $secret));
+    expect($resolver->bucket($withIp))->toBe('v1:anonymous:hmac-sha256:'.hash_hmac('sha256', '203.0.113.10', $secret))
+        ->and($resolver->bucket($withoutIp))->toBe('v1:anonymous:hmac-sha256:'.hash_hmac('sha256', '', $secret));
 });
 
 it('includes the user agent in the hmac material', function (): void {
@@ -59,7 +59,7 @@ it('includes the user agent in the hmac material', function (): void {
 
     $request = Request::create('/api/public', 'POST', server: ['HTTP_USER_AGENT' => 'curl/8.5']);
 
-    expect($resolver->bucket($request))->toBe('anon:'.hash_hmac('sha256', 'curl/8.5', $secret));
+    expect($resolver->bucket($request))->toBe('v1:anonymous:hmac-sha256:'.hash_hmac('sha256', 'curl/8.5', $secret));
 });
 
 it('casts a missing user agent to an empty string', function (): void {
@@ -69,7 +69,7 @@ it('casts a missing user agent to an empty string', function (): void {
     $request = Request::create('/api/public', 'POST');
     $request->headers->remove('User-Agent');
 
-    expect($resolver->bucket($request))->toBe('anon:'.hash_hmac('sha256', '', $secret));
+    expect($resolver->bucket($request))->toBe('v1:anonymous:hmac-sha256:'.hash_hmac('sha256', '', $secret));
 });
 
 it('prefers the named route over uri and path', function (): void {
@@ -81,7 +81,7 @@ it('prefers the named route over uri and path', function (): void {
     $namedRoute->name('widgets.store');
     $named->setRouteResolver(static fn () => $namedRoute);
 
-    expect($resolver->bucket($named))->toBe('anon:'.hash_hmac('sha256', 'widgets.store', $secret));
+    expect($resolver->bucket($named))->toBe('v1:anonymous:hmac-sha256:'.hash_hmac('sha256', 'widgets.store', $secret));
 });
 
 it('falls back from route uri to path when the route is unnamed', function (): void {
@@ -95,8 +95,8 @@ it('falls back from route uri to path when the route is unnamed', function (): v
     $pathOnly = Request::create('/api/widgets/1', 'POST');
     $pathOnly->setRouteResolver(static fn () => null);
 
-    expect($resolver->bucket($withUri))->toBe('anon:'.hash_hmac('sha256', 'api/widgets/{id}', $secret))
-        ->and($resolver->bucket($pathOnly))->toBe('anon:'.hash_hmac('sha256', 'api/widgets/1', $secret));
+    expect($resolver->bucket($withUri))->toBe('v1:anonymous:hmac-sha256:'.hash_hmac('sha256', 'api/widgets/{id}', $secret))
+        ->and($resolver->bucket($pathOnly))->toBe('v1:anonymous:hmac-sha256:'.hash_hmac('sha256', 'api/widgets/1', $secret));
 });
 
 it('treats unknown components as empty parts', function (): void {
@@ -110,6 +110,6 @@ it('treats unknown components as empty parts', function (): void {
     ]);
 
     expect($resolver->bucket($request))->toBe(
-        'anon:'.hash_hmac('sha256', "203.0.113.10\n", $secret),
+        'v1:anonymous:hmac-sha256:'.hash_hmac('sha256', "203.0.113.10\n", $secret),
     );
 });

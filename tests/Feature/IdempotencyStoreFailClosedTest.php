@@ -7,13 +7,13 @@ use Illuminate\Cache\Repository;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\ClaimOutcome;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
-use Qiick\HttpBasics\Idempotency\ReplayableResponse;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 
 /**
  * Shared fail-closed contract: both stores must seal on complete() persistence
@@ -25,7 +25,7 @@ dataset('idempotency_fail_closed_stores', [
 ]);
 
 /**
- * @return array{0: IdempotencyStore, 1: callable(): void}
+ * @return array{0: IdempotencyStoreContract, 1: callable(): void}
  */
 function failClosedStorePair(string $driver): array
 {
@@ -117,19 +117,19 @@ function failClosedStorePair(string $driver): array
 
 it('complete() seals unreplayable on persistence failure so a retry never re-claims New', function (string $driver): void {
     [$store] = failClosedStorePair($driver);
-    $scope = new IdempotencyScope('bucket', 'POST', '/api/items');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/api/items');
     $now = new DateTimeImmutable;
     $key = '550e8400-e29b-41d4-a716-446655440301';
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
 
-    expect($claim->outcome)->toBe(ClaimOutcome::New);
+    expect($claim->outcome)->toBe(ClaimOutcomeEnum::New);
 
     expect(fn () => $store->complete(
         $claim,
-        new ReplayableResponse(201, ['Content-Type' => 'application/json'], str_repeat('x', 80_000)),
+        new ReplayableResponseData(201, ['Content-Type' => 'application/json'], str_repeat('x', 80_000)),
         $now,
     ))->toThrow(IdempotencyStoreException::class);
 
     $again = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($again->outcome)->toBe(ClaimOutcome::NotReplayable);
+    expect($again->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 })->with('idempotency_fail_closed_stores');

@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
-use Qiick\HttpBasics\Idempotency\IdempotencyContext;
-use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormat;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
-use Qiick\HttpBasics\Idempotency\ReplayableResponse;
+use Qiick\HttpBasics\Idempotency\IdempotencyContextData;
+use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 use Qiick\HttpBasics\Idempotency\SealedKeyMarker;
 use Qiick\Standards\Erasure\Support\ErasureFixture;
 use Qiick\Standards\Erasure\Support\ErasurePerson;
@@ -55,15 +55,13 @@ return new class implements ErasureFixture
             'bucket' => 'personal',
             'user_id' => 'personal',
             'organisation_id' => 'personal',
-            'bucket_version' => 'other',
             'credential_public_id' => 'personal',
+            'is_v2_key_hash' => 'other',
             'key_hash' => 'personal',
-            'key_hash_algorithm' => 'other',
             'key_format' => 'other',
             'method' => 'other',
             'path' => 'personal',
             'fingerprint' => 'personal',
-            'fingerprint_algorithm' => 'other',
             'fingerprint_version' => 'other',
             'lease' => 'personal',
             'status' => 'other',
@@ -104,16 +102,16 @@ return new class implements ErasureFixture
 
     public function seed(ErasurePerson $person, ?string $organisationId): void
     {
-        $store = app(IdempotencyStore::class);
+        $store = app(IdempotencyStoreContract::class);
         $now = new DateTimeImmutable;
         $credentialPublicId = $person->publicIds[1];
 
         if ($this->isCacheOnly) {
-            $scope = new IdempotencyScope('session:'.$person->userId, 'POST', '/people/'.$person->userPublicId);
+            $scope = new IdempotencyScopeData('session:'.$person->userId, 'POST', '/people/'.$person->userPublicId);
             $key = (string) Str::uuid();
-            $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContext(IdempotencyKeyFormat::Uuid));
-            $store->complete($claim, new ReplayableResponse(201, ['Location' => $scope->path], $person->identifiers[0]), $now);
-            $sealKey = SealedKeyMarker::key($scope->bucket, hash('sha256', $key));
+            $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContextData(IdempotencyKeyFormatEnum::Uuid));
+            $store->complete($claim, new ReplayableResponseData(201, ['Location' => $scope->path], $person->identifiers[0]), $now);
+            $sealKey = SealedKeyMarker::key($scope->bucket, IdempotencyScopeData::keyHash($key));
             (new SealedKeyMarker(Cache::store('array'), 86400))->mark($scope, $key);
             $this->cacheKeysByUser[$person->userId] = [$scope->cacheKey($key), $sealKey];
 
@@ -122,10 +120,10 @@ return new class implements ErasureFixture
 
         // A session identifies the user; a machine credential may only provide its public ID.
         foreach (['session' => $person->userId, 'key' => $credentialPublicId] as $ownerType => $ownerId) {
-            $scope = new IdempotencyScope("{$ownerType}:{$ownerId}:{$organisationId}", 'POST', '/people/'.$person->userPublicId);
+            $scope = new IdempotencyScopeData("{$ownerType}:{$ownerId}:{$organisationId}", 'POST', '/people/'.$person->userPublicId);
             $key = (string) Str::uuid();
-            $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContext(
-                IdempotencyKeyFormat::Uuid,
+            $claim = $store->claim($scope, $key, hash('sha256', $key), $now, new IdempotencyContextData(
+                IdempotencyKeyFormatEnum::Uuid,
                 requestId: 'erasure:'.$person->userId,
                 traceId: bin2hex(random_bytes(16)),
                 credentialPublicId: $ownerType === 'key' ? $ownerId : null,
@@ -133,13 +131,13 @@ return new class implements ErasureFixture
                 userId: $ownerType === 'session' ? $ownerId : null,
                 organisationId: $organisationId,
             ));
-            $store->complete($claim, new ReplayableResponse(201, ['Location' => $scope->path], $person->identifiers[0]), $now);
+            $store->complete($claim, new ReplayableResponseData(201, ['Location' => $scope->path], $person->identifiers[0]), $now);
 
             // Give each person one fallback seal, in the first organisation they use.
             if (! isset($this->cacheKeysByUser[$person->userId])) {
                 $marker = new SealedKeyMarker(Cache::store('array'), 86400);
                 $marker->mark($scope, $key);
-                $this->cacheKeysByUser[$person->userId] = [SealedKeyMarker::key($scope->bucket, hash('sha256', $key))];
+                $this->cacheKeysByUser[$person->userId] = [SealedKeyMarker::key($scope->bucket, IdempotencyScopeData::keyHash($key))];
             }
         }
     }

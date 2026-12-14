@@ -6,10 +6,10 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Http\Middleware\PreventRequestsDuringMaintenance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-use Qiick\HttpBasics\Security\CspMode;
-use Qiick\HttpBasics\Security\CspPolicyBuilder;
+use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
+use Qiick\HttpBasics\Security\CspModeEnum;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
-use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
+use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
 use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -17,7 +17,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use function Qiick\HttpBasics\Testing\assertSecurityHeaders;
 
 beforeEach(function (): void {
-    $this->app->instance(CspPolicyBuilder::class, new class implements CspPolicyBuilder
+    $this->app->instance(CspPolicyBuilderContract::class, new class implements CspPolicyBuilderContract
     {
         public function build(Request $request): string
         {
@@ -25,9 +25,9 @@ beforeEach(function (): void {
         }
     });
 
-    $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(
-        cspMode: CspMode::Enforce,
-        machineDoorPatterns: ['api/*', 'mcp', 'mcp/*'],
+    $this->app->instance(SecurityHeadersPolicyData::class, new SecurityHeadersPolicyData(
+        cspMode: CspModeEnum::Enforce,
+        apiRoutePatterns: ['api/*', 'mcp', 'mcp/*'],
     ));
 
     $this->app->forgetInstance(SecurityHeaderBuilder::class);
@@ -53,7 +53,7 @@ it('sets defense headers on web responses', function (): void {
     assertSecurityHeaders($response->baseResponse);
 });
 
-it('sets baseline only on machine doors', function (): void {
+it('sets baseline only on API routes', function (): void {
     $response = $this->get('/api/items');
 
     $response->assertOk();
@@ -65,11 +65,11 @@ it('sets baseline only on machine doors', function (): void {
 });
 
 it('keeps an existing CSP and adds no CSP-RO either', function (): void {
-    $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(
-        cspMode: CspMode::Both,
+    $this->app->instance(SecurityHeadersPolicyData::class, new SecurityHeadersPolicyData(
+        cspMode: CspModeEnum::Both,
         csp: "default-src 'self'",
         cspReportOnly: "default-src 'none'",
-        machineDoorPatterns: ['api/*', 'mcp', 'mcp/*'],
+        apiRoutePatterns: ['api/*', 'mcp', 'mcp/*'],
     ));
     $this->app->forgetInstance(SetSecurityHeadersMiddleware::class);
 
@@ -85,11 +85,11 @@ it('keeps an existing CSP and adds no CSP-RO either', function (): void {
 });
 
 it('adds no CSP of either kind when CSP-RO is already present', function (): void {
-    $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(
-        cspMode: CspMode::Both,
+    $this->app->instance(SecurityHeadersPolicyData::class, new SecurityHeadersPolicyData(
+        cspMode: CspModeEnum::Both,
         csp: "default-src 'self'",
         cspReportOnly: "default-src 'none'",
-        machineDoorPatterns: ['api/*', 'mcp', 'mcp/*'],
+        apiRoutePatterns: ['api/*', 'mcp', 'mcp/*'],
     ));
     $this->app->forgetInstance(SetSecurityHeadersMiddleware::class);
 
@@ -160,8 +160,9 @@ it('S6 adds headers while preserving binary responses and redirects', function (
     assertSecurityHeaders($redirectResponse->baseResponse);
 });
 
-it('does nothing when security is disabled', function (): void {
-    $this->app->instance(SecurityHeadersPolicy::class, new SecurityHeadersPolicy(enabled: false));
+it('has no off switch: the retired enabled key still sends the headers', function (): void {
+    config(['http-basics.security.enabled' => false]);
+    $this->app->forgetInstance(SecurityHeadersPolicyData::class);
     $this->app->forgetInstance(SetSecurityHeadersMiddleware::class);
 
     Route::middleware(SetSecurityHeadersMiddleware::class)->get('/dashboard/off', function () {
@@ -171,6 +172,21 @@ it('does nothing when security is disabled', function (): void {
     $response = $this->get('/dashboard/off');
 
     $response->assertOk();
-    expect($response->headers->get('X-Content-Type-Options'))->toBeNull()
-        ->and($response->headers->get('Content-Security-Policy'))->toBeNull();
+    expect($response->headers->get('X-Content-Type-Options'))->toBe('nosniff')
+        ->and($response->headers->get('X-Frame-Options'))->toBe('DENY')
+        ->and($response->headers->get('Content-Security-Policy'))->not->toBeNull()
+        ->and((require dirname(__DIR__, 2).'/config/http-basics.php')['security'])->not->toHaveKey('enabled');
+});
+
+it('sends configured HSTS on HTTPS API and web responses', function (): void {
+    config(['http-basics.security.hsts.max_age_seconds' => 31536000]);
+    $this->app->forgetInstance(SecurityHeadersPolicyData::class);
+
+    Route::get('/api/hsts', static fn () => response()->json([]))->middleware(SetSecurityHeadersMiddleware::class);
+    Route::get('/web-hsts', static fn () => response('ok'))->middleware(SetSecurityHeadersMiddleware::class);
+
+    $this->get('https://localhost/api/hsts')->assertHeader('Strict-Transport-Security', 'max-age=31536000')
+        ->assertHeaderMissing('Content-Security-Policy');
+    $this->get('https://localhost/web-hsts')->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+    $this->get('http://localhost/api/hsts')->assertHeaderMissing('Strict-Transport-Security');
 });

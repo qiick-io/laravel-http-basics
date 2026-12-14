@@ -8,11 +8,11 @@ use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\Store;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\ClaimOutcome;
-use Qiick\HttpBasics\Idempotency\IdempotencyClaim;
-use Qiick\HttpBasics\Idempotency\IdempotencyScope;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
+use Qiick\HttpBasics\Idempotency\IdempotencyClaimData;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
-use Qiick\HttpBasics\Idempotency\ReplayableResponse;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 
 /**
  * @return array{0: CacheIdempotencyStore, 1: Repository}
@@ -92,19 +92,19 @@ it('rejects cache stores without atomic locks', function (): void {
 
 it('stores and replays through the cache driver', function (): void {
     [$store] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440000';
 
     $claim = $store->claim($scope, $key, 'fp-1', $now, idempotencyContext());
-    expect($claim->outcome)->toBe(ClaimOutcome::New)
+    expect($claim->outcome)->toBe(ClaimOutcomeEnum::New)
         ->and(is_string($claim->lease))->toBeTrue()
         ->and(strlen((string) $claim->lease))->toBe(64);
 
-    $store->complete($claim, new ReplayableResponse(200, ['Content-Type' => 'application/json'], '{}'), $now);
+    $store->complete($claim, new ReplayableResponseData(200, ['Content-Type' => 'application/json'], '{}'), $now);
 
     $replay = $store->claim($scope, $key, 'fp-1', $now, idempotencyContext());
-    expect($replay->outcome)->toBe(ClaimOutcome::Replay)
+    expect($replay->outcome)->toBe(ClaimOutcomeEnum::Replay)
         ->and($replay->replay?->status)->toBe(200)
         ->and($replay->replay?->body)->toBe('{}')
         ->and($replay->replay?->headers)->toBe(['Content-Type' => 'application/json']);
@@ -112,54 +112,54 @@ it('stores and replays through the cache driver', function (): void {
 
 it('returns mismatch for a completed record with a different fingerprint', function (): void {
     [$store] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440001';
 
     $claim = $store->claim($scope, $key, 'fp-1', $now, idempotencyContext());
-    $store->complete($claim, new ReplayableResponse(200, [], 'ok'), $now);
+    $store->complete($claim, new ReplayableResponseData(200, [], 'ok'), $now);
 
-    expect($store->claim($scope, $key, 'fp-2', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::Mismatch);
+    expect($store->claim($scope, $key, 'fp-2', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Mismatch);
 });
 
 it('conflicts while the lock is held and takes over after the record goes stale', function (): void {
     [$store, $repository] = cacheIdempotencyStore(staleAfterSeconds: 5);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440002';
 
     $first = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($first->outcome)->toBe(ClaimOutcome::New);
-    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::Conflict);
+    expect($first->outcome)->toBe(ClaimOutcomeEnum::New);
+    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Conflict);
 
     $recordKey = $scope->cacheKey($key);
     $lockKey = $recordKey.':lock';
     $repository->getStore()->restoreLock($lockKey, (string) $first->lease)->forceRelease();
 
     $freshConflict = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($freshConflict->outcome)->toBe(ClaimOutcome::Conflict);
+    expect($freshConflict->outcome)->toBe(ClaimOutcomeEnum::Conflict);
 
     $staleNow = $now->modify('+10 seconds');
     $takeover = $store->claim($scope, $key, 'fp-takeover', $staleNow, idempotencyContext());
-    expect($takeover->outcome)->toBe(ClaimOutcome::New)
+    expect($takeover->outcome)->toBe(ClaimOutcomeEnum::New)
         ->and($takeover->lease)->not->toBe($first->lease);
 });
 
 it('ignores non-array cache payloads when claiming', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440003';
 
     $repository->put($scope->cacheKey($key), 'not-an-array', 60);
 
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($claim->outcome)->toBe(ClaimOutcome::New);
+    expect($claim->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('replays completed records that store numeric strings and array headers', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440004';
 
@@ -181,7 +181,7 @@ it('replays completed records that store numeric strings and array headers', fun
 
     $replay = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
 
-    expect($replay->outcome)->toBe(ClaimOutcome::Replay)
+    expect($replay->outcome)->toBe(ClaimOutcomeEnum::Replay)
         ->and($replay->replay?->status)->toBe(201)
         ->and($replay->replay?->body)->toBe('')
         ->and($replay->replay?->headers)->toBe([
@@ -192,7 +192,7 @@ it('replays completed records that store numeric strings and array headers', fun
 
 it('defaults headers and body when completed payloads omit them', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440005';
 
@@ -206,7 +206,7 @@ it('defaults headers and body when completed payloads omit them', function (): v
 
     $replay = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
 
-    expect($replay->outcome)->toBe(ClaimOutcome::Replay)
+    expect($replay->outcome)->toBe(ClaimOutcomeEnum::Replay)
         ->and($replay->replay?->status)->toBe(204)
         ->and($replay->replay?->headers)->toBe([])
         ->and($replay->replay?->body)->toBe('');
@@ -214,25 +214,25 @@ it('defaults headers and body when completed payloads omit them', function (): v
 
 it('rejects completion unless the claim is new with a matching lease', function (): void {
     [$store] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440006';
-    $response = new ReplayableResponse(200, [], '{}');
+    $response = new ReplayableResponseData(200, [], '{}');
 
     expect(fn () => $store->complete(
-        new IdempotencyClaim(ClaimOutcome::Replay, null, 'lease', $scope, $key),
+        new IdempotencyClaimData(ClaimOutcomeEnum::Replay, null, 'lease', $scope, $key),
         $response,
         $now,
     ))->toThrow(IdempotencyStoreException::class);
 
     expect(fn () => $store->complete(
-        new IdempotencyClaim(ClaimOutcome::New, null, '', $scope, $key),
+        new IdempotencyClaimData(ClaimOutcomeEnum::New, null, '', $scope, $key),
         $response,
         $now,
     ))->toThrow(IdempotencyStoreException::class);
 
     expect(fn () => $store->complete(
-        new IdempotencyClaim(ClaimOutcome::New, null, null, $scope, $key),
+        new IdempotencyClaimData(ClaimOutcomeEnum::New, null, null, $scope, $key),
         $response,
         $now,
     ))->toThrow(IdempotencyStoreException::class);
@@ -241,7 +241,7 @@ it('rejects completion unless the claim is new with a matching lease', function 
     $store->complete($claim, $response, $now);
 
     expect(fn () => $store->complete(
-        new IdempotencyClaim(ClaimOutcome::New, null, 'other-lease', $scope, $key),
+        new IdempotencyClaimData(ClaimOutcomeEnum::New, null, 'other-lease', $scope, $key),
         $response,
         $now,
     ))->toThrow(IdempotencyStoreException::class);
@@ -249,13 +249,13 @@ it('rejects completion unless the claim is new with a matching lease', function 
 
 it('preserves fingerprint and started_at when completing', function (): void {
     [$store, $repository] = cacheIdempotencyStore(ttlSeconds: 120);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440007';
 
     $claim = $store->claim($scope, $key, 'fp-keep', $now, idempotencyContext());
     $completeAt = $now->modify('+3 seconds');
-    $store->complete($claim, new ReplayableResponse(201, ['X-A' => '1'], '{"ok":true}'), $completeAt);
+    $store->complete($claim, new ReplayableResponseData(201, ['X-A' => '1'], '{"ok":true}'), $completeAt);
 
     /** @var array<string, mixed> $record */
     $record = $repository->get($scope->cacheKey($key));
@@ -270,28 +270,28 @@ it('preserves fingerprint and started_at when completing', function (): void {
 
 it('abandons only new claims with a matching in-progress lease', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440008';
 
-    $store->abandon(new IdempotencyClaim(ClaimOutcome::Replay, null, 'lease', $scope, $key), $now);
-    $store->abandon(new IdempotencyClaim(ClaimOutcome::New, null, '', $scope, $key), $now);
-    $store->abandon(new IdempotencyClaim(ClaimOutcome::New, null, null, $scope, $key), $now);
+    $store->abandon(new IdempotencyClaimData(ClaimOutcomeEnum::Replay, null, 'lease', $scope, $key), $now);
+    $store->abandon(new IdempotencyClaimData(ClaimOutcomeEnum::New, null, '', $scope, $key), $now);
+    $store->abandon(new IdempotencyClaimData(ClaimOutcomeEnum::New, null, null, $scope, $key), $now);
 
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    $store->abandon(new IdempotencyClaim(ClaimOutcome::New, null, 'wrong', $scope, $key), $now);
+    $store->abandon(new IdempotencyClaimData(ClaimOutcomeEnum::New, null, 'wrong', $scope, $key), $now);
     expect($repository->get($scope->cacheKey($key)))->not->toBeNull();
 
     $store->abandon($claim, $now);
     expect($repository->get($scope->cacheKey($key)))->toBeNull();
 
     $again = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($again->outcome)->toBe(ClaimOutcome::New);
+    expect($again->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('holds the lock on the scoped :lock key so a wrong lock name does not conflict', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440009';
 
@@ -299,7 +299,7 @@ it('holds the lock on the scoped :lock key so a wrong lock name does not conflic
     expect($wrongLock->get())->toBeTrue();
 
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($claim->outcome)->toBe(ClaimOutcome::New);
+    expect($claim->outcome)->toBe(ClaimOutcomeEnum::New);
 
     $rightLock = $repository->getStore()->lock($scope->cacheKey($key).':lock', 30, 'blocker');
     expect($rightLock->get())->toBeFalse();
@@ -307,32 +307,32 @@ it('holds the lock on the scoped :lock key so a wrong lock name does not conflic
 
 it('returns replay before contending for the lock on completed records', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440010';
 
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    $store->complete($claim, new ReplayableResponse(200, [], 'ok'), $now);
+    $store->complete($claim, new ReplayableResponseData(200, [], 'ok'), $now);
 
     expect($repository->getStore()->lock($scope->cacheKey($key).':lock', 30, 'held')->get())->toBeTrue();
 
     $replay = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($replay->outcome)->toBe(ClaimOutcome::Replay);
+    expect($replay->outcome)->toBe(ClaimOutcomeEnum::Replay);
 });
 
 it('conflicts when only the lock is held and no record exists', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440011';
 
     expect($repository->getStore()->lock($scope->cacheKey($key).':lock', 30, 'held')->get())->toBeTrue();
-    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::Conflict);
+    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Conflict);
 });
 
 it('takes over at the exact stale boundary and records expires_at', function (): void {
     [$store, $repository] = cacheIdempotencyStore(ttlSeconds: 90, staleAfterSeconds: 5);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440012';
 
@@ -341,7 +341,7 @@ it('takes over at the exact stale boundary and records expires_at', function ():
 
     $boundary = $now->modify('+5 seconds');
     $takeover = $store->claim($scope, $key, 'fp-2', $boundary, idempotencyContext());
-    expect($takeover->outcome)->toBe(ClaimOutcome::New);
+    expect($takeover->outcome)->toBe(ClaimOutcomeEnum::New);
 
     /** @var array<string, mixed> $record */
     $record = $repository->get($scope->cacheKey($key));
@@ -351,7 +351,7 @@ it('takes over at the exact stale boundary and records expires_at', function ():
 
 it('treats missing started_at as zero when judging freshness', function (): void {
     [$store, $repository] = cacheIdempotencyStore(staleAfterSeconds: 5);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('@5');
     $key = '550e8400-e29b-41d4-a716-446655440013';
 
@@ -361,7 +361,7 @@ it('treats missing started_at as zero when judging freshness', function (): void
         'status' => 'in_progress',
     ], 60);
 
-    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::New);
+    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::New);
 
     $repository->put($scope->cacheKey($key), [
         'fingerprint' => 'fp',
@@ -371,19 +371,19 @@ it('treats missing started_at as zero when judging freshness', function (): void
     ], 60);
     $repository->getStore()->lock($scope->cacheKey($key).':lock', 1, 'x')->forceRelease();
 
-    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::New);
+    expect($store->claim($scope, $key, 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('requires an empty-string lease to fail closed on complete with the missing-lease message', function (): void {
     [$store] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440014';
 
     try {
         $store->complete(
-            new IdempotencyClaim(ClaimOutcome::New, null, null, $scope, $key),
-            new ReplayableResponse(200, [], '{}'),
+            new IdempotencyClaimData(ClaimOutcomeEnum::New, null, null, $scope, $key),
+            new ReplayableResponseData(200, [], '{}'),
             $now,
         );
         expect(false)->toBeTrue();
@@ -393,8 +393,8 @@ it('requires an empty-string lease to fail closed on complete with the missing-l
 
     try {
         $store->complete(
-            new IdempotencyClaim(ClaimOutcome::New, null, '', $scope, $key),
-            new ReplayableResponse(200, [], '{}'),
+            new IdempotencyClaimData(ClaimOutcomeEnum::New, null, '', $scope, $key),
+            new ReplayableResponseData(200, [], '{}'),
             $now,
         );
         expect(false)->toBeTrue();
@@ -405,12 +405,12 @@ it('requires an empty-string lease to fail closed on complete with the missing-l
 
 it('releases the scoped lock after complete and abandon', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440015';
 
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    $store->complete($claim, new ReplayableResponse(200, [], '{}'), $now);
+    $store->complete($claim, new ReplayableResponseData(200, [], '{}'), $now);
     expect($repository->getStore()->lock($scope->cacheKey($key).':lock', 1, 'probe')->get())->toBeTrue();
 
     $again = $store->claim($scope, '550e8400-e29b-41d4-a716-446655440016', 'fp', $now, idempotencyContext());
@@ -420,13 +420,13 @@ it('releases the scoped lock after complete and abandon', function (): void {
 
 it('does not abandon in-progress rows for non-new outcomes even with a matching lease', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440017';
 
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
     $store->abandon(
-        new IdempotencyClaim(ClaimOutcome::Replay, null, (string) $claim->lease, $scope, $key),
+        new IdempotencyClaimData(ClaimOutcomeEnum::Replay, null, (string) $claim->lease, $scope, $key),
         $now,
     );
 
@@ -533,12 +533,12 @@ it('replays a completed record discovered after the lock is acquired', function 
 
     $repository = new Repository($storeBackend);
     $store = new CacheIdempotencyStore($repository, 60, 30, 5);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440018';
 
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($claim->outcome)->toBe(ClaimOutcome::Replay)
+    expect($claim->outcome)->toBe(ClaimOutcomeEnum::Replay)
         ->and($claim->replay?->body)->toBe('{"race":true}');
 
     expect($repository->getStore()->lock($scope->cacheKey($key).':lock', 1, 'probe')->get())->toBeTrue();
@@ -546,7 +546,7 @@ it('replays a completed record discovered after the lock is acquired', function 
 
 it('preserves fingerprint coalesce and lease match guards on complete', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440019';
 
@@ -557,7 +557,7 @@ it('preserves fingerprint coalesce and lease match guards on complete', function
         'started_at' => $now->getTimestamp(),
     ], 60);
 
-    $store->complete($claim, new ReplayableResponse(200, [], '{}'), $now);
+    $store->complete($claim, new ReplayableResponseData(200, [], '{}'), $now);
 
     /** @var array<string, mixed> $record */
     $record = $repository->get($scope->cacheKey($key));
@@ -588,7 +588,7 @@ it('seals unreplayable on complete() put failure so retries never re-run as New'
     };
 
     $store = new CacheIdempotencyStore($repository, 3600, 30, 5);
-    $scope = new IdempotencyScope('bucket', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440302';
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
@@ -596,12 +596,12 @@ it('seals unreplayable on complete() put failure so retries never re-run as New'
 
     expect(fn () => $store->complete(
         $claim,
-        new ReplayableResponse(201, [], '{"ok":true}'),
+        new ReplayableResponseData(201, [], '{"ok":true}'),
         $now,
     ))->toThrow(IdempotencyStoreException::class);
 
     $again = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($again->outcome)->toBe(ClaimOutcome::NotReplayable);
+    expect($again->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 });
 
 it('seals unreplayable when complete() put returns false', function (): void {
@@ -627,7 +627,7 @@ it('seals unreplayable when complete() put returns false', function (): void {
     };
 
     $store = new CacheIdempotencyStore($repository, 3600, 30, 5);
-    $scope = new IdempotencyScope('bucket', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440303';
     $claim = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
@@ -635,17 +635,17 @@ it('seals unreplayable when complete() put returns false', function (): void {
 
     expect(fn () => $store->complete(
         $claim,
-        new ReplayableResponse(201, [], '{"ok":true}'),
+        new ReplayableResponseData(201, [], '{"ok":true}'),
         $now,
     ))->toThrow(IdempotencyStoreException::class);
 
     $again = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($again->outcome)->toBe(ClaimOutcome::NotReplayable);
+    expect($again->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 });
 
 it('seals unreplayable completed rows so retries never re-run as New', function (): void {
     [$store, $repository] = cacheIdempotencyStore(ttlSeconds: 120);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440020';
 
@@ -661,29 +661,29 @@ it('seals unreplayable completed rows so retries never re-run as New', function 
         ->and($record['expires_at'])->toBe($now->getTimestamp() + 120);
 
     $again = $store->claim($scope, $key, 'fp', $now, idempotencyContext());
-    expect($again->outcome)->toBe(ClaimOutcome::NotReplayable);
+    expect($again->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 
     expect(fn () => $store->sealUnreplayable(
-        new IdempotencyClaim(ClaimOutcome::Replay, null, 'lease', $scope, $key),
+        new IdempotencyClaimData(ClaimOutcomeEnum::Replay, null, 'lease', $scope, $key),
         $now,
     ))->toThrow(IdempotencyStoreException::class);
 
     expect(fn () => $store->sealUnreplayable(
-        new IdempotencyClaim(ClaimOutcome::New, null, null, $scope, $key),
+        new IdempotencyClaimData(ClaimOutcomeEnum::New, null, null, $scope, $key),
         $now,
     ))->toThrow(IdempotencyStoreException::class);
 
     $fresh = $store->claim($scope, '550e8400-e29b-41d4-a716-446655440021', 'fp', $now, idempotencyContext());
     expect(fn () => $store->sealUnreplayable(
-        new IdempotencyClaim(ClaimOutcome::New, null, 'wrong-lease', $scope, '550e8400-e29b-41d4-a716-446655440021'),
+        new IdempotencyClaimData(ClaimOutcomeEnum::New, null, 'wrong-lease', $scope, '550e8400-e29b-41d4-a716-446655440021'),
         $now,
     ))->toThrow(IdempotencyStoreException::class);
-    expect($fresh->outcome)->toBe(ClaimOutcome::New);
+    expect($fresh->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('lets a completed record past expires_at be claimed again, but not one at expires_at', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $completedRecord = static fn (int $expiresAt): array => [
         'fingerprint' => 'fp',
@@ -697,13 +697,13 @@ it('lets a completed record past expires_at be claimed again, but not one at exp
     $repository->put($scope->cacheKey('expired'), $completedRecord($now->getTimestamp() - 1), 60);
     $repository->put($scope->cacheKey('boundary'), $completedRecord($now->getTimestamp()), 60);
 
-    expect($store->claim($scope, 'expired', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::New)
-        ->and($store->claim($scope, 'boundary', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::Replay);
+    expect($store->claim($scope, 'expired', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::New)
+        ->and($store->claim($scope, 'boundary', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Replay);
 });
 
 it('never takes over a live in-progress claim because its expires_at passed', function (): void {
     [$store, $repository] = cacheIdempotencyStore(staleAfterSeconds: 60);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
 
     $repository->put($scope->cacheKey('running'), [
@@ -714,22 +714,22 @@ it('never takes over a live in-progress claim because its expires_at passed', fu
         'expires_at' => $now->getTimestamp() - 1,
     ], 60);
 
-    expect($store->claim($scope, 'running', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::Conflict);
+    expect($store->claim($scope, 'running', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Conflict);
 });
 
 it('takes over an in-progress claim with no readable start time', function (): void {
     [$store, $repository] = cacheIdempotencyStore(staleAfterSeconds: 60);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
 
     $repository->put($scope->cacheKey('orphan'), ['fingerprint' => 'fp', 'lease' => 'gone', 'status' => 'in_progress'], 60);
 
-    expect($store->claim($scope, 'orphan', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::New);
+    expect($store->claim($scope, 'orphan', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::New);
 });
 
 it('stores a sealed record without a response and releases the claim lock', function (): void {
     [$store, $repository] = cacheIdempotencyStore(ttlSeconds: 3600);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $claim = $store->claim($scope, 'sealed', 'fp', $now, idempotencyContext());
 
@@ -747,16 +747,16 @@ it('stores a sealed record without a response and releases the claim lock', func
         'expires_at' => $now->getTimestamp() + 5 + 3600,
     ])
         ->and($repository->getStore()->lock($scope->cacheKey('sealed').':lock', 30, 'next')->get())->toBeTrue()
-        ->and($store->claim($scope, 'sealed', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcome::NotReplayable);
+        ->and($store->claim($scope, 'sealed', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 });
 
 it('stores a completed record with its response and start time', function (): void {
     [$store, $repository] = cacheIdempotencyStore(ttlSeconds: 3600);
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $claim = $store->claim($scope, 'done', 'fp', $now, idempotencyContext());
 
-    $store->complete($claim, new ReplayableResponse(201, ['Location' => '/items/1'], '{"id":1}'), $now->modify('+2 seconds'));
+    $store->complete($claim, new ReplayableResponseData(201, ['Location' => '/items/1'], '{"id":1}'), $now->modify('+2 seconds'));
 
     expect($repository->get($scope->cacheKey('done')))->toBe([
         'v' => 1,
@@ -773,18 +773,18 @@ it('stores a completed record with its response and start time', function (): vo
 
 it('leaves a marker alone when abandon carries another lease or none', function (?string $lease): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $store->claim($scope, 'held', 'fp', $now, idempotencyContext());
 
-    $store->abandon(new IdempotencyClaim(ClaimOutcome::New, null, $lease, $scope, 'held'), $now);
+    $store->abandon(new IdempotencyClaimData(ClaimOutcomeEnum::New, null, $lease, $scope, 'held'), $now);
 
     expect($repository->get($scope->cacheKey('held')))->toBeArray();
 })->with(['foreign lease' => ['someone-else'], 'empty lease' => [''], 'no lease' => [null]]);
 
 it('replays a numeric-string status code and joins scalar header lists', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
 
     $repository->put($scope->cacheKey('legacy'), [
@@ -803,7 +803,7 @@ it('replays a numeric-string status code and joins scalar header lists', functio
 
 it('never replays a completed record whose status code is unreadable', function (mixed $statusCode): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
 
     $repository->put($scope->cacheKey('corrupt'), [
         'fingerprint' => 'fp',
@@ -815,26 +815,26 @@ it('never replays a completed record whose status code is unreadable', function 
 
     // The handler already ran; replaying a guessed 200 or re-running it would both lie.
     expect($store->claim($scope, 'corrupt', 'fp', new DateTimeImmutable('2026-01-01T00:00:00Z'), idempotencyContext())->outcome)
-        ->toBe(ClaimOutcome::NotReplayable);
+        ->toBe(ClaimOutcomeEnum::NotReplayable);
 })->with(['not numeric' => ['abc'], 'missing' => [null], 'not a scalar' => [new stdClass]]);
 
 it('marks a fresh claim as in progress in the cache', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
 
     $store->claim($scope, 'fresh', 'fp', new DateTimeImmutable('2026-01-01T00:00:00Z'), idempotencyContext());
 
     expect($repository->get($scope->cacheKey('fresh'))['status'] ?? null)->toBe('in_progress');
 });
 
-it('versions every record it writes (S10)', function (): void {
+it('versions every record it writes', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
 
     $claim = $store->claim($scope, 'k1', 'fp', $now, idempotencyContext());
     $inProgress = $repository->get($scope->cacheKey('k1'))['v'] ?? null;
-    $store->complete($claim, new ReplayableResponse(201, [], 'done'), $now);
+    $store->complete($claim, new ReplayableResponseData(201, [], 'done'), $now);
     $completed = $repository->get($scope->cacheKey('k1'))['v'] ?? null;
     $store->sealUnreplayable($store->claim($scope, 'k2', 'fp', $now, idempotencyContext()), $now);
     $sealed = $repository->get($scope->cacheKey('k2'))['v'] ?? null;
@@ -844,23 +844,23 @@ it('versions every record it writes (S10)', function (): void {
 
 it('reads an unversioned record as version 1', function (): void {
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $repository->put($scope->cacheKey('legacy'), [
         'fingerprint' => 'fp', 'status' => 'completed', 'status_code' => 201, 'headers' => [], 'body' => 'done',
     ], 60);
 
-    expect($store->claim($scope, 'legacy', 'fp', new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcome::Replay);
+    expect($store->claim($scope, 'legacy', 'fp', new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Replay);
 });
 
 it('never replays nor re-runs a record of a payload version it does not know', function (mixed $version): void {
     // A newer package wrote it (or a rollback happened): the handler ran, the shape is unknown.
     [$store, $repository] = cacheIdempotencyStore();
-    $scope = new IdempotencyScope('bucket-a', 'POST', '/items');
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
     $repository->put($scope->cacheKey('future'), [
         'v' => $version, 'fingerprint' => 'fp', 'status' => 'completed', 'status_code' => 201, 'headers' => [], 'body' => 'done',
     ], 60);
 
-    expect($store->claim($scope, 'future', 'fp', new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcome::NotReplayable);
+    expect($store->claim($scope, 'future', 'fp', new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 })->with([2, 0, '1']);
 
 it('never replays a completed record to another bucket (I7)', function (): void {
@@ -868,11 +868,35 @@ it('never replays a completed record to another bucket (I7)', function (): void 
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
     $key = '550e8400-e29b-41d4-a716-446655440000';
 
-    $claim = $store->claim(new IdempotencyScope('tenant:1', 'POST', '/items'), $key, 'fp-1', $now, idempotencyContext());
-    $store->complete($claim, new ReplayableResponse(201, [], '{"tenant":1}'), $now);
+    $claim = $store->claim(new IdempotencyScopeData('tenant:1', 'POST', '/items'), $key, 'fp-1', $now, idempotencyContext());
+    $store->complete($claim, new ReplayableResponseData(201, [], '{"tenant":1}'), $now);
 
-    $otherBucket = $store->claim(new IdempotencyScope('tenant:2', 'POST', '/items'), $key, 'fp-1', $now, idempotencyContext());
+    $otherBucket = $store->claim(new IdempotencyScopeData('tenant:2', 'POST', '/items'), $key, 'fp-1', $now, idempotencyContext());
 
-    expect($otherBucket->outcome)->toBe(ClaimOutcome::New)
+    expect($otherBucket->outcome)->toBe(ClaimOutcomeEnum::New)
         ->and($otherBucket->replay)->toBeNull();
+});
+
+it('never replays nor takes over a record whose fingerprint form it cannot compute', function (string $status, int $startedAt): void {
+    [$store, $repository] = cacheIdempotencyStore(staleAfterSeconds: 5);
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
+    $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
+    $repository->put($scope->cacheKey('future'), [
+        'v' => 1, 'fingerprint' => 'v3:sha512:'.hash('sha512', 'request'), 'lease' => 'other', 'status' => $status,
+        'status_code' => 201, 'headers' => [], 'body' => 'done', 'started_at' => $startedAt, 'expires_at' => $now->getTimestamp() + 60,
+    ], 60);
+
+    expect($store->claim($scope, 'future', 'v2:sha256:'.hash('sha256', 'request'), $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and($repository->get($scope->cacheKey('future'))['lease'])->toBe('other');
+})->with([
+    'completed' => ['completed', 1_767_225_600],
+    'in progress and stale' => ['in_progress', 1_767_225_000],
+]);
+
+it('writes no claim for a fingerprint it cannot compute', function (): void {
+    [$store, $repository] = cacheIdempotencyStore();
+    $scope = new IdempotencyScopeData('bucket-a', 'POST', '/items');
+
+    expect($store->claim($scope, 'first', 'v3:sha512:'.hash('sha512', 'request'), new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and($repository->get($scope->cacheKey('first')))->toBeNull();
 });

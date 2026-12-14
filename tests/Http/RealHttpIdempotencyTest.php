@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Qiick\HttpBasics\Errors\ErrorCode;
+use Qiick\HttpBasics\Errors\ErrorCodeEnum;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 
 require_once __DIR__.'/Support/php-built-in-server.php';
@@ -32,6 +32,7 @@ beforeAll(function () use ($idempotencyHttpState): void {
     $server = __DIR__.'/fixtures/idempotency-server.php';
     $root = dirname(__DIR__, 1);
     $idempotencyHttpState->cachePath = sys_get_temp_dir().'/http-basics-idempotency-'.getmypid().'-'.bin2hex(random_bytes(4));
+
     if (! mkdir($idempotencyHttpState->cachePath, 0777, true) && ! is_dir($idempotencyHttpState->cachePath)) {
         throw new RuntimeException('Failed to create shared cache path');
     }
@@ -44,10 +45,10 @@ beforeAll(function () use ($idempotencyHttpState): void {
 
     $environment = [
         'HTTP_BASICS_CACHE_PATH' => $idempotencyHttpState->cachePath,
-        'HTTP_BASICS_IDEMPOTENCY_LOCK_TTL' => '2',
-        'HTTP_BASICS_IDEMPOTENCY_STALE_AFTER' => '1',
+        'HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS' => '2',
+        'HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS' => '1',
         // Must stay strictly under lock TTL (middleware refuses max_handler >= lock).
-        'HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER' => '1',
+        'HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS' => '1',
     ];
 
     $idempotencyHttpState->procA = startPhpBuiltInServer(
@@ -78,6 +79,7 @@ afterAll(function () use ($idempotencyHttpState): void {
             new RecursiveDirectoryIterator($idempotencyHttpState->cachePath, FilesystemIterator::SKIP_DOTS),
             RecursiveIteratorIterator::CHILD_FIRST,
         );
+
         foreach ($iterator as $fileInfo) {
             if ($fileInfo->isDir()) {
                 @rmdir($fileInfo->getPathname());
@@ -96,6 +98,7 @@ afterAll(function () use ($idempotencyHttpState): void {
 function idempotencyJsonPost(int $port, string $key, array $payload, int $sleepMs = 0): array
 {
     $path = '/api/items';
+
     if ($sleepMs > 0) {
         $path .= '?sleep_ms='.$sleepMs;
     }
@@ -151,6 +154,7 @@ it('returns in-progress 409 for a concurrent duplicate Idempotency-Key over real
 
     do {
         curl_multi_exec($multi, $running);
+
         if (is_file($enteredFile)) {
             break;
         }
@@ -169,12 +173,14 @@ it('returns in-progress 409 for a concurrent duplicate Idempotency-Key over real
 
     do {
         $status = curl_multi_exec($multi, $running);
+
         if ($running) {
             curl_multi_select($multi, 0.2);
         }
     } while ($running && $status === CURLM_OK);
 
     $raw = curl_multi_getcontent($slow);
+
     if ($raw === false || $raw === null) {
         throw new RuntimeException('slow concurrent request failed: '.curl_error($slow));
     }
@@ -188,7 +194,7 @@ it('returns in-progress 409 for a concurrent duplicate Idempotency-Key over real
     expect($winnerStatus)->toBe(201)
         ->and($conflict['status'])->toBe(409)
         ->and(json_decode($winnerBody, true)['created'] ?? null)->toBeTrue()
-        ->and(json_decode($conflict['body'], true)['error'] ?? null)->toBe(ErrorCode::IdempotencyInProgress->value)
+        ->and(json_decode($conflict['body'], true)['error'] ?? null)->toBe(ErrorCodeEnum::IdempotencyInProgress->value)
         ->and($conflict['headers'])->toHaveKey('retry-after');
 
     $countResponse = realHttpRequest($idempotencyHttpState->portA, '/api/handler-count', 'GET');
@@ -206,7 +212,7 @@ it('rejects replay with a different body as 422 idempotency_payload_mismatch ove
 
     expect($mismatch['status'])->toBe(422)
         ->and(json_decode($mismatch['body'], true)['error'] ?? null)
-        ->toBe(ErrorCode::IdempotencyPayloadMismatch->value);
+        ->toBe(ErrorCodeEnum::IdempotencyPayloadMismatch->value);
 })->group('http-server');
 
 it('allows lock-expiry takeover after stale_after when the lock is gone over real HTTP', function () use ($idempotencyHttpState): void {
@@ -253,6 +259,7 @@ it('allows lock-expiry takeover after stale_after when the lock is gone over rea
     // Drain the slow request (may 503 on lease mismatch after takeover — not asserted).
     do {
         $status = curl_multi_exec($multi, $running);
+
         if ($running) {
             curl_multi_select($multi, 0.2);
         }
@@ -271,9 +278,9 @@ it('does not re-run the handler when an oversized response is sealed unreplayabl
     $port = freeLocalPort();
     $environment = [
         'HTTP_BASICS_CACHE_PATH' => $cachePath,
-        'HTTP_BASICS_IDEMPOTENCY_LOCK_TTL' => '5',
-        'HTTP_BASICS_IDEMPOTENCY_STALE_AFTER' => '5',
-        'HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER' => '4',
+        'HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS' => '5',
+        'HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS' => '5',
+        'HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS' => '4',
         'HTTP_BASICS_IDEMPOTENCY_MAX_RESPONSE' => '64',
     ];
     $proc = startPhpBuiltInServer($port, $server, $root, '127.0.0.1', $environment);
@@ -292,12 +299,13 @@ it('does not re-run the handler when an oversized response is sealed unreplayabl
 
         $second = realHttpRequest($port, '/api/large', 'POST', $headers, '{}');
         expect($second['status'])->toBe(409)
-            ->and(json_decode($second['body'], true)['error'] ?? null)->toBe(ErrorCode::IdempotencyNotReplayable->value);
+            ->and(json_decode($second['body'], true)['error'] ?? null)->toBe(ErrorCodeEnum::IdempotencyNotReplayable->value);
 
         $countResponse = realHttpRequest($port, '/api/handler-count', 'GET');
         expect(json_decode($countResponse['body'], true)['count'] ?? null)->toBe(1);
     } finally {
         stopPhpBuiltInServer($proc);
+
         // best-effort cleanup
         foreach (glob($cachePath.'/*') ?: [] as $file) {
             @unlink($file);

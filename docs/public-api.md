@@ -7,22 +7,31 @@ change in any release. `tests/Arch/PublicApiTest.php` fails when a class is neit
 
 ## Classes, interfaces and enums
 
-Public means the class name, its public methods and constructor, and for enums the
-case names and backing values (backing values are wire values).
+The public contract covers class names, public methods and enum cases with their
+backing values. Constructors used by the provider for container wiring are
+internal unless this documentation explicitly supports direct construction.
 
 ### `Qiick\HttpBasics\Contracts`
 
-- `CredentialBucketResolver` (interface)
-- `DefaultLocaleResolver` (interface)
-- `ErrorRenderer` (interface)
-- `IdGenerator` (interface)
-- `IdempotencyStore` (interface)
-- `SupportedLocales` (interface)
-- `TrustedProxyDetector` (interface)
+- `AllowedOriginsResolverContract` (interface)
+- `CredentialBucketResolverContract` (interface)
+- `CspNonceProviderContract` (interface)
+- `CspPolicyBuilderContract` (interface)
+- `DefaultLocaleResolverContract` (interface)
+- `ErrorCodeResolverContract` (interface)
+- `ExceptionRespondBinderContract` (interface)
+- `IdGeneratorContract` (interface)
+- `IdempotencyErrorRendererContract` (interface)
+- `IdempotencyStoreContract` (interface)
+- `MalwareScannerContract` (interface)
+- `ProblemInstanceResolverContract` (interface)
+- `SupportedLocalesContract` (interface)
+- `TrustedProxyDetectorContract` (interface)
+- `UploadPolicyContract` (interface)
+- `UploadPolicyResolverContract` (interface)
 
 ### `Qiick\HttpBasics\Cors`
 
-- `AllowedOriginsResolver` (interface)
 - `ConfigureCorsMiddleware` (class)
 - `CorsConfigValidator` (class)
 - `CorsHeaderCatalog` (class)
@@ -37,41 +46,48 @@ case names and backing values (backing values are wire values).
 
 ### `Qiick\HttpBasics\Errors`
 
-- `ErrorCode` (enum)
-- `ErrorCodeAugmentor` (class)
-- `ErrorCodeResolver` (interface)
+- `ErrorCodeEnum` (enum)
+- `ErrorCodeAugmenter` (class)
 - `ExceptionErrorCodeAugmenter` (class)
-- `ExceptionRespondBinder` (interface)
 - `FrameworkErrorCodeResolver` (class)
-- `MachineDoorJson` (class)
+- `ApiRouteJson` (class)
+- `JsonErrorRenderer` (class)
 - `ProblemDetailsErrorRenderer` (class)
-- `ProblemInstanceResolver` (interface)
 
 ### `Qiick\HttpBasics\Events`
 
 - `SubjectErasedEvent` (class)
 
+### `Qiick\HttpBasics\Export`
+
+- `HttpBasicsExporter` (class)
+
+### `Qiick\HttpBasics\Http`
+
+- `PaginationLinkHeaderBuilder` (class)
+- `SetDeprecationHeadersMiddleware` (class)
+- `ThrottleRequestsWithRateLimitHeadersMiddleware` (class)
+
 ### `Qiick\HttpBasics\Idempotency`
 
 - `AnonymousBucketResolver` (class)
 - `CacheIdempotencyStore` (class)
-- `ClaimOutcome` (enum)
+- `ClaimOutcomeEnum` (enum)
 - `DatabaseIdempotencyStore` (class)
 - `Fingerprinter` (class)
-- `FleetErrorRenderer` (class)
 - `HandleIdempotencyMiddleware` (class)
-- `IdempotencyClaim` (class)
-- `IdempotencyContext` (class)
-- `IdempotencyKeyFormat` (enum)
+- `IdempotencyClaimData` (class)
+- `IdempotencyContextData` (class)
+- `IdempotencyKeyFormatEnum` (enum)
 - `IdempotencyKeyValidator` (class)
 - `IdempotencyRecord` (class)
-- `IdempotencyRejection` (class)
-- `IdempotencyScope` (class)
+- `IdempotencyRejectionException` (class)
+- `IdempotencyScopeData` (class)
 - `IdempotencyStoreException` (class)
 - `NullCredentialBucketResolver` (class)
 - `PayloadTooLargeException` (class)
 - `ReplayHeaderSanitizer` (class)
-- `ReplayableResponse` (class)
+- `ReplayableResponseData` (class)
 
 ### `Qiick\HttpBasics\Laravel`
 
@@ -80,28 +96,26 @@ case names and backing values (backing values are wire values).
 ### `Qiick\HttpBasics\Locale`
 
 - `LocaleNegotiator` (class)
-- `LocaleResolution` (class)
-- `LocaleSource` (enum)
-- `MachineDoorClassifier` (class)
+- `LocaleResolutionData` (class)
+- `LocaleSourceEnum` (enum)
+- `ApiRouteClassifier` (class)
 - `SetLocaleMiddleware` (class)
 
 ### `Qiick\HttpBasics\RequestId`
 
 - `AssignRequestIdMiddleware` (class)
-- `RequestId` (class)
-- `RequestIdAcceptFrom` (enum)
+- `RequestIdData` (class)
+- `RequestIdAcceptFromEnum` (enum)
 - `RequestIdPropagator` (class)
 - `RequestIdResolver` (class)
-- `RequestIdSource` (enum)
+- `RequestIdSourceEnum` (enum)
 
 ### `Qiick\HttpBasics\Security`
 
-- `CspMode` (enum)
-- `CspNonceProvider` (interface)
-- `CspPolicyBuilder` (interface)
+- `CspModeEnum` (enum)
 - `RequestCspNonceProvider` (class)
 - `SecurityHeaderBuilder` (class)
-- `SecurityHeadersPolicy` (class)
+- `SecurityHeadersPolicyData` (class)
 - `SetSecurityHeadersMiddleware` (class)
 - `StrictCspPolicyBuilder` (class)
 - `ViteFriendlyCspPolicyBuilder` (class)
@@ -111,7 +125,6 @@ case names and backing values (backing values are wire values).
 - `AlwaysTrustedProxyDetector` (class)
 - `ArraySupportedLocales` (class)
 - `FakeCredentialBucketResolver` (class)
-- `FixedClock` (class)
 - `FixedDefaultLocaleResolver` (class)
 - `FixedIdGenerator` (class)
 - `InMemoryIdempotencyStore` (class)
@@ -124,16 +137,13 @@ case names and backing values (backing values are wire values).
 - `DetectedMimeExtension` (class)
 - `FileNameSanitizer` (class)
 - `HardFloor` (class)
-- `MalwareScanner` (interface)
-- `MismatchMode` (enum)
+- `MismatchModeEnum` (enum)
 - `NullMalwareScanner` (class)
-- `SafeUpload` (class)
-- `ScanResult` (enum)
-- `UploadPolicy` (interface)
-- `UploadPolicyResolver` (interface)
+- `SafeUploadRule` (class)
+- `ScanResultEnum` (enum)
 - `UploadRejectedException` (class)
 - `UploadValidator` (class)
-- `ValidatedUpload` (class)
+- `ValidatedUploadData` (class)
 
 ### Testing functions (`Qiick\HttpBasics\Testing`)
 
@@ -144,11 +154,22 @@ case names and backing values (backing values are wire values).
 - `assertIdempotentReplay()`
 - `assertNoSensitiveBucketData()`
 
+### Removed beta names
+
+The names before the 1.0 naming pass are removed before the first stable tag; the
+full beta-to-1.0 table is in `UPGRADING.md`. A previous class, interface or enum
+name does not resolve, `ApiRouteClassifier::isMachineDoor()` does not exist, and
+a container binding under a previous name is not used. The previous config keys
+and environment variables in `UPGRADING.md` are not read.
+
 ## Config keys
+
+- `api_routes` shares route patterns across locale, errors, idempotency and security headers.
 
 Every key below sits under `http-basics.` in `config/http-basics.php`; the published
 file documents each one.
 
+- `migrations.load` (default `null`: load the migration only when `idempotency.store` is `database`; `true` or `false` overrides it; set `false` after publishing the migration)
 - `errors.format`
 - `errors.problem_type_base_uri`
 - `uploads.magic_signatures`
@@ -159,12 +180,10 @@ file documents each one.
 - `request_id.trust_wildcard_proxies`
 - `request_id.outbound.allowed_hosts`
 - `locale.supported`
-- `locale.machine_doors`
 - `locale.cookie`
 - `locale.fallback`
 - `locale.max_header_bytes`
 - `locale.max_languages`
-- `security.enabled`
 - `security.x_frame_options`
 - `security.referrer_policy`
 - `security.permissions_policy`
@@ -175,15 +194,15 @@ file documents each one.
 - `security.csp.report_only_policy`
 - `security.csp.report_uri`
 - `security.csp.script_hashes`
-- `security.hsts.max_age`
+- `security.hsts.max_age_seconds`
 - `security.hsts.include_subdomains`
 - `security.hsts.preload`
-- `security.baseline_on_machine_doors`
+- `security.baseline_on_api_routes`
 - `idempotency.store`
 - `idempotency.schedule`
 - `idempotency.cache_store`
 - `idempotency.database.connection`
-- `idempotency.database.table`
+- `idempotency.database.subject_model`
 - `idempotency.ttl_seconds`
 - `idempotency.lock_ttl_seconds`
 - `idempotency.max_handler_seconds`
@@ -193,8 +212,8 @@ file documents each one.
 - `idempotency.max_body_bytes`
 - `idempotency.max_response_bytes`
 - `idempotency.replay_header`
-- `idempotency.methods`
-- `idempotency.require_json`
+- `idempotency.methods` (non-empty list of HTTP method tokens up to 16 characters, matched case-insensitively)
+- `idempotency.require_json` (defaults to `true`; `false` includes non-JSON bodies in replay identity)
 - `idempotency.anonymous.enabled`
 - `idempotency.anonymous.secret`
 - `idempotency.anonymous.components`
@@ -211,43 +230,21 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 ## Environment variables
 
 - `APP_FALLBACK_LOCALE`
-- `HTTP_BASICS_BASELINE_ON_API`
-- `HTTP_BASICS_CSP`
-- `HTTP_BASICS_CSP_MODE`
-- `HTTP_BASICS_CSP_NONCE`
-- `HTTP_BASICS_CSP_PROFILE`
-- `HTTP_BASICS_CSP_REPORT_ONLY`
-- `HTTP_BASICS_CSP_REPORT_URI`
-- `HTTP_BASICS_ERROR_FORMAT`
-- `HTTP_BASICS_HSTS_MAX_AGE`
-- `HTTP_BASICS_HSTS_PRELOAD`
-- `HTTP_BASICS_HSTS_SUBDOMAINS`
-- `HTTP_BASICS_IDEMPOTENCY_ANON_COMPONENTS`
-- `HTTP_BASICS_IDEMPOTENCY_ANON_ENABLED`
 - `HTTP_BASICS_IDEMPOTENCY_ANON_SECRET`
 - `HTTP_BASICS_IDEMPOTENCY_CACHE_STORE`
 - `HTTP_BASICS_IDEMPOTENCY_CONNECTION`
-- `HTTP_BASICS_IDEMPOTENCY_DOCS_URL`
-- `HTTP_BASICS_IDEMPOTENCY_KEY_FORMAT`
-- `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL`
+- `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_MAX_BODY_BYTES`
-- `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER`
+- `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_MAX_RESPONSE_BYTES`
-- `HTTP_BASICS_IDEMPOTENCY_REPLAY_HEADER`
-- `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER`
+- `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS`
 - `HTTP_BASICS_IDEMPOTENCY_STORE`
-- `HTTP_BASICS_IDEMPOTENCY_TABLE`
-- `HTTP_BASICS_IDEMPOTENCY_TTL`
+- `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS`
 - `HTTP_BASICS_LOCALE_MAX_HEADER_BYTES`
 - `HTTP_BASICS_LOCALE_MAX_LANGUAGES`
+- `HTTP_BASICS_MIGRATIONS_LOAD`
 - `HTTP_BASICS_OUTBOUND_HOSTS`
-- `HTTP_BASICS_PROBLEM_TYPE_BASE_URI`
-- `HTTP_BASICS_REFERRER_POLICY`
-- `HTTP_BASICS_REQUEST_ID_ACCEPT_FROM`
-- `HTTP_BASICS_SECURITY_ENABLED`
 - `HTTP_BASICS_SUPPORTED_LOCALES`
-- `HTTP_BASICS_TRUST_WILDCARD_PROXIES`
-- `HTTP_BASICS_X_FRAME_OPTIONS`
 
 ## Artisan commands
 
@@ -263,8 +260,11 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 ## Migrations
 
 - `2026_11_22_000001_create_idempotency_records_table`: optional, for the database
-  idempotency store. Schema in `docs/reference-schema.md`. Edited in place until 1.0,
-  forward-only after.
+  idempotency store. Loaded during `migrate` when `http-basics.migrations.load`
+  (env `HTTP_BASICS_MIGRATIONS_LOAD`) is `true`, or, while it is unset, when
+  `http-basics.idempotency.store` is `database`; publish with `http-basics-migrations`
+  and set the switch to `false` to own it in the product instead. Schema in
+  `docs/reference-schema.md`. Edited in place until 1.0, forward-only after.
 
 ## Translations
 
@@ -273,9 +273,17 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 
 ## Wire formats
 
-- `error` codes: `docs/error-codes.md` (`Qiick\HttpBasics\Errors\ErrorCode`).
+- `error` codes: `docs/error-codes.md` (`Qiick\HttpBasics\Errors\ErrorCodeEnum`).
 - Headers: `X-Request-Id`, `Idempotency-Key`, `Idempotent-Replayed` (configurable),
   `Content-Language`, and the security headers listed in the README.
+- Opt-in API headers: `Deprecation`, `Sunset` and `Link` (`rel` `deprecation`,
+  `first`, `prev`, `next`, `last`), `RateLimit-Policy`, `RateLimit` and
+  `Retry-After`, in the forms the README documents.
+- Not frozen: the `X-RateLimit-Limit`, `X-RateLimit-Remaining` and
+  `X-RateLimit-Reset` headers `ThrottleRequestsWithRateLimitHeadersMiddleware`
+  inherits from Laravel. They are deprecated from their first release, as an
+  announced exception to the major-only removal rule, and are removed in the
+  first minor release after 1.0.0.
 
 ## Events
 
@@ -283,6 +291,104 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
 counts and retention reasons. The eraser dispatches it after a successful real
 run and after the transaction commits when a transaction is active. Dry runs
 only return the report.
+
+## Data export (F37)
+
+`Qiick\HttpBasics\Export\HttpBasicsExporter` resolves from the container without
+arguments. The product's export orchestrator calls:
+
+```php
+public function export(
+    string $userId,
+    string $userPublicId,
+    array $publicIds = [],
+    ?string $organisationId = null,
+): array;
+```
+
+The result is JSON-encodable and keyed by the same stores as
+`ErasureReport::toArray()`:
+
+```json
+{
+  "idempotency_records": {
+    "basis": "observed",
+    "rows": [
+      {
+        "public_id": "0199…",
+        "bucket": "session:…",
+        "user_id": "123456",
+        "organisation_id": null,
+        "credential_public_id": null,
+        "key_format": "uuid",
+        "method": "POST",
+        "path": "/items",
+        "fingerprint_version": 2,
+        "status": "completed",
+        "status_code": 201,
+        "body_encoding": "utf-8",
+        "request_id": "…",
+        "trace_id": null,
+        "schema_version": 1,
+        "completed_at": "2026-11-30T10:00:00Z",
+        "created_at": "2026-11-30T10:00:00Z",
+        "updated_at": "2026-11-30T10:00:00Z",
+        "expires_at": "2026-12-01T10:00:00Z",
+        "metadata": {"upload": {"size": 2048}}
+      },
+      {
+        "type": "idempotency_record_reference",
+        "public_id": "0199…",
+        "method": "POST",
+        "status": "completed",
+        "completed_at": "2026-11-30T11:00:00Z",
+        "created_at": null
+      }
+    ]
+  },
+  "cache:<name>": {"basis": "observed", "rows": []}
+}
+```
+
+The 1.0 JSON contract uses ISO 8601 UTC timestamps at whole-second precision
+with a `Z` suffix. Fractional seconds are truncated and absent timestamps are
+`null`. The `metadata` member is a JSON object when present, with nested objects
+and arrays preserved, or `null`.
+
+Every store is `observed`: this package stores operational metadata, not data the
+person provided under consent or contract. Rows come in `id` order. Full rows are
+returned when the record's `user_id` is the subject, or when it has no `user_id`
+and matched a supplied `credential_public_id` (the eraser treats both as the
+subject's). A credential match on a row with another `user_id` belongs to that
+person: it is returned as a
+`idempotency_record_reference` carrying the operation's public id, method,
+status and timestamps, never the other subject's bucket, path, scope, metadata,
+request ids or replay content.
+
+The sealed cache markers are keyed by irreversible hashes and carry only a
+boolean, so no subject-readable row is exported from them; TTL remains their
+retention mechanism. The export never writes, dispatches events, or returns
+`key_hash`, `fingerprint`, `lease`, replay headers, replay bodies, or secrets.
+Internal security digests are omitted entirely, without presence markers.
+Row selection mirrors the eraser (authenticated user id or supplied public UUIDs,
+optionally narrowed to one organisation). Malformed public ids and an
+organisation-scoped request against a cache-only store throw.
+
+## Interface evolution
+
+Every interface above (each `*Contract`) can be implemented by the app. A
+product implements its own `CredentialBucketResolverContract`,
+`AllowedOriginsResolverContract`, `ProblemInstanceResolverContract` or
+`MalwareScannerContract` (a ClamAV or cloud scanner, say), and may rebind the
+store, error renderer, error code resolver, id generator, locale, trusted proxy,
+CSP and upload policy contracts the package ships defaults for. Adding a method,
+or a parameter (even an optional one), to any of them breaks every implementer,
+so it is a **breaking change** and waits for a major release. A new capability
+ships as a new, optional interface that the package detects with `instanceof`;
+the existing interface stays unchanged. Removing a method, widening a parameter
+type the package passes or narrowing a return type the package expects is
+breaking for the same reason. Before 1.0.0 such a change may land in a
+pre-release and is recorded in `UPGRADING.md`.
 
 ## Deprecation policy
 

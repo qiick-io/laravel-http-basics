@@ -119,3 +119,7 @@ it('detects svg suffixes and blocked sniffed MIME types', function (): void {
         ->and($floor->isBlockedMime(' text/html ', false))->toBeTrue()
         ->and($floor->isBlockedMime(' text/html ; charset=utf-8', false))->toBeTrue();
 });
+
+it('applies the upload floor to intermediate filename segments', function (string $fileName): void {
+    expect((new HardFloor)->isBlocked($fileName))->toBeTrue();
+})->with(['Screenshot www.example.com.png', 'report.inc.2026.pdf', 'notes.py-draft.txt']);

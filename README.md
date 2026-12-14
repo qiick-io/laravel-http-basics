@@ -14,34 +14,43 @@ PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Acti
 
 > **The betas are for product integration and testing.**
 
-Shared HTTP runtime for qiick Laravel products: trusted `X-Request-Id`,
-Accept-Language / `Content-Language` negotiation, configurable security headers,
-and `Idempotency-Key` (middleware + store). Thin helpers for fleet `error`
-augmentation and machine-door JSON classification — without owning product error
-enums.
+Shared HTTP runtime for qiick Laravel products: X-Request-Id, Accept-Language / Content-Language, security headers, and Idempotency-Key.
 
-Part of the qiick fleet. Binding design:
-`projects/qiick/packages/laravel-http-basics-design.md` in the knowledge base
-(overlays: `decisions/2026-11-20-fleet-contracts.md`,
-`decisions/2026-11-20-core-hardening.md`, `conventions/standards-register.md`).
+## What it is / who it is for / not for
+
+**What it is.** Trusted `X-Request-Id`, Accept-Language / `Content-Language` negotiation, configurable security headers, and `Idempotency-Key` (middleware + store), plus thin helpers for fleet `error` augmentation and API route JSON classification.
+
+**Who it is for.** qiick Laravel 12–13 products that should share one HTTP runtime.
+
+**Who it is not for.** Does not own product error enums or application business routes. It is not a full API framework.
+
+Part of the qiick fleet.
 
 ## Status
 
-The API and database schema remain provisional until `1.0.0`. Follow the
+The first release candidate freezes the public API and database schema. Follow the
 installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADING.md).
 
 ## Requirements
 
-- PHP `^8.3` with `ext-fileinfo` (upload MIME sniffing)
-- Illuminate cache / contracts / http / support `^12.0 \|\| ^13.0` (never
-  `laravel/framework`)
+- PHP `^8.4` with `ext-fileinfo` (upload MIME sniffing)
+- `ext-zip` for upload contexts with an archive expansion limit, including the shipped default.
+  `http-basics:check` reports when the extension is missing.
+- Illuminate components `^12.0 || ^13.0` and Guzzle Promises `^2.0.3 || ^3.0`.
+  See the [dependency register](./docs/dependencies.md) for all runtime requirements.
 
-## Install after the beta tag appears on Packagist
+## Install the published beta
 
 ```bash
 composer require qiick/laravel-http-basics:1.0.0-beta.2
 php artisan vendor:publish --tag=http-basics-config
 ```
+
+The optional idempotency migration loads with `migrate` only when
+`HTTP_BASICS_IDEMPOTENCY_STORE=database`; `HTTP_BASICS_MIGRATIONS_LOAD=true` or
+`false` overrides that. To own it in the product, run
+`php artisan vendor:publish --tag=http-basics-migrations` and set
+`HTTP_BASICS_MIGRATIONS_LOAD=false`; leaving both on runs the table twice.
 
 Register request-id, locale and security middleware **globally**. Idempotency is
 per-route after throttle / auth / scope / cost. Products wire
@@ -56,28 +65,28 @@ idempotency stores and exits with status 1 when a check fails.
 
 ```php
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
-use Qiick\HttpBasics\Errors\MachineDoorJson;
+use Qiick\HttpBasics\Errors\ApiRouteJson;
 
-// shouldRenderJsonWhen — machine doors only
-$exceptions->shouldRenderJsonWhen(MachineDoorJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
+// shouldRenderJsonWhen — API routes only
+$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
 
-// respond() — add top-level `error` on machine-door JSON ≥400, never overwrite.
+// respond() — add top-level `error` on API route JSON ≥400, never overwrite.
 $exceptions->respond(fn ($response, $exception, $request) => app(ExceptionErrorCodeAugmenter::class)
     ->respond($response, $exception, $request));
 ```
 
 With `http-basics.errors.format=problem_details` (chosen once per product), the
-same binding renders every machine-door error response as RFC 9457
+same binding renders every API route error response as RFC 9457
 `application/problem+json`, an HTML error page included: `type` (`about:blank`,
 or `problem_type_base_uri` plus the code), `title`, `status`, `detail` (the fleet
-`message`), and `instance` when a `ProblemInstanceResolver` is bound. Every other
+`message`), and `instance` when a `ProblemInstanceResolverContract` is bound. Every other
 fleet member stays as an extension member: `error` (a product's own code is
 kept), `errors`, `documentation_url`. Status and headers (`Retry-After`,
 `Allow`) are kept. The golden shapes are in `tests/Feature/golden/problem-details/`.
 
-Idempotency refusals already use `ErrorRenderer` with translated `message` and a
-stable `error` code from the shared `ErrorCode` enum (see `docs/error-codes.md`).
-The augmentor covers framework and product exceptions the same way.
+Idempotency refusals already use `IdempotencyErrorRendererContract` with translated `message` and a
+stable `error` code from the shared `ErrorCodeEnum` (see `docs/error-codes.md`).
+The augmenter covers framework and product exceptions the same way.
 
 ### Request id (landed)
 
@@ -95,15 +104,19 @@ app(RequestIdPropagator::class)->applyTo($pending, $url);
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
-| `HTTP_BASICS_REQUEST_ID_ACCEPT_FROM` | `trusted_proxy` | Keep inbound id only from a trusted proxy hop (`any` / `never` also valid). |
-| `HTTP_BASICS_TRUST_WILDCARD_PROXIES` | `false` | When TrustProxies is `*` / `**` (Cloud/Forge/Vapor), still reject client ids unless true. |
+| `request_id.accept_from` | `trusted_proxy` | Keep inbound id only from a trusted proxy hop (`any` / `never` also valid). |
+| `request_id.trust_wildcard_proxies` | `false` | When TrustProxies is `*` / `**` (Cloud/Forge/Vapor), still reject client ids unless true. |
 | `HTTP_BASICS_OUTBOUND_HOSTS` | empty | Comma-separated `host` or `host:port`; empty = never propagate; `*` = all hosts. |
-| `http-basics.request_id.accept_pattern` | `RequestId::PATTERN` | Boot checks compilation and absolute anchors `\A` and `\z`. Keep the alphanumeric requirement in custom patterns. |
+| `http-basics.request_id.accept_pattern` | `RequestIdData::PATTERN` | Boot checks compilation and absolute anchors `\A` and `\z`. Keep the alphanumeric requirement in custom patterns. |
 | `http-basics.request_id.hidden_context_keys` | `['http_basics.request_id']` | Hidden Context aliases for product code that reads the bound ID. |
 
 The id is stored in **visible** Context as `request_id` (Laravel logs it and queued jobs inherit it). Provenance (`generated` / `trusted_proxy` / `client`) stays in hidden Context.
 
 Trust is computed by `ConfigTrustedProxyDetector` from the same sources as TrustProxies (`TrustProxies::at()` and `trustedproxy.proxies`) via `IpUtils::checkIp` on `REMOTE_ADDR`. It does **not** call `$request->isFromTrustedProxy()`, so middleware order and Octane static request state cannot flip the decision.
+
+In `trusted_proxy` mode the package accepts a valid ID forwarded by the trusted
+proxy. Configure each trusted ingress to overwrite `X-Request-Id` with its own
+ID or strip the client header before forwarding.
 
 ### Locale (landed)
 
@@ -123,7 +136,7 @@ use Qiick\HttpBasics\Locale\LocaleNegotiator;
         SetLocaleMiddleware::class,
     ]);
 
-    // API / machine doors: Accept-Language negotiation only (no cookie).
+    // API routes: Accept-Language negotiation only (no cookie).
     $middleware->api(append: [
         SetLocaleMiddleware::class,
     ]);
@@ -137,13 +150,13 @@ use Qiick\HttpBasics\Locale\LocaleNegotiator;
 app(LocaleNegotiator::class)->applyPrincipalLocale($request, $principal->locale);
 ```
 
-Default machine doors include `api` and `api/*` (so `/api` itself negotiates).
-`Vary: Accept-Language` is set whenever that header was **read** on a machine
-door, not only when it won.
+Default API routes include `api` and `api/*` (so `/api` itself negotiates).
+`Vary: Accept-Language` is set whenever that header was **read** on an API
+route, not only when it won.
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
-| `HTTP_BASICS_SUPPORTED_LOCALES` | empty → app locale + fallback | Comma-separated supported tags (case-sensitive). |
+| `HTTP_BASICS_SUPPORTED_LOCALES` | empty → app locale + fallback | Comma-separated supported locale names. Accept-Language matching ignores case and treats underscores as hyphens. |
 | `HTTP_BASICS_LOCALE_MAX_HEADER_BYTES` | `1024` | Oversize `Accept-Language` is ignored (fall through). |
 | `HTTP_BASICS_LOCALE_MAX_LANGUAGES` | `20` | Too many ranges (counted before dedupe) → treat header as absent. |
 
@@ -157,29 +170,40 @@ use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
 
 // bootstrap/app.php — prepend globally so 401/404/405/419/429/503 and
 // maintenance responses carry nosniff / Referrer / Permissions (and web XFO +
-// CSP). Machine doors stay baseline-only.
+// CSP). API routes stay baseline-only.
 $middleware->prepend(SetSecurityHeadersMiddleware::class);
 ```
 
-| Config / env | Default | Meaning |
-| --- | --- | --- |
-| `HTTP_BASICS_SECURITY_ENABLED` | `true` | Master switch. |
-| `HTTP_BASICS_CSP_MODE` | `enforce` | `enforce` / `report-only` / `off` / `both`. |
-| `HTTP_BASICS_CSP` | empty → Vite-friendly default | Full CSP override (verbatim). |
-| `HTTP_BASICS_CSP_REPORT_URI` | empty | Appended to the built/override CSP string before set. |
-| `HTTP_BASICS_CSP_PROFILE` | `vite` | `vite`, or `strict` for the ASVS 5.0 Level 2 policy (below). |
-| `HTTP_BASICS_CSP_NONCE` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. The `strict` profile turns it on by itself. |
-| `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs the nonce (`HTTP_BASICS_CSP_NONCE=true` or the `strict` profile), checked at boot. |
-| `HTTP_BASICS_HSTS_MAX_AGE` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
-| `HTTP_BASICS_BASELINE_ON_API` | `true` | Machine doors still get nosniff / Referrer / Permissions. |
+Customise security headers only in published `config/http-basics.php` or in
+application code. The package reads no environment variables for security headers.
 
-With `HTTP_BASICS_CSP_NONCE=true` the middleware takes the request's nonce from
-`CspNonceProvider` before the handler runs and hands it to `Vite::useCspNonce()`, so
+| Config key under `http-basics` | Default | Meaning |
+| --- | --- | --- |
+| `security.x_frame_options` | `DENY` | Default `X-Frame-Options` header for web responses. |
+| `security.referrer_policy` | `strict-origin-when-cross-origin` | Default `Referrer-Policy` header. |
+| `security.permissions_policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | Default `Permissions-Policy` header. A header already set on the response takes precedence. |
+| `security.csp.mode` | `enforce` | `enforce` / `report-only` / `both`. |
+| `security.csp.policy` | `null` → built policy | Full enforced CSP override. |
+| `security.csp.report_only_policy` | `null` → built policy | Full report-only CSP override. |
+| `security.csp.report_uri` | empty | Appended to the built/override CSP string before set. |
+| `security.csp.profile` | `vite` | `vite`, or `strict` for the ASVS 5.0 Level 2 policy (below). |
+| `security.csp.nonce` | `false` | Strict CSP: a per-request nonce plus `'strict-dynamic'` in the built `script-src`, no `'unsafe-eval'`. The `strict` profile turns it on by itself. |
+| `security.csp.script_hashes` | `[]` | `sha256-…` / `sha384-…` / `sha512-…` hashes of allowed inline scripts; needs the nonce (`security.csp.nonce=true` or the `strict` profile), checked at boot. |
+| `security.hsts.max_age_seconds` | `0` | HSTS only when greater than 0 and the request is HTTPS; proxy usually owns this. |
+| `security.hsts.include_subdomains` and `security.hsts.preload` | `false` | Optional HSTS directives. |
+| `security.baseline_on_api_routes` | `true` | API routes get nosniff, Referrer-Policy, Permissions-Policy and configured HSTS over HTTPS. |
+
+The default `vite` policy permits inline scripts and eval, and accepts broad
+HTTP(S) connections. Enable the nonce or the `strict` profile for CSP-based
+XSS mitigation.
+
+With `security.csp.nonce` set to `true` the middleware takes the request's nonce from
+`CspNonceProviderContract` before the handler runs and hands it to `Vite::useCspNonce()`, so
 every tag `@vite` renders carries it. Other inline scripts need the same nonce
 (`nonce="{{ Vite::cspNonce() }}"`) or a hash in `security.csp.script_hashes`.
 `'unsafe-inline'` stays in `script-src` only as the fallback for pre-CSP2 browsers,
 which ignore nonces. `style-src` keeps `'unsafe-inline'`: a style nonce would block the
-inline `style` attributes most front ends render. A full override (`HTTP_BASICS_CSP`) is
+inline `style` attributes most front ends render. A full override (`security.csp.policy`) is
 sent as written, without a nonce.
 
 Before turning the nonce on, give every inline script in your layout the nonce. The
@@ -199,13 +223,12 @@ with a nonce in a shared cache (a full-page response cache, a CDN with
 `Cache-Control: public`): every visitor would get the same nonce, and an injection that
 knows it would run.
 
-#### ASVS Level 2 policy (`HTTP_BASICS_CSP_PROFILE=strict`)
+#### ASVS Level 2 policy (`security.csp.profile` set to `strict`)
 
 The strict profile (`StrictCspPolicyBuilder`) is the Vite-friendly policy with three
-changes: the nonce is always on (whatever `HTTP_BASICS_CSP_NONCE` says); `script-src`
-holds only `'nonce-…' 'strict-dynamic'` and the configured hashes, with no
-`'unsafe-inline'`, `'unsafe-eval'` or host sources; and `base-uri 'none'` replaces
-`base-uri 'self'`. With `object-src 'none'`, `frame-ancestors 'none'` and
+changes. The nonce is always on. The `script-src` directive holds only
+`'nonce-…' 'strict-dynamic'` and the configured hashes. The profile uses
+`base-uri 'none'`. With `object-src 'none'`, `frame-ancestors 'none'` and
 `form-action 'self'` from the Vite profile, an **enforced** strict policy covers ASVS 5.0
 requirement 3.4.3. Report-only mode only previews it and does not meet the requirement.
 
@@ -220,10 +243,11 @@ What keeps working, and what needs work in the app:
   working.
 - A page that renders a `<base>` tag needs the `vite` profile.
 
-Roll it out in two steps. First set `HTTP_BASICS_CSP_MODE=report-only` (with
-`HTTP_BASICS_CSP_REPORT_URI`) and fix what the reports show, then switch to `enforce`.
+Roll it out in two steps. First set `security.csp.mode` to `report-only` in the
+published config (with `security.csp.report_uri`) and fix what the reports show,
+then set it back to `enforce`.
 
-`HTTP_BASICS_CSP` and `HTTP_BASICS_CSP_REPORT_ONLY` are refused at boot with the strict
+`security.csp.policy` and `security.csp.report_only_policy` are refused at boot with the strict
 profile, because they would replace the strict policy on every route. Under strict, the
 header(s) the mode sends (`Content-Security-Policy` for `enforce`, `-Report-Only` for
 `report-only`, both for `both`) replace one already on the response (set by the handler
@@ -232,11 +256,11 @@ left as it is. To relax one route (a third-party widget, a
 legacy page), set the attribute on that request and send the route's own policy:
 
 ```php
-use Qiick\HttpBasics\Security\CspNonceProvider;
+use Qiick\HttpBasics\Contracts\CspNonceProviderContract;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 
 $request->attributes->set(SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE, true);
-$nonce = app(CspNonceProvider::class)->nonceFor($request);
+$nonce = app(CspNonceProviderContract::class)->nonceFor($request);
 
 return response()->view('legacy.widget', ['nonce' => $nonce])
     ->header('Content-Security-Policy', "script-src 'nonce-{$nonce}' 'strict-dynamic' https://widgets.example; object-src 'none'; base-uri 'none'");
@@ -263,7 +287,7 @@ replaced. Under the `vite` profile, if the response already has **either**
 ### Idempotency (landed)
 
 ```php
-use Qiick\HttpBasics\Contracts\CredentialBucketResolver;
+use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 
 // Per route, after throttle / auth / scope / cost:
@@ -273,16 +297,18 @@ Route::post('/api/items', ...)->middleware(HandleIdempotencyMiddleware::class);
 Route::post('/api/keys', ...)->middleware(HandleIdempotencyMiddleware::class.':replayable=false');
 
 // Product bucket from server state (never request input):
-app()->bind(CredentialBucketResolver::class, MyCredentialBucketResolver::class);
+app()->bind(CredentialBucketResolverContract::class, MyCredentialBucketResolver::class);
 ```
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
 | `HTTP_BASICS_IDEMPOTENCY_STORE` | `cache` | `cache` or `database` (see `docs/reference-schema.md`). |
-| `HTTP_BASICS_IDEMPOTENCY_TTL` | `86400` | Completed record TTL from completion time, up to 24 hours. Must be greater than `lock_ttl_seconds` so the record outlives the active lock. |
-| `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL` | `60` | Must be > `max_handler_seconds`. |
-| `HTTP_BASICS_IDEMPOTENCY_KEY_FORMAT` | `uuid` | `uuid` or `sf-string`. Both read the RFC 9651 String of draft-ietf-httpapi-idempotency-key-header-09 (`"8e03…"`, quotes and `\"` / `\\` escapes removed before storage) or the same key bare; `uuid` then requires a UUID. |
-| `HTTP_BASICS_IDEMPOTENCY_ANON_ENABLED` | `false` | Public writes via HMAC bucket (`ip`, `user_agent`, `route`). |
+| `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS` | `86400` | Completed record TTL from completion time, up to 24 hours. Must be greater than `lock_ttl_seconds` so the record outlives the active lock. |
+| `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS` | `60` | Must be positive and greater than `max_handler_seconds`. Sets `Retry-After` on 409 conflicts. |
+| `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS` | `55` | Positive handler budget. A route override must be below the lock TTL and at most the stale window. |
+| `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS` | `60` | Positive window before an in-flight claim can be recovered. Must cover the handler budget. Sets `Retry-After` on 503 responses. |
+| `idempotency.key_format` | `uuid` | `uuid` or `sf-string`. Both read the RFC 9651 String of draft-ietf-httpapi-idempotency-key-header-09 (`"8e03…"`, quotes and `\"` / `\\` escapes removed before storage) or the same key bare; `uuid` then requires a UUID. |
+| `idempotency.anonymous.enabled` | `false` | Public writes via HMAC bucket (`ip`, `user_agent`, `route`). |
 | `HTTP_BASICS_IDEMPOTENCY_ANON_SECRET` | — | Required ≥32 bytes when anon is enabled. |
 
 Refusals use fleet JSON (`message` + `error`): `idempotency_key_required`,
@@ -296,23 +322,28 @@ A key is stored per bucket, not per route: the record is identified by
 path live in the fingerprint. Reusing a key on another route therefore answers
 `idempotency_payload_mismatch` (or 409 while the first is in flight); it never
 replays another route's response. Clients should send a fresh key per operation.
+For organisation-scoped writes, set `HandleIdempotencyMiddleware::ORGANISATION_ID_ATTRIBUTE`
+to the immutable organisation UUID resolved from trusted server state. Both
+stores incorporate that UUID in the bucket, so retries replay only within
+the same organisation.
 
-A custom `IdempotencyStore` receives an `IdempotencyContext` with every claim: the
+A custom `IdempotencyStoreContract` receives an `IdempotencyContextData` with every claim: the
 key format, the fingerprint version, the request id, and room for a trace id, a
 credential public id and namespaced metadata. The database store writes them to the
 record (see `docs/reference-schema.md`). The cache store keeps only what a replay needs
 and drops the rest, so an audit trail of idempotent operations (who, which request,
 which trace) requires `HTTP_BASICS_IDEMPOTENCY_STORE=database`.
 
-When the response cannot be stored, the store seals the key so a retry gets
-`idempotency_not_replayable` instead of running the handler again. If the record
-itself cannot be written either (a database outage, a cache item too large), a
-separate `:sealed` cache entry carries the seal; only when that write fails too does
-the request end with a 503 whose key can run again once it goes stale.
+Successful 2xx and redirect responses keep their claim even when the response
+contains a denied header, a stream, a binary body or more than the response
+size limit. Routes marked `replayable=false` require the same claim and never
+persist or replay the response payload. Use them for secret-issuing routes.
+Retries of a sealed claim receive `409 idempotency_not_replayable`. If completing
+or sealing the record fails, the store attempts a separate `:sealed` cache marker.
 
-**Handlers must be atomic.** A 5xx, a 429 or an exception frees the key, so a retry
-runs the handler again. That is only safe when a failing handler leaves nothing
-behind: wrap its writes in one database transaction, make no external call (payment,
+**Handlers must be atomic.** Exceptions, 429, 5xx and other unstorable
+responses outside 2xx/3xx release the claim. A retry can safely run the handler
+again only if a failing handler leaves nothing behind: wrap its writes in one database transaction, make no external call (payment,
 email, webhook) before the point where it can still fail, or make those calls
 idempotent themselves (pass the same key downstream). A handler that writes or calls
 out and then throws will run twice.
@@ -336,16 +367,23 @@ pruning succeeds. If the product owns the schedule, set
 more recently than the specified number of hours. `model:prune` against
 `Qiick\HttpBasics\Idempotency\IdempotencyRecord` can also prune expired records.
 
-On machine doors the fingerprint includes the locale the response is served in, so
+On API routes the fingerprint includes the locale the response is served in, so
 a retry that negotiates to the same locale replays (`it-CH,it;q=0.9` and `it`; an
 unsupported `fr`, no header and `en` when `en` is the default). The database store
 treats an `expires_at` it cannot read as never expiring, so such a row keeps
 answering instead of letting the handler run again.
 
-The fingerprint includes the media type in lower case with parameters removed.
+The JSON fingerprint includes the lowercased media type without parameters.
 JSON and JSON Merge Patch represent distinct operations. A known limit of
 `JSON_BIGINT_AS_STRING` is that a JSON integer outside the native integer range
 and a JSON string containing the same digits have the same fingerprint.
+
+`idempotency.methods` accepts a non-empty list of method tokens, compared
+case-insensitively. A keyed path over 2,048 characters receives HTTP 414 before
+the middleware claims a key. With `idempotency.require_json = false`, retries
+must match the submitted body and parsed form fields. For parsed multipart POST
+requests, the fingerprint incorporates uploaded file names, MIME types and
+content digests and ignores the transport boundary.
 
 ### Personal data erasure
 
@@ -364,18 +402,24 @@ $report = app(HttpBasicsEraser::class)->erase(
 );
 ```
 
-Run idempotency after authentication so the database adapter can record the user's
-key. For a principal or API key, set the trusted request attribute
+Run idempotency after authentication. The database adapter records the auth
+identifier for the exact canonical user model from
+`http-basics.idempotency.database.subject_model`, defaulting to
+`auth.providers.users.model`. Set it explicitly for a custom user provider.
+Other principal classes use the trusted credential public ID for attribution. For a principal or API key, set the trusted request attribute
 `HandleIdempotencyMiddleware::CREDENTIAL_PUBLIC_ID_ATTRIBUTE` to its UUID. An
 invalid value raises `InvalidArgumentException` before the store is called. Set
 `HandleIdempotencyMiddleware::ORGANISATION_ID_ATTRIBUTE` from trusted server state
-for organisation-scoped requests, and pass the same organisation key to
+for organisation-scoped requests, and pass the same immutable organisation UUID to
 `erase(organisationId: ...)`. Direct adapter callers supply these values through
-`IdempotencyContext`. Supply an organisation UUID for both capture and scoped
+`IdempotencyContextData`. Supply an organisation UUID for both capture and scoped
 erasure. Both boundaries normalize it to lowercase.
 
-`DELETE` removes matching records. `ANONYMISE` leaves detached rows without replay
-payloads or identifiers and preserves their expiration times. A `dryRun: true`
+`DELETE` and `ANONYMISE` both remove every personal value and leave a detached
+tombstone until the record's expiration time, so a retry of an erased key is refused
+instead of run again; prune deletes it after expiry. The tombstone is an HMAC keyed
+with `APP_KEY` (old keys in `APP_PREVIOUS_KEYS` still match), and erasure requires it
+([docs/stored-formats.md](docs/stored-formats.md)). A `dryRun: true`
 predicts the counts. Real runs forget matching database fallback seals and dispatch
 `SubjectErasedEvent` after commit. The default cache adapter defers the event when
 the caller has a transaction on Laravel's default connection. The user's own row
@@ -411,17 +455,110 @@ after existing keys have expired.
 | Wildcard TrustProxies (`*` / `**`) | Common on Cloud/Forge/Vapor. Client ids are **not** trusted under `*` unless `trust_wildcard_proxies=true` (default false). |
 | Outbound leak | Allowlist decides at send time from the real URI; cross-host/port redirects strip `X-Request-Id`; caller-supplied header wins (no duplicate). |
 | Cross-credential replay | Server-side credential bucket + owner lease; unique `(bucket, key_hash)`; never a request-controlled bucket. |
-| Anonymous bucket | Best-effort de-duplication, **not** an identity boundary; HMAC secret rotatable (rotation invalidates anon records); depends on TrustProxies. |
+| Digest change | `key_hash` and fingerprints name their version and algorithm (`v2:sha256:…`); a form this release cannot read is never replayed nor re-run, and an erased key keeps a tombstone until it expires ([docs/stored-formats.md](docs/stored-formats.md)). |
+| Anonymous bucket | Best-effort de-duplication, **not** an identity boundary; HMAC secret rotatable with an expiry drain (rotation invalidates anon records, see [docs/stored-formats.md](docs/stored-formats.md)); depends on TrustProxies. |
 | Secret replay | Route `replayable=false` + header deny-list + text/JSON only; API-key issuance must be non-replayable. |
 | Retry storms / double execution | 409 while lock held; lease-conditional complete. A cache store that evicts or loses the in-progress marker or the `:sealed` entry (an LRU cache under memory pressure, a restart without persistence) lets a retry run the handler again: use a shared, persistent cache (Redis with persistence and no eviction of these keys) or the database store for idempotency. Config requires `max_handler_seconds` **strictly less than** store `lock_ttl_seconds` so a route cannot claim a handler budget that outlives the lock. Soft overrun remains possible: `max_handler_seconds` is checked **after** `$next` returns, so a hung or wall-clock-skewed handler can still hold the request past lock expiry; once the lock and `stale_after` elapse, another worker may claim `New` (crash-recovery takeover by design). Bound handlers and keep lock TTL above real p99 latency. |
-| Cache poisoning | `Vary: Accept-Language` whenever Accept-Language was read on a machine door; authenticated responses documented `Cache-Control: private`. |
+| Cache poisoning | `Vary: Accept-Language` whenever Accept-Language was read on an API route; authenticated responses documented `Cache-Control: private`. |
 | Proxy trust | Same configured proxies as TrustProxies, evaluated independently of middleware order / request static state. |
+
+## API response headers (opt-in)
+
+Three helpers for REST APIs. Nothing is registered globally: a product adds them
+to the routes that need them.
+
+### Deprecation and Sunset
+
+`SetDeprecationHeadersMiddleware` tells clients a route is going away before it
+does. Every response of the route (errors included) gets `Deprecation: @<unix>`
+(RFC 9745 §2), plus `Sunset: <HTTP-date>` (RFC 8594 §3) and
+`Link: <url>; rel="deprecation"` (RFC 9745 §3) when given. The `Link` value is
+appended, so other links survive.
+
+```php
+use Qiick\HttpBasics\Http\SetDeprecationHeadersMiddleware;
+
+Route::middleware(SetDeprecationHeadersMiddleware::using(
+    deprecatedAt: new DateTimeImmutable('2026-11-20T00:00:00Z'),
+    sunsetAt: new DateTimeImmutable('2027-11-20T00:00:00Z'),
+    documentationUrl: 'https://docs.example.com/upgrade#v2',
+))->group(base_path('routes/api_v1.php'));
+```
+
+`using()` throws when the sunset is earlier than the deprecation (RFC 9745 §4) or
+the URL is not an absolute `http(s)` URL. The fleet rule is at least six months
+between the two.
+
+### Pagination `Link`
+
+`PaginationLinkHeaderBuilder` mirrors a paginator's pages into an RFC 8288 `Link`
+header: `first`, `prev`, `next` and `last` for `paginate()`, no `last` for
+`simplePaginate()`, only `prev` and `next` for `cursorPaginate()`. Relations
+without a page are left out. The JSON body keeps its `links` and `meta`.
+
+Each target is rebuilt on the trusted origin you pass (`config('app.url')`; only
+its scheme, host and port are used), never on the request's `Host`. Its query keeps
+the page or cursor parameter and only the parameters you allow. List your filter
+and sort keys, never `withQueryString()` alone: that copies every incoming
+parameter, including signatures and tokens.
+
+```php
+use Qiick\HttpBasics\Http\PaginationLinkHeaderBuilder;
+
+$users = User::query()->paginate(25)->appends($request->only(['sort', 'filter']));
+
+return PaginationLinkHeaderBuilder::addTo(
+    UserResource::collection($users)->response(),
+    $users,
+    config('app.url'),
+    ['sort', 'filter'],
+);
+```
+
+### Rate limit fields
+
+`ThrottleRequestsWithRateLimitHeadersMiddleware` extends Laravel's
+`ThrottleRequests`: limits, named limiters and keys work unchanged. On top of
+Laravel's headers it sends `RateLimit-Policy` and `RateLimit` in the Structured
+Field form of draft-ietf-httpapi-ratelimit-headers-12, on successful responses and
+on the 429 (where `Retry-After` stays). Redirects get neither (draft §5).
+
+```http
+RateLimit-Policy: "api";q=60;w=60
+RateLimit: "api";a=59;w=60
+```
+
+`q` is the limit, the policy `w` the decay in seconds, `a` the attempts left and the
+`RateLimit` `w` the seconds until the window resets. Each limit a named limiter
+returns is one policy, named after the limiter (`api`, then `api-2`, …), or
+`default` for `throttle:60,1`. The limit key (user id, IP address) and the draft's
+`pk` partition key are never sent.
+
+Nested throttles (a group limiter and a route limiter) keep each other's items; a
+repeated identifier gets the next free suffix. A fractional decay
+(`throttle:5,0.125`) sends no policy `w`, and a quota beyond 15 digits is not
+advertised. These fields are optional: when the limiter's cache cannot be read
+after Laravel decided the request, the response goes out without them.
+
+Use it as the `throttle` alias, in `bootstrap/app.php`:
+
+```php
+->withMiddleware(function (Middleware $middleware): void {
+    $middleware->alias(['throttle' => ThrottleRequestsWithRateLimitHeadersMiddleware::class]);
+})
+```
+
+`X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` are
+deprecated: they are still sent in 1.0 and removed in 1.1 (an announced exception
+to the major-only removal rule, see [the public API](docs/public-api.md#wire-formats)).
+`Retry-After` stays. Products that use `ThrottleRequestsWithRedis` keep it until
+they switch; this middleware works with any cache store.
 
 ## CORS (fleet)
 
 Use Laravel's `HandleCors` (Fruitcake). Prepend
 `Qiick\HttpBasics\Cors\ConfigureCorsMiddleware` so a product
-`AllowedOriginsResolver` can overwrite `cors.allowed_origins` per request
+`AllowedOriginsResolverContract` can overwrite `cors.allowed_origins` per request
 (externa's pattern). With `supports_credentials` true, the provider refuses to
 boot on any origin containing `*`, any `allowed_origins_patterns` entry, and
 `*` in `allowed_headers` or `exposed_headers`. That includes subdomain
@@ -440,17 +577,17 @@ the next request. Octane provides additional isolation through its per-request c
 sandbox. Concurrent requests in one process require an isolated configuration per request.
 
 Merge `CorsHeaderCatalog::exposedHeaders()` / `allowedRequestHeaders()` into
-`config/cors.php`. Catalog includes `X-Request-Id`, `X-RateLimit-*`,
+`config/cors.php`. Catalog includes `X-Request-Id`, `RateLimit`, `RateLimit-Policy`, `X-RateLimit-*`,
 `Retry-After`, `Deprecation`, `Sunset`, `Content-Language`, `Vary`, `Link`,
 `Location`, and `Idempotent-Replayed`. Origin enforcement with API keys stays
 in the product.
 
 ## Uploads (floor)
 
-`Qiick\HttpBasics\Uploads\UploadValidator` (or the `SafeUpload` rule) checks an
+`Qiick\HttpBasics\Uploads\UploadValidator` (or the `SafeUploadRule` rule) checks an
 upload against `http-basics.uploads.contexts.<context>`: the hard floor on every
 filename suffix and on the sniffed MIME, the extension and MIME allowlists,
-`max_bytes`, magic bytes, the archive budget, and the bound `MalwareScanner`.
+`max_bytes`, magic bytes, the archive budget, and the bound `MalwareScannerContract`.
 The storage name is a random id plus an extension chosen from the sniffed MIME,
 never the client suffix.
 
@@ -533,8 +670,8 @@ composer analyse   # PHPStan level max
 ```
 
 No `composer.lock` is committed (library). CI resolves with `--prefer-lowest` and
-stable across PHP 8.3/8.4/8.5 × Laravel 12/13. Mutation targets from the design
-run with `pest --mutate` (per-class MSI ≥ 95%).
+stable across PHP 8.4/8.5 × Laravel 12/13. Every changed source class
+runs through `pest --mutate` (per-class MSI ≥ 95%).
 
 ## Public API
 
@@ -548,6 +685,9 @@ See the [public API deprecation policy](docs/public-api.md#deprecation-policy)
 for notice periods, release rules, and upgrade guidance.
 
 ## Security
+
+See the [security checklist](./docs/security-checklist.md) for test coverage
+and the [dependency register](./docs/dependencies.md) for runtime requirements.
 
 Private vulnerability reporting: see [SECURITY.md](./SECURITY.md).
 

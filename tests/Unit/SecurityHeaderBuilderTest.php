@@ -3,28 +3,28 @@
 declare(strict_types=1);
 
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Security\CspMode;
-use Qiick\HttpBasics\Security\CspPolicyBuilder;
+use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
+use Qiick\HttpBasics\Security\CspModeEnum;
 use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
-use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
+use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
 use Symfony\Component\HttpFoundation\Response;
 
-it('preserves the default machine doors and honors an explicitly empty list', function (): void {
-    expect((new SecurityHeadersPolicy)->machineDoorPatterns)->toBe(['api/*', 'mcp', 'mcp/*'])
-        ->and((new SecurityHeadersPolicy(machineDoorPatterns: []))->machineDoorPatterns)->toBe([]);
+it('preserves the default API routes and honors an explicitly empty list', function (): void {
+    expect((new SecurityHeadersPolicyData)->apiRoutePatterns)->toBe(['api', 'api/*', 'mcp', 'mcp/*'])
+        ->and((new SecurityHeadersPolicyData(apiRoutePatterns: []))->apiRoutePatterns)->toBe([]);
 });
 
 it('leaves HSTS and its extra flags off by default', function (): void {
-    $policy = new SecurityHeadersPolicy;
+    $policy = new SecurityHeadersPolicyData;
 
-    expect($policy->hstsMaxAge)->toBe(0)
-        ->and($policy->hstsIncludeSubdomains)->toBeFalse()
-        ->and($policy->hstsPreload)->toBeFalse();
+    expect($policy->hstsMaxAgeSeconds)->toBe(0)
+        ->and($policy->shouldIncludeHstsSubdomains)->toBeFalse()
+        ->and($policy->shouldPreloadHsts)->toBeFalse();
 });
 
-function makeSecurityBuilder(?CspPolicyBuilder $csp = null): SecurityHeaderBuilder
+function makeSecurityBuilder(?CspPolicyBuilderContract $csp = null): SecurityHeaderBuilder
 {
-    $csp ??= new class implements CspPolicyBuilder
+    $csp ??= new class implements CspPolicyBuilderContract
     {
         public function build(Request $request): string
         {
@@ -35,32 +35,23 @@ function makeSecurityBuilder(?CspPolicyBuilder $csp = null): SecurityHeaderBuild
     return new SecurityHeaderBuilder($csp);
 }
 
-function makeSecurityPolicy(array $overrides = []): SecurityHeadersPolicy
+function makeSecurityPolicy(array $overrides = []): SecurityHeadersPolicyData
 {
-    return new SecurityHeadersPolicy(...array_merge([
-        'enabled' => true,
+    return new SecurityHeadersPolicyData(...array_merge([
         'xFrameOptions' => 'DENY',
         'referrerPolicy' => 'strict-origin-when-cross-origin',
         'permissionsPolicy' => 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
-        'cspMode' => CspMode::Enforce,
+        'cspMode' => CspModeEnum::Enforce,
         'csp' => null,
         'cspReportOnly' => null,
         'cspReportUri' => null,
-        'hstsMaxAge' => 0,
-        'hstsIncludeSubdomains' => false,
-        'hstsPreload' => false,
-        'baselineOnMachineDoors' => true,
-        'machineDoorPatterns' => ['api/*', 'mcp', 'mcp/*'],
+        'hstsMaxAgeSeconds' => 0,
+        'shouldIncludeHstsSubdomains' => false,
+        'shouldPreloadHsts' => false,
+        'shouldApplyBaselineOnApiRoutes' => true,
+        'apiRoutePatterns' => ['api/*', 'mcp', 'mcp/*'],
     ], $overrides));
 }
-
-it('returns no headers when security is disabled', function (): void {
-    $builder = makeSecurityBuilder();
-    $request = Request::create('/dashboard', 'GET');
-    $response = new Response('ok');
-
-    expect($builder->forResponse($request, $response, makeSecurityPolicy(['enabled' => false])))->toBe([]);
-});
 
 it('sets the full web header set including CSP in enforce mode', function (): void {
     $builder = makeSecurityBuilder();
@@ -89,7 +80,7 @@ it('emits report-only CSP and not enforce when mode is report-only', function ()
     $response = new Response('ok');
 
     $headers = $builder->forResponse($request, $response, makeSecurityPolicy([
-        'cspMode' => CspMode::ReportOnly,
+        'cspMode' => CspModeEnum::ReportOnly,
     ]));
 
     expect($headers)->toHaveKey('Content-Security-Policy-Report-Only')
@@ -102,27 +93,13 @@ it('emits both CSP headers when mode is both', function (): void {
     $response = new Response('ok');
 
     $headers = $builder->forResponse($request, $response, makeSecurityPolicy([
-        'cspMode' => CspMode::Both,
+        'cspMode' => CspModeEnum::Both,
         'csp' => "default-src 'self'",
         'cspReportOnly' => "default-src 'none'",
     ]));
 
     expect($headers['Content-Security-Policy'])->toBe("default-src 'self'")
         ->and($headers['Content-Security-Policy-Report-Only'])->toBe("default-src 'none'");
-});
-
-it('skips CSP headers when mode is off', function (): void {
-    $builder = makeSecurityBuilder();
-    $request = Request::create('/dashboard', 'GET');
-    $response = new Response('ok');
-
-    $headers = $builder->forResponse($request, $response, makeSecurityPolicy([
-        'cspMode' => CspMode::Off,
-    ]));
-
-    expect($headers)->not->toHaveKey('Content-Security-Policy')
-        ->and($headers)->not->toHaveKey('Content-Security-Policy-Report-Only')
-        ->and($headers)->toHaveKey('X-Frame-Options');
 });
 
 it('never clobbers an existing HSTS header', function (): void {
@@ -133,7 +110,7 @@ it('never clobbers an existing HSTS header', function (): void {
     $response->headers->set('Strict-Transport-Security', 'max-age=1');
 
     $headers = $builder->forResponse($request, $response, makeSecurityPolicy([
-        'hstsMaxAge' => 31536000,
+        'hstsMaxAgeSeconds' => 31536000,
     ]));
 
     expect($headers)->not->toHaveKey('Strict-Transport-Security');
@@ -145,7 +122,7 @@ it('adds no CSP of either kind when Content-Security-Policy is already present',
     $response->headers->set('Content-Security-Policy', "default-src 'none'");
 
     $headers = $builder->forResponse(Request::create('/dashboard', 'GET'), $response, makeSecurityPolicy([
-        'cspMode' => CspMode::Both,
+        'cspMode' => CspModeEnum::Both,
         'csp' => "default-src 'self'",
         'cspReportOnly' => "default-src 'none'",
     ]));
@@ -160,7 +137,7 @@ it('adds no CSP of either kind when Content-Security-Policy-Report-Only is alrea
     $response->headers->set('Content-Security-Policy-Report-Only', "default-src 'none'");
 
     $headers = $builder->forResponse(Request::create('/dashboard', 'GET'), $response, makeSecurityPolicy([
-        'cspMode' => CspMode::Both,
+        'cspMode' => CspModeEnum::Both,
         'csp' => "default-src 'self'",
         'cspReportOnly' => "default-src 'none'",
     ]));
@@ -199,12 +176,12 @@ it('appends report-uri onto the built or override CSP string before set', functi
     expect($headers['Content-Security-Policy'])->toBe("default-src 'self'; report-uri https://example.test/csp");
 });
 
-it('sets HSTS only on secure requests when max_age is positive', function (): void {
+it('sets HSTS only on secure requests when max_age_seconds is positive', function (): void {
     $builder = makeSecurityBuilder();
     $policy = makeSecurityPolicy([
-        'hstsMaxAge' => 31536000,
-        'hstsIncludeSubdomains' => true,
-        'hstsPreload' => true,
+        'hstsMaxAgeSeconds' => 31536000,
+        'shouldIncludeHstsSubdomains' => true,
+        'shouldPreloadHsts' => true,
     ]);
 
     $insecure = Request::create('http://example.test/dashboard', 'GET');
@@ -224,7 +201,7 @@ it('omits HSTS flag tokens when they are not configured', function (): void {
     $secure->server->set('HTTPS', 'on');
 
     $headers = $builder->forResponse($secure, new Response('ok'), makeSecurityPolicy([
-        'hstsMaxAge' => 60,
+        'hstsMaxAgeSeconds' => 60,
     ]));
 
     expect($headers['Strict-Transport-Security'])->toBe('max-age=60')
@@ -232,7 +209,7 @@ it('omits HSTS flag tokens when they are not configured', function (): void {
         ->and($headers['Strict-Transport-Security'])->not->toContain('preload');
 });
 
-it('applies baseline only on machine doors when enabled', function (): void {
+it('applies baseline only on API routes when enabled', function (): void {
     $builder = makeSecurityBuilder();
     $request = Request::create('/api/items', 'GET');
     $response = new Response('{"ok":true}');
@@ -248,12 +225,12 @@ it('applies baseline only on machine doors when enabled', function (): void {
         ->and($headers)->not->toHaveKey('Content-Security-Policy');
 });
 
-it('skips machine doors entirely when baseline_on_machine_doors is false', function (): void {
+it('skips API routes entirely when baseline_on_api_routes is false', function (): void {
     $builder = makeSecurityBuilder();
     $request = Request::create('/api/items', 'GET');
 
     expect($builder->forResponse($request, new Response('ok'), makeSecurityPolicy([
-        'baselineOnMachineDoors' => false,
+        'shouldApplyBaselineOnApiRoutes' => false,
     ])))->toBe([]);
 });
 
@@ -273,42 +250,42 @@ it('falls back to the built CSP for report-only when report_only_policy is empty
     $request = Request::create('/dashboard', 'GET');
 
     $headers = $builder->forResponse($request, new Response('ok'), makeSecurityPolicy([
-        'cspMode' => CspMode::ReportOnly,
+        'cspMode' => CspModeEnum::ReportOnly,
         'cspReportOnly' => null,
     ]));
 
     expect($headers['Content-Security-Policy-Report-Only'])->toContain("frame-ancestors 'none'");
 });
 
-it('treats empty machine door patterns as web', function (): void {
+it('treats empty API route patterns as web', function (): void {
     $builder = makeSecurityBuilder();
     $request = Request::create('/api/items', 'GET');
 
     $headers = $builder->forResponse($request, new Response('ok'), makeSecurityPolicy([
-        'machineDoorPatterns' => [],
+        'apiRoutePatterns' => [],
     ]));
 
     expect($headers)->toHaveKey('Content-Security-Policy')
         ->and($headers)->toHaveKey('X-Frame-Options');
 });
 
-it('does not emit HSTS when max_age is zero even on https', function (): void {
+it('does not emit HSTS when max_age_seconds is zero even on https', function (): void {
     $builder = makeSecurityBuilder();
     $secure = Request::create('https://example.test/dashboard', 'GET');
     $secure->server->set('HTTPS', 'on');
 
     expect($builder->forResponse($secure, new Response('ok'), makeSecurityPolicy([
-        'hstsMaxAge' => 0,
+        'hstsMaxAgeSeconds' => 0,
     ])))->not->toHaveKey('Strict-Transport-Security');
 });
 
-it('emits HSTS when max_age is exactly one on https', function (): void {
+it('emits HSTS when max_age_seconds is exactly one on https', function (): void {
     $builder = makeSecurityBuilder();
     $secure = Request::create('https://example.test/dashboard', 'GET');
     $secure->server->set('HTTPS', 'on');
 
     $headers = $builder->forResponse($secure, new Response('ok'), makeSecurityPolicy([
-        'hstsMaxAge' => 1,
+        'hstsMaxAgeSeconds' => 1,
     ]));
 
     expect($headers['Strict-Transport-Security'])->toBe('max-age=1');
@@ -317,7 +294,7 @@ it('emits HSTS when max_age is exactly one on https', function (): void {
 it('trims a whitespace-only report-only policy and falls back to the builder', function (): void {
     $builder = makeSecurityBuilder();
     $headers = $builder->forResponse(Request::create('/dashboard', 'GET'), new Response('ok'), makeSecurityPolicy([
-        'cspMode' => CspMode::ReportOnly,
+        'cspMode' => CspModeEnum::ReportOnly,
         'cspReportOnly' => '   ',
     ]));
 
@@ -345,7 +322,7 @@ it('trims a padded CSP override before set', function (): void {
 it('trims a padded report-only override before set', function (): void {
     $builder = makeSecurityBuilder();
     $headers = $builder->forResponse(Request::create('/dashboard', 'GET'), new Response('ok'), makeSecurityPolicy([
-        'cspMode' => CspMode::ReportOnly,
+        'cspMode' => CspModeEnum::ReportOnly,
         'cspReportOnly' => "  default-src 'none'  ",
     ]));
 

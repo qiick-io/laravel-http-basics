@@ -8,6 +8,162 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Root `llms.txt` and a README "what / who / not for" section so agents, GitHub and Packagist share one description.
+
+### Upgrade notes
+
+- The create migration changed before the first release candidate. Drain idempotent
+  writes for the configured retention window, recreate the beta
+  `idempotency_records` table on its configured connection, and run
+  `php artisan http-basics:check`. Deploy all instances together. Follow the
+  [beta table reset instructions](./UPGRADING.md#upgrading-from-a-beta).
+- Update imports, upload digest fields and the shared `api_routes` setting as
+  listed in [the contract upgrade notes](./UPGRADING.md#pre-rc-contract-changes).
+
+- Customise security headers only in published `config/http-basics.php` or in
+  application code. Replace older published `env()` calls with literal settings
+  and remove the former variables. See the [config upgrade steps](./UPGRADING.md#security-headers-are-configured-in-code).
+
+### Deprecated
+
+- The `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers
+  that `ThrottleRequestsWithRateLimitHeadersMiddleware` still sends. They are
+  removed in the first minor release after 1.0.0 (they are outside the frozen wire
+  formats); read `RateLimit` and `RateLimit-Policy` instead. `Retry-After` stays.
+
+### Security
+
+- The security headers can no longer be switched off. `HTTP_BASICS_SECURITY_ENABLED`,
+  `http-basics.security.enabled` and `SecurityHeadersPolicyData::$isEnabled` are
+  removed, so `SetSecurityHeadersMiddleware` always sends its headers. Products tune
+  the policy values in config instead.
+- The package reads no environment variables for security headers, including
+  CSP, HSTS, frame options, referrer policy and permissions policy. It defaults
+  to enforced CSP and API baseline headers.
+- Upload policy config rejects mistyped limits and allowlists at boot, and accepts
+  integer strings for limits. The Eloquent idempotency record guards its fields
+  against mass assignment. Request ID proxy detection refuses trust if the
+  expected Laravel middleware properties are unavailable.
+- Database idempotency refuses live rows using unknown schema versions or body
+  encodings. An indexed generated format guard keeps new claims from scanning
+  the bucket. Stored digests carry their tags without redundant algorithm columns.
+- Only the configured user model can supply the user identifier used for export
+  and erasure. Claims, locks and replay include the trusted organisation UUID.
+- Successful responses that cannot be replayed and successful responses from
+  `replayable=false` routes seal their keys without saving the response payload.
+- Configured HSTS also applies to HTTPS API responses with baseline headers enabled.
+
+- Idempotency `key_hash` and request fingerprints name their version and algorithm
+  (`v2:sha256:<hex>`) in `varchar(255)` columns (as is `bucket`), so a later digest
+  needs no migration. A row or fingerprint in a form this release cannot read fails
+  closed: a live unreadable row blocks new claims in its bucket until it expires, and
+  an unknown fingerprint tag is never replayed nor taken over, also while in progress.
+  Erasure keeps a non-personal tombstone, an HMAC keyed with `APP_KEY`, until expiry,
+  so an erased key is refused instead of run again. A takeover is conditional on the
+  row it read, so it never revives a tombstone or a newer claim, and an unreadable
+  fingerprint passed in is never written. The cache namespace, the oversized-bucket form and the
+  anonymous HMAC bucket are pinned (`docs/stored-formats.md`). Deploy every instance
+  at once; no rollback across this release.
+
+### Fixed
+
+- Preserve the idempotency migration basename across publication, including
+  forced republishing.
+- Include form fields and uploads in non-JSON replay identity, recognise
+  idempotency methods regardless of configuration case, and return HTTP 414 for
+  keyed paths that exceed the database column.
+- Match Accept-Language case-insensitively, emit hyphenated language tags and
+  translate idempotency refusals using the negotiated locale.
+
+### Changed
+
+- Require PHP 8.4 or later.
+- Freeze the 1.0 export shape with ISO 8601 UTC timestamps and JSON objects for
+  metadata. Move request ID trust, error response format and idempotency
+  behaviour switches to published config.
+
+- Naming, before 1.0 (no behaviour change). Every interface now uses the
+  `Contract` suffix: `CredentialBucketResolver`,
+  `DefaultLocaleResolver`, `ErrorRenderer`, `IdGenerator`,
+  `IdempotencyStore`, `SupportedLocales`, `TrustedProxyDetector`,
+  `AllowedOriginsResolver`, `ErrorCodeResolver`, `ExceptionRespondBinder`,
+  `ProblemInstanceResolver`, `CspNonceProvider`, `CspPolicyBuilder`,
+  `MalwareScanner`, `UploadPolicy` and `UploadPolicyResolver` gain
+  `Contract`. Every enum uses the `Enum` suffix: `ClaimOutcome`, `CspMode`,
+  `ErrorCode`, `IdempotencyKeyFormat`, `LocaleSource`, `MismatchMode`,
+  `RequestIdAcceptFrom`, `RequestIdSource` and `ScanResult`.
+- Plain names: `ErrorCodeAugmentor` → `ErrorCodeAugmenter`,
+  `MachineDoorClassifier` → `ApiRouteClassifier`, `MachineDoorJson` →
+  `ApiRouteJson`, and `FleetErrorRenderer` → `JsonErrorRenderer`. "Machine
+  door" is now called an API route in code and docs. The public method
+  `MachineDoorClassifier::isMachineDoor()` → `ApiRouteClassifier::isApiRoute()`,
+  and named classifier arguments `$doors` / `$machineDoors` → `$apiRoutes` on
+  `LocaleNegotiator`, `HandleIdempotencyMiddleware` and
+  `ExceptionErrorCodeAugmenter`. See [UPGRADING.md](./UPGRADING.md).
+- `SecurityHeadersPolicy` properties: `$enabled` → `$isEnabled`,
+  `$cspNonce` → `$shouldIssueCspNonce`, `$hstsIncludeSubdomains` →
+  `$shouldIncludeHstsSubdomains`, `$hstsPreload` → `$shouldPreloadHsts`,
+  `$baselineOnMachineDoors` → `$shouldApplyBaselineOnApiRoutes`,
+  `$hstsMaxAge` → `$hstsMaxAgeSeconds`, and `$machineDoorPatterns` →
+  `$apiRoutePatterns`. Middleware booleans now read as intent:
+  `HandleIdempotencyMiddleware` constructor arguments `$anonymousEnabled` →
+  `$isAnonymousEnabled` and `$requireJson` → `$shouldRequireJson`, and
+  `ConfigTrustedProxyDetector` `$trustWildcardProxies` →
+  `$shouldTrustWildcardProxies`. Private helper arguments also use
+  `should…`, including `$shouldSupportCredentials` and `$shouldCallerWin`.
+- Config keys: `locale.machine_doors` → `locale.api_routes`,
+  `security.baseline_on_machine_doors` → `security.baseline_on_api_routes`,
+  and `security.hsts.max_age` → `security.hsts.max_age_seconds`. Environment variables: `HTTP_BASICS_BASELINE_ON_API` →
+  `HTTP_BASICS_BASELINE_ON_API_ROUTES`, `HTTP_BASICS_HSTS_MAX_AGE` →
+  `HTTP_BASICS_HSTS_MAX_AGE_SECONDS`, `HTTP_BASICS_IDEMPOTENCY_TTL` →
+  `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS`, `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL` →
+  `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS`,
+  `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER` →
+  `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS`, and
+  `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER` →
+  `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS`. The previous names are no
+  longer read. See [UPGRADING.md](./UPGRADING.md).
+- `http-basics.idempotency.database.table` and `HTTP_BASICS_IDEMPOTENCY_TABLE`
+  are removed; the fixed table is `idempotency_records`.
+- Removed the beta aliases: every renamed class, interface and enum name,
+  `ApiRouteClassifier::isMachineDoor()` and
+  `IdempotencyRejection::idempotencyErrorCode()`. Container bindings under a
+  previous name are no longer used.
+- Froze the idempotency schema in the `create_` migration: every date column is
+  `dateTime` with no database default, `created_at` and `updated_at` are NOT NULL,
+  `organisation_id` is indexed, `request_id` remains `string(128)`, and
+  MySQL/MariaDB keep NO PAD binary collations. Products that published the old
+  migration must recreate the table before 1.0; see [UPGRADING.md](./UPGRADING.md).
+- The fleet migration switch is now `http-basics.migrations.load`
+  (`HTTP_BASICS_MIGRATIONS_LOAD`). Unset, the package migration loads during
+  `migrate` only for the database idempotency store (F3); `true` or `false`
+  overrides that, and a product that publishes it must turn loading off.
+- Readability: the service provider's `register()` is split per feature, the
+  long idempotency, upload and erasure methods are split into named
+  helpers, and ZIP record sizes are named constants. `pint.json` now enforces a
+  blank line before control-flow statements.
+
+### Added
+
+- `Qiick\HttpBasics\Http\SetDeprecationHeadersMiddleware` marks a route as
+  deprecated with `Deprecation` (RFC 9745), an optional `Sunset` (RFC 8594) and an
+  optional `Link rel="deprecation"`.
+- `Qiick\HttpBasics\Http\PaginationLinkHeaderBuilder` builds an RFC 8288 `Link`
+  header (`first`, `prev`, `next`, `last`) from a Laravel paginator, on the trusted
+  origin the product passes and with only the query parameters it allows.
+- `Qiick\HttpBasics\Http\ThrottleRequestsWithRateLimitHeadersMiddleware` adds the
+  IETF `RateLimit-Policy` and `RateLimit` fields
+  (draft-ietf-httpapi-ratelimit-headers-12) to Laravel's `throttle` middleware.
+- `CorsHeaderCatalog::exposedHeaders()` exposes `RateLimit` and `RateLimit-Policy`.
+
+- F37: `Qiick\HttpBasics\Export\HttpBasicsExporter` exports the same stores as the
+  eraser, read-only and JSON-encodable, for Art. 15 / 20 answers. Owned claims are
+  full rows; a claim matched only by the person's credential is a reference, so
+  another subject's values are never disclosed. Internal digests are omitted.
+  The exact JSON shape is documented in `docs/public-api.md`.
+
 ## [1.0.0-beta.2] - 2026-11-29
 
 ### Upgrade notes

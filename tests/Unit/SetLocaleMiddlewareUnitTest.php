@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
+use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Qiick\HttpBasics\Locale\LocaleNegotiator;
-use Qiick\HttpBasics\Locale\MachineDoorClassifier;
 use Qiick\HttpBasics\Locale\SetLocaleMiddleware;
 use Qiick\HttpBasics\Testing\ArraySupportedLocales;
 use Qiick\HttpBasics\Testing\FixedDefaultLocaleResolver;
@@ -19,7 +19,7 @@ function setLocaleNegotiator(array $supported = ['en', 'de']): LocaleNegotiator
     return new LocaleNegotiator(
         new ArraySupportedLocales($supported),
         new FixedDefaultLocaleResolver('en'),
-        new MachineDoorClassifier(['api/*']),
+        new ApiRouteClassifier(['api/*']),
         'locale',
         'en',
         1024,

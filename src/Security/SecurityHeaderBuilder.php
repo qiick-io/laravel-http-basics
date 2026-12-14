@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Security;
 
 use Illuminate\Http\Request;
+use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * @api Computes security headers for a response without clobbering ones already
  * present (CSP, CSP-RO, XFO, Referrer, Permissions, nosniff, HSTS). If either
- * CSP or CSP-RO is already on the response, neither kind is added. See design §5.3.
+ * CSP or CSP-RO is already on the response, neither kind is added: a product that
+ * sets either one owns its CSP.
  */
 final class SecurityHeaderBuilder
 {
@@ -21,7 +23,7 @@ final class SecurityHeaderBuilder
     public const KEEP_RESPONSE_CSP_ATTRIBUTE = 'http_basics.keep_response_csp';
 
     public function __construct(
-        private CspPolicyBuilder $cspPolicyBuilder,
+        private CspPolicyBuilderContract $cspPolicyBuilder,
     ) {}
 
     /**
@@ -30,27 +32,22 @@ final class SecurityHeaderBuilder
     public function forResponse(
         Request $request,
         Response $response,
-        SecurityHeadersPolicy $policy,
+        SecurityHeadersPolicyData $policy,
     ): array {
-        if (! $policy->enabled) {
-            return [];
-        }
-
-        // Request::is() with no patterns is false, so an empty list means no machine doors.
-        if ($request->is(...$policy->machineDoorPatterns)) {
-            if (! $policy->baselineOnMachineDoors) {
+        // Request::is() with no patterns is false, so an empty list means no API routes.
+        if ($request->is(...$policy->apiRoutePatterns)) {
+            if (! $policy->shouldApplyBaselineOnApiRoutes) {
                 return [];
             }
 
-            return $this->baselineHeaders($response, $policy);
+            return $this->baselineHeaders($request, $response, $policy);
         }
 
-        $headers = $this->baselineHeaders($response, $policy);
+        $headers = $this->baselineHeaders($request, $response, $policy);
 
         $this->putIfAbsent($headers, $response, 'X-Frame-Options', $policy->xFrameOptions);
 
         $this->applyCsp($headers, $request, $response, $policy);
-        $this->applyHsts($headers, $request, $response, $policy);
 
         return $headers;
     }
@@ -58,13 +55,14 @@ final class SecurityHeaderBuilder
     /**
      * @return array<string, string>
      */
-    private function baselineHeaders(Response $response, SecurityHeadersPolicy $policy): array
+    private function baselineHeaders(Request $request, Response $response, SecurityHeadersPolicyData $policy): array
     {
         $headers = [];
 
         $this->putIfAbsent($headers, $response, 'X-Content-Type-Options', 'nosniff');
         $this->putIfAbsent($headers, $response, 'Referrer-Policy', $policy->referrerPolicy);
         $this->putIfAbsent($headers, $response, 'Permissions-Policy', $policy->permissionsPolicy);
+        $this->applyHsts($headers, $request, $response, $policy);
 
         return $headers;
     }
@@ -76,9 +74,8 @@ final class SecurityHeaderBuilder
         array &$headers,
         Request $request,
         Response $response,
-        SecurityHeadersPolicy $policy,
+        SecurityHeadersPolicyData $policy,
     ): void {
-        // CspMode::Off matches neither branch below, so it adds nothing.
         // Strict profile: a header some other middleware set (a telemetry report-only one,
         // say) must not switch enforcement off, so only an explicit opt-out keeps it.
         $isResponsePolicyKept = ! $policy->isCspStrict
@@ -95,13 +92,13 @@ final class SecurityHeaderBuilder
             return;
         }
 
-        if ($policy->cspMode === CspMode::Enforce || $policy->cspMode === CspMode::Both) {
+        if ($policy->cspMode === CspModeEnum::Enforce || $policy->cspMode === CspModeEnum::Both) {
             $value = $this->resolveCspValue($request, $policy->csp, $policy->cspReportUri);
 
             $headers['Content-Security-Policy'] = $value;
         }
 
-        if ($policy->cspMode === CspMode::ReportOnly || $policy->cspMode === CspMode::Both) {
+        if ($policy->cspMode === CspModeEnum::ReportOnly || $policy->cspMode === CspModeEnum::Both) {
             $reportOnly = $policy->cspReportOnly;
 
             if ($reportOnly === null || trim($reportOnly) === '') {
@@ -139,9 +136,9 @@ final class SecurityHeaderBuilder
         array &$headers,
         Request $request,
         Response $response,
-        SecurityHeadersPolicy $policy,
+        SecurityHeadersPolicyData $policy,
     ): void {
-        if ($policy->hstsMaxAge <= 0) {
+        if ($policy->hstsMaxAgeSeconds <= 0) {
             return;
         }
 
@@ -149,13 +146,13 @@ final class SecurityHeaderBuilder
             return;
         }
 
-        $value = 'max-age='.$policy->hstsMaxAge;
+        $value = 'max-age='.$policy->hstsMaxAgeSeconds;
 
-        if ($policy->hstsIncludeSubdomains) {
+        if ($policy->shouldIncludeHstsSubdomains) {
             $value .= '; includeSubDomains';
         }
 
-        if ($policy->hstsPreload) {
+        if ($policy->shouldPreloadHsts) {
             $value .= '; preload';
         }
 

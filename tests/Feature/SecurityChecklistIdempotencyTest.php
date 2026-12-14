@@ -10,8 +10,8 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
-use Qiick\HttpBasics\Contracts\CredentialBucketResolver;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
+use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Testing\FakeCredentialBucketResolver;
 use Qiick\HttpBasics\Testing\InMemoryIdempotencyStore;
@@ -23,8 +23,8 @@ beforeEach(function (): void {
     $this->handlerRuns = new ArrayObject(['count' => 0]);
     $handlerRuns = $this->handlerRuns;
 
-    $this->app->instance(IdempotencyStore::class, $this->store);
-    $this->app->instance(CredentialBucketResolver::class, new FakeCredentialBucketResolver('tenant:1'));
+    $this->app->instance(IdempotencyStoreContract::class, $this->store);
+    $this->app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver('tenant:1'));
 
     Route::middleware(HandleIdempotencyMiddleware::class)->group(function () use ($handlerRuns): void {
         Route::post('/api/checklist', function () use ($handlerRuns) {
@@ -40,7 +40,7 @@ beforeEach(function (): void {
                 foreach (array_keys($this->records) as $recordKey) {
                     $this->records[$recordKey]['lease'] = 'taken-over';
                 }
-            })->call(app(IdempotencyStore::class));
+            })->call(app(IdempotencyStoreContract::class));
 
             return response()->json(['run' => $handlerRuns['count']], 201);
         });
@@ -65,7 +65,7 @@ function checklistRecords(InMemoryIdempotencyStore $store): array
 it('never replays one bucket\'s response to another (I7)', function (): void {
     $this->postJson('/api/checklist', [], ['Idempotency-Key' => CHECKLIST_KEY])->assertStatus(201)->assertJsonPath('run', 1);
 
-    $this->app->instance(CredentialBucketResolver::class, new FakeCredentialBucketResolver('tenant:2'));
+    $this->app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver('tenant:2'));
 
     $this->postJson('/api/checklist', [], ['Idempotency-Key' => CHECKLIST_KEY])
         ->assertStatus(201)
@@ -78,11 +78,11 @@ it('never replays an anonymous response once the client is authenticated (I7)', 
         'http-basics.idempotency.anonymous.enabled' => true,
         'http-basics.idempotency.anonymous.secret' => str_repeat('s', 32),
     ]);
-    $this->app->instance(CredentialBucketResolver::class, new FakeCredentialBucketResolver(null));
+    $this->app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver(null));
 
     $this->postJson('/api/checklist', [], ['Idempotency-Key' => CHECKLIST_KEY])->assertStatus(201)->assertJsonPath('run', 1);
 
-    $this->app->instance(CredentialBucketResolver::class, new FakeCredentialBucketResolver('tenant:1'));
+    $this->app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver('tenant:1'));
 
     $this->postJson('/api/checklist', [], ['Idempotency-Key' => CHECKLIST_KEY])
         ->assertStatus(201)
@@ -96,7 +96,7 @@ it('keeps the anonymous secret out of logs, responses and boot errors (I8)', fun
         'http-basics.idempotency.anonymous.enabled' => true,
         'http-basics.idempotency.anonymous.secret' => $secret,
     ]);
-    $this->app->instance(CredentialBucketResolver::class, new FakeCredentialBucketResolver(null));
+    $this->app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver(null));
     $loggedMessages = [];
     Log::listen(static function ($messageLogged) use (&$loggedMessages): void {
         $loggedMessages[] = $messageLogged->message.json_encode($messageLogged->context);

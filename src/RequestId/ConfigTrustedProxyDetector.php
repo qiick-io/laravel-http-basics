@@ -7,7 +7,9 @@ namespace Qiick\HttpBasics\RequestId;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
-use Qiick\HttpBasics\Contracts\TrustedProxyDetector;
+use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
+use ReflectionClass;
+use ReflectionException;
 use Symfony\Component\HttpFoundation\IpUtils;
 
 /**
@@ -20,22 +22,29 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * On Laravel Cloud / Forge / Vapor, a null proxy config is treated as `*`
  * (same as TrustProxies), still gated by that opt-in.
  */
-final class ConfigTrustedProxyDetector implements TrustedProxyDetector
+final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
 {
+    /** @param  ReflectionClass<object>|null  $proxyReflection  Defaults to the installed Laravel middleware. */
     public function __construct(
         private ConfigRepository $config,
-        private bool $trustWildcardProxies = false,
+        private bool $shouldTrustWildcardProxies = false,
+        private ?ReflectionClass $proxyReflection = null,
     ) {}
 
     public function isTrusted(Request $request): bool
     {
-        $proxies = $this->configuredProxies($request);
-
-        if ($this->isWildcard($proxies)) {
-            return $this->trustWildcardProxies;
+        try {
+            $proxies = $this->configuredProxies($request);
+        } catch (ReflectionException) {
+            // When the framework internals change, their trust precedence is unknown.
+            return false;
         }
 
-        $list = $this->normalizeProxyList($proxies);
+        if ($this->isWildcard($proxies)) {
+            return $this->shouldTrustWildcardProxies;
+        }
+
+        $trustedProxies = $this->normalizeProxyList($proxies);
         $remote = $request->server->get('REMOTE_ADDR');
 
         // IpUtils never matches an empty REMOTE_ADDR, an empty entry or an empty list.
@@ -44,7 +53,8 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetector
         }
 
         $resolved = [];
-        foreach ($list as $trustedIp) {
+
+        foreach ($trustedProxies as $trustedIp) {
             $resolved[] = $trustedIp === 'REMOTE_ADDR' ? $remote : $trustedIp;
         }
 
@@ -60,16 +70,19 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetector
     private function configuredProxies(Request $request): array|string
     {
         $fromAt = $this->trustProxiesAt();
+
         if ($this->isUsableProxyConfig($fromAt)) {
             return $this->stringOrStringList($fromAt);
         }
 
         $fromInstance = $this->trustProxiesInstanceProxies();
+
         if ($this->isUsableProxyConfig($fromInstance)) {
             return $this->stringOrStringList($fromInstance);
         }
 
         $fromConfig = $this->config->get('trustedproxy.proxies');
+
         if ($this->isUsableProxyConfig($fromConfig)) {
             return $this->stringOrStringList($fromConfig);
         }
@@ -113,9 +126,9 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetector
      */
     private function normalizeProxyList(array|string $proxies): array
     {
-        $list = is_string($proxies) ? array_map(trim(...), explode(',', $proxies)) : $proxies;
+        $normalizedProxies = is_string($proxies) ? array_map(trim(...), explode(',', $proxies)) : $proxies;
 
-        return $this->expandPrivateSubnetTokens($list);
+        return $this->expandPrivateSubnetTokens($normalizedProxies);
     }
 
     /**
@@ -128,6 +141,7 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetector
     private function expandPrivateSubnetTokens(array $proxies): array
     {
         $expanded = [];
+
         foreach ($proxies as $proxy) {
             if ($proxy === 'PRIVATE_SUBNETS' || $proxy === 'private_ranges') {
                 foreach (IpUtils::PRIVATE_RANGES as $range) {
@@ -153,14 +167,15 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetector
             return $value;
         }
 
-        $list = [];
+        $stringProxies = [];
+
         foreach ($value as $ip) {
             if (is_string($ip)) {
-                $list[] = $ip;
+                $stringProxies[] = $ip;
             }
         }
 
-        return $list;
+        return $stringProxies;
     }
 
     /**
@@ -181,7 +196,7 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetector
      */
     private function trustProxiesAt(): array|string|null
     {
-        $property = new \ReflectionProperty(TrustProxies::class, 'alwaysTrustProxies');
+        $property = ($this->proxyReflection ?? new ReflectionClass(TrustProxies::class))->getProperty('alwaysTrustProxies');
 
         /** @var array<int, string>|string|null $value */
         $value = $property->getValue();
@@ -197,7 +212,7 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetector
      */
     private function trustProxiesInstanceProxies(): array|string
     {
-        $property = new \ReflectionProperty(TrustProxies::class, 'proxies');
+        $property = ($this->proxyReflection ?? new ReflectionClass(TrustProxies::class))->getProperty('proxies');
 
         foreach ($this->trustProxiesInstances() as $instance) {
             /** @var array<int, string>|string|null $value */
@@ -221,8 +236,10 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetector
         if (function_exists('app')) {
             try {
                 $application = app();
+
                 if ($application->bound(TrustProxies::class)) {
                     $resolved = $application->make(TrustProxies::class);
+
                     if ($resolved instanceof TrustProxies) {
                         $instances[] = $resolved;
                     }
@@ -233,6 +250,7 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetector
         }
 
         $appClass = $this->conventionalAppTrustProxiesClass();
+
         if ($appClass !== null) {
             $instances[] = new $appClass;
         }

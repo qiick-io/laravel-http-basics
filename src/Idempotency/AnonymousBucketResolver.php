@@ -10,9 +10,16 @@ use Illuminate\Http\Request;
  * @api Anonymous bucket via HMAC over configurable request components.
  *
  * Best-effort de-duplication, not an identity boundary; depends on TrustProxies for `ip`.
+ *
+ * The `v1:anonymous:hmac-sha256:` form names the version and algorithm over the
+ * components joined by LF, keyed with the secret's exact bytes. It is pinned; a new
+ * algorithm or secret makes new buckets that miss the claims of the old ones, so
+ * docs/stored-formats.md rotates it with an expiry drain.
  */
 final class AnonymousBucketResolver
 {
+    public const string BUCKET_PREFIX = 'v1:anonymous:hmac-sha256:';
+
     /**
      * @param  list<'ip'|'user_agent'|'route'>  $components
      */
@@ -24,6 +31,7 @@ final class AnonymousBucketResolver
     public function bucket(Request $request): string
     {
         $parts = [];
+
         foreach ($this->components as $component) {
             $parts[] = match ($component) {
                 'ip' => $request->ip() ?? '',
@@ -37,6 +45,6 @@ final class AnonymousBucketResolver
 
         $material = implode("\n", $parts);
 
-        return 'anon:'.hash_hmac('sha256', $material, $this->secret);
+        return self::BUCKET_PREFIX.hash_hmac('sha256', $material, $this->secret);
     }
 }

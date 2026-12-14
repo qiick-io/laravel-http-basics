@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Testing;
 
 use PHPUnit\Framework\Assert;
-use Qiick\HttpBasics\RequestId\RequestId;
+use Qiick\HttpBasics\RequestId\RequestIdData;
 use Symfony\Component\HttpFoundation\Response;
 
 function assertRequestIdEchoed(Response $response, string $expected): void
 {
-    Assert::assertSame($expected, $response->headers->get(RequestId::HEADER));
+    Assert::assertSame($expected, $response->headers->get(RequestIdData::HEADER));
 }
 
 function assertContentLanguage(Response $response, string $expected): void
@@ -25,6 +25,7 @@ function assertVaryAcceptLanguage(Response $response): void
 
     $parts = array_map(trim(...), explode(',', $vary));
     $found = false;
+
     foreach ($parts as $part) {
         if (strcasecmp($part, 'Accept-Language') === 0) {
             $found = true;

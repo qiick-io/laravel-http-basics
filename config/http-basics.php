@@ -5,23 +5,34 @@ declare(strict_types=1);
 /*
  * qiick/laravel-http-basics configuration.
  *
- * Defaults match the binding design (projects/qiick/packages/laravel-http-basics-design.md).
- * Boot-time validation of modes/TTLs lands with the feature PRs that read them.
+ * Boot and `php artisan http-basics:check` validate deployment settings. Keys missing
+ * from an older published copy take the shipped defaults.
  */
 
 return [
+
+    'migrations' => [
+        /*
+         * Load the package's idempotency migration during `php artisan migrate`.
+         * null (the default) follows the idempotency store: the optional table is
+         * created only when `idempotency.store` is `database` (F3: off means off).
+         * true or false overrides that. Set false after publishing the migration with
+         * `vendor:publish --tag=http-basics-migrations`, so only the product's copy runs.
+         */
+        'load' => env('HTTP_BASICS_MIGRATIONS_LOAD'),
+    ],
 
     'errors' => [
         /*
          * fleet | problem_details
          * Chosen once per product (not per request). externa keeps fleet.
          */
-        'format' => env('HTTP_BASICS_ERROR_FORMAT', 'fleet'),
+        'format' => 'fleet',
         /*
          * When set, RFC 9457 `type` is this base URI plus the `error` code.
          * Null keeps `about:blank` and HTTP reason-phrase titles.
          */
-        'problem_type_base_uri' => env('HTTP_BASICS_PROBLEM_TYPE_BASE_URI'),
+        'problem_type_base_uri' => null,
     ],
 
     'uploads' => [
@@ -85,12 +96,12 @@ return [
         /*
          * trusted_proxy | any | never
          */
-        'accept_from' => env('HTTP_BASICS_REQUEST_ID_ACCEPT_FROM', 'trusted_proxy'),
+        'accept_from' => 'trusted_proxy',
         /*
          * When TrustProxies is `*` / `**` (Cloud/Forge/Vapor), client ids are
          * still rejected unless this is true.
          */
-        'trust_wildcard_proxies' => (bool) env('HTTP_BASICS_TRUST_WILDCARD_PROXIES', false),
+        'trust_wildcard_proxies' => false,
         'outbound' => [
             /*
              * Empty = never propagate. Explicit ['*'] = all hosts (documented opt-in).
@@ -105,6 +116,9 @@ return [
         ],
     ],
 
+    // Paths shared by locale, error, idempotency and security middleware.
+    'api_routes' => ['api', 'api/*', 'mcp', 'mcp/*'],
+
     'locale' => [
         /*
          * Empty → [app.locale, app.fallback_locale] (unique, non-empty).
@@ -116,44 +130,38 @@ return [
             static fn (string $locale): string => trim($locale),
             explode(',', (string) env('HTTP_BASICS_SUPPORTED_LOCALES', '')),
         ))),
-        /*
-         * @var list<string>
-         */
-        'machine_doors' => ['api', 'api/*', 'mcp', 'mcp/*'],
         'cookie' => 'locale',
         'fallback' => env('APP_FALLBACK_LOCALE', 'en'),
         'max_header_bytes' => (int) env('HTTP_BASICS_LOCALE_MAX_HEADER_BYTES', 1024),
         'max_languages' => (int) env('HTTP_BASICS_LOCALE_MAX_LANGUAGES', 20),
     ],
 
+    // Customise security headers in this file or in application code.
     'security' => [
-        'enabled' => (bool) env('HTTP_BASICS_SECURITY_ENABLED', true),
-        'x_frame_options' => env('HTTP_BASICS_X_FRAME_OPTIONS', 'DENY'),
-        'referrer_policy' => env('HTTP_BASICS_REFERRER_POLICY', 'strict-origin-when-cross-origin'),
-        'permissions_policy' => env(
-            'HTTP_BASICS_PERMISSIONS_POLICY',
-            'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
-        ),
+        'x_frame_options' => 'DENY',
+        'referrer_policy' => 'strict-origin-when-cross-origin',
+        'permissions_policy' => 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
         'csp' => [
             /*
-             * enforce | report-only | off | both
+             * enforce | report-only | both. Not read from env, so a deploy cannot weaken
+             * enforcement; a product rolling out a stricter policy edits its published config.
              */
-            'mode' => env('HTTP_BASICS_CSP_MODE', 'enforce'),
-            'policy' => env('HTTP_BASICS_CSP'),
-            'report_only_policy' => env('HTTP_BASICS_CSP_REPORT_ONLY'),
-            'report_uri' => env('HTTP_BASICS_CSP_REPORT_URI'),
+            'mode' => 'enforce',
+            'policy' => null,
+            'report_only_policy' => null,
+            'report_uri' => null,
             /*
              * vite | strict. `strict` is the ASVS 5.0 Level 2 policy: the nonce below is
              * always on and `base-uri 'none'` replaces `base-uri 'self'`. Roll it out with
              * `mode` = report-only first.
              */
-            'profile' => env('HTTP_BASICS_CSP_PROFILE', 'vite'),
+            'profile' => 'vite',
             /*
              * Strict CSP (CSP3): a per-request nonce plus 'strict-dynamic' in the built
              * script-src, handed to Vite so its tags carry it; no 'unsafe-eval'. A policy
              * override (`policy` above) is used as written.
              */
-            'nonce' => (bool) env('HTTP_BASICS_CSP_NONCE', false),
+            'nonce' => false,
             /*
              * Hashes of allowed inline scripts, e.g. 'sha256-…' (base64). Needs `nonce`:
              * a hash makes browsers ignore 'unsafe-inline', so boot refuses one without it.
@@ -163,11 +171,13 @@ return [
             'script_hashes' => [],
         ],
         'hsts' => [
-            'max_age' => (int) env('HTTP_BASICS_HSTS_MAX_AGE', 0),
-            'include_subdomains' => (bool) env('HTTP_BASICS_HSTS_SUBDOMAINS', false),
-            'preload' => (bool) env('HTTP_BASICS_HSTS_PRELOAD', false),
+            'max_age_seconds' => 0,
+            'include_subdomains' => false,
+            'preload' => false,
         ],
-        'baseline_on_machine_doors' => (bool) env('HTTP_BASICS_BASELINE_ON_API', true),
+        // API and MCP routes keep the baseline headers without CSP or X-Frame-Options.
+        // Not read from env, so a deploy cannot strip them.
+        'baseline_on_api_routes' => true,
     ],
 
     'idempotency' => [
@@ -177,16 +187,18 @@ return [
         'cache_store' => env('HTTP_BASICS_IDEMPOTENCY_CACHE_STORE'),
         'database' => [
             'connection' => env('HTTP_BASICS_IDEMPOTENCY_CONNECTION'),
-            'table' => env('HTTP_BASICS_IDEMPOTENCY_TABLE', 'idempotency_records'),
+            // The one model whose auth identifiers are eligible for subject export and erasure.
+            // Null uses auth.providers.users.model, independent of the current guard.
+            'subject_model' => null,
         ],
-        'ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_TTL', 86400),
-        'lock_ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_LOCK_TTL', 60),
-        'max_handler_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER', 55),
-        'stale_after_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_STALE_AFTER', 60),
+        'ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS', 86400),
+        'lock_ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS', 60),
+        'max_handler_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS', 55),
+        'stale_after_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS', 60),
         /*
          * uuid | sf-string
          */
-        'key_format' => env('HTTP_BASICS_IDEMPOTENCY_KEY_FORMAT', 'uuid'),
+        'key_format' => 'uuid',
         'max_key_length' => 128,
         'max_body_bytes' => (int) env('HTTP_BASICS_IDEMPOTENCY_MAX_BODY_BYTES', 1048576),
         'max_response_bytes' => (int) env('HTTP_BASICS_IDEMPOTENCY_MAX_RESPONSE_BYTES', 1048576),
@@ -194,26 +206,23 @@ return [
          * Header set on replayed responses (Stripe: Idempotent-Replayed: true).
          * Empty string or null disables it. Never stored in headers_json.
          */
-        'replay_header' => env('HTTP_BASICS_IDEMPOTENCY_REPLAY_HEADER', 'Idempotent-Replayed'),
+        'replay_header' => 'Idempotent-Replayed',
         /*
          * @var list<string>
          */
         'methods' => ['POST', 'PATCH'],
         'require_json' => true,
         'anonymous' => [
-            'enabled' => (bool) env('HTTP_BASICS_IDEMPOTENCY_ANON_ENABLED', false),
+            'enabled' => false,
             'secret' => env('HTTP_BASICS_IDEMPOTENCY_ANON_SECRET'),
             /*
-             * Comma-separated: ip, user_agent, route
+             * Supported components: ip, user_agent, route
              *
              * @var list<string>
              */
-            'components' => array_values(array_filter(array_map(
-                static fn (string $part): string => trim($part),
-                explode(',', (string) env('HTTP_BASICS_IDEMPOTENCY_ANON_COMPONENTS', 'ip,user_agent,route')),
-            ))),
+            'components' => ['ip', 'user_agent', 'route'],
         ],
-        'documentation_url' => env('HTTP_BASICS_IDEMPOTENCY_DOCS_URL'),
+        'documentation_url' => null,
         /*
          * @var list<string>
          */

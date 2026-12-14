@@ -62,7 +62,7 @@ it('refuses an integer key with no integer default', function (): void {
 });
 
 it('reads a boolean, taking the default only when null or missing', function (mixed $configured, bool $expected): void {
-    expect(packageConfig(['security' => ['enabled' => $configured]])->bool('security.enabled'))->toBe($expected);
+    expect(packageConfig(['security' => ['baseline_on_api_routes' => $configured]])->bool('security.baseline_on_api_routes'))->toBe($expected);
 })->with([
     'false over the default true' => [false, false],
     'true' => [true, true],
@@ -73,7 +73,7 @@ it('reads a boolean, taking the default only when null or missing', function (mi
 it('reads false for a boolean with no default', function (): void {
     expect(packageConfig([])->bool('security.unknown'))->toBeFalse()
         ->and(packageConfig([])->bool('idempotency.anonymous.enabled'))->toBeFalse()
-        ->and(packageConfig([])->bool('security.baseline_on_machine_doors'))->toBeTrue();
+        ->and(packageConfig([])->bool('security.baseline_on_api_routes'))->toBeTrue();
 });
 
 it('reads the non-empty strings of a list, or of the default when not a list', function (mixed $configured, array $expected): void {
@@ -96,6 +96,20 @@ it('reads a present value as it is, even null, and a missing one as its default'
         ->and(packageConfig([])->value('errors.problem_type_base_uri'))->toBeNull();
 });
 
+it('ignores a previous config key', function (): void {
+    $config = packageConfig([
+        'locale' => ['machine_doors' => ['api/v2', 'mcp']],
+        'security' => [
+            'baseline_on_machine_doors' => false,
+            'hsts' => ['max_age' => 31536000],
+        ],
+    ]);
+
+    expect($config->stringList('api_routes'))->toBe(['api', 'api/*', 'mcp', 'mcp/*'])
+        ->and($config->bool('security.baseline_on_api_routes'))->toBeTrue()
+        ->and($config->int('security.hsts.max_age_seconds'))->toBe(0);
+});
+
 it('keeps the defaults equal to the shipped config file read with no env vars', function (): void {
     $environmentVariables = array_filter(
         array_keys(getenv() + $_ENV + $_SERVER),
@@ -106,8 +120,7 @@ it('keeps the defaults equal to the shipped config file read with no env vars', 
 
     /** @var array<string, mixed> $shippedConfig */
     $shippedConfig = require __DIR__.'/../../config/http-basics.php';
-    unset($shippedConfig['uploads']);
-    // Every leaf, a list counting as one value; null leaves are keys that are off by default.
+    // Lists and whole upload maps are atomic defaults. Null leaves are off by default.
     $shippedDefaults = array_filter(shippedLeaves($shippedConfig), static fn (mixed $value): bool => $value !== null);
     $defaults = PackageConfig::defaults();
     ksort($shippedDefaults);
@@ -125,7 +138,7 @@ function shippedLeaves(array $config, string $prefix = ''): array
     $leaves = [];
 
     foreach ($config as $key => $value) {
-        if (is_array($value) && ! array_is_list($value)) {
+        if (is_array($value) && ! array_is_list($value) && $prefix !== 'uploads.') {
             $leaves += shippedLeaves($value, $prefix.$key.'.');
 
             continue;

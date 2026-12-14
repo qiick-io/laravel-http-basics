@@ -12,6 +12,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 use PDOException;
 use Qiick\HttpBasics\Events\SubjectErasedEvent;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\SealedKeyMarker;
 use RuntimeException;
 use Throwable;
@@ -20,13 +21,21 @@ use Throwable;
  * @api Erases database-backed idempotency data using the fleet subject contract.
  *
  * The product revokes access before calling this eraser. Matching uses ownership
- * columns because an opaque bucket cannot safely identify its subject or tenant.
+ * columns because an opaque bucket cannot safely identify its subject or organisation.
+ * Both modes leave a non-personal tombstone until the row expires, so a retry of an
+ * erased key that still reaches the store is refused instead of run again.
  */
 final class HttpBasicsEraser
 {
     public const string DELETE = 'delete';
 
     public const string ANONYMISE = 'anonymise';
+
+    // Line coverage never reaches a constant declaration, so Pest reports its mutants
+    // as uncovered; the tests cover the code that uses them.
+    private const int CHUNK_SIZE = 250; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int SEAL_FORGET_ATTEMPTS = 2; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public function __construct(
         private readonly Dispatcher $events,
@@ -56,110 +65,86 @@ final class HttpBasicsEraser
         bool $dryRun = false,
     ): ErasureReport {
         $credentialPublicIds = $this->validatedPublicIds($userPublicId, $mode, $publicIds, $identifiers);
-
-        if ($organisationId !== null && ! Str::isUuid($organisationId)) {
-            throw new InvalidArgumentException('The organisation id must be a UUID.');
-        }
-
-        $organisationId = $organisationId === null ? null : strtolower($organisationId);
+        $organisationId = $this->normalizeOrganisationId($organisationId);
         $connection = $this->connection;
 
         if ($connection === null) {
-            if ($organisationId !== null) {
-                throw new OrganisationScopeUnsupportedException('Organisation-scoped erasure requires database-backed idempotency.');
-            }
+            return $this->eraseFromCacheOnly($mode, $organisationId, $dryRun);
+        }
 
-            // One retained store, since individual entries cannot be counted by subject.
-            $report = $this->report($mode, $dryRun, keptCache: 1);
+        return $this->eraseFromDatabase($connection, $userId, $credentialPublicIds, $organisationId, $mode, $dryRun);
+    }
 
-            if (! $dryRun) {
-                $callerConnection = $this->cacheTransactionConnection;
+    private function normalizeOrganisationId(?string $organisationId): ?string
+    {
+        if ($organisationId === null) {
+            return null;
+        }
 
-                if ($callerConnection !== null && $callerConnection->transactionLevel() > 0) {
-                    $callerConnection->afterCommit(fn () => $this->dispatchErased($report));
-                } else {
-                    $this->dispatchErased($report);
-                }
-            }
+        if (! Str::isUuid($organisationId)) {
+            throw new InvalidArgumentException('The organisation id must be a UUID.');
+        }
 
+        return strtolower($organisationId);
+    }
+
+    /** Cache-only stores cannot filter by owner, so only a global retention count is honest. */
+    private function eraseFromCacheOnly(string $mode, ?string $organisationId, bool $dryRun): ErasureReport
+    {
+        if ($organisationId !== null) {
+            throw new OrganisationScopeUnsupportedException('Organisation-scoped erasure requires database-backed idempotency.');
+        }
+
+        // One retained store, since individual entries cannot be counted by subject.
+        $report = $this->report($mode, $dryRun, keptCache: 1);
+
+        if ($dryRun) {
             return $report;
         }
 
+        $callerConnection = $this->cacheTransactionConnection;
+
+        if ($callerConnection !== null && $callerConnection->transactionLevel() > 0) {
+            $callerConnection->afterCommit(fn () => $this->dispatchErased($report));
+        } else {
+            $this->dispatchErased($report);
+        }
+
+        return $report;
+    }
+
+    /**
+     * @param  list<string>  $credentialPublicIds
+     */
+    private function eraseFromDatabase(
+        Connection $connection,
+        string $userId,
+        array $credentialPublicIds,
+        ?string $organisationId,
+        string $mode,
+        bool $dryRun,
+    ): ErasureReport {
         $committedReport = null;
 
         try {
             $report = $connection->transaction(function () use ($connection, $userId, $credentialPublicIds, $organisationId, $mode, $dryRun, &$committedReport): ErasureReport {
-                $subjectRows = $connection->table($this->table)
-                    ->where(static fn (Builder $query): Builder => $query->where('user_id', $userId)->orWhereIn('credential_public_id', $credentialPublicIds));
-
-                if ($organisationId !== null) {
-                    $subjectRows->where('organisation_id', $organisationId);
-                }
-
-                if (! $dryRun) {
-                    $subjectRows->lockForUpdate();
-                }
-
+                $subjectRows = $this->subjectRows($connection, $userId, $credentialPublicIds, $organisationId, $dryRun);
                 $changedRows = 0;
                 $sealedKeys = [];
-                $subjectRows->select(['id', 'bucket', 'key_hash'])->chunkById(250, function ($rows) use ($connection, $mode, $dryRun, &$changedRows, &$sealedKeys): void {
-                    $recordIds = [];
 
-                    foreach ($rows as $row) {
-                        $recordIds[] = $row->id;
-
-                        if (is_string($row->bucket) && is_string($row->key_hash)) {
-                            $sealedKey = SealedKeyMarker::key($row->bucket, $row->key_hash);
-
-                            if ($this->hasSeal($sealedKey)) {
-                                $sealedKeys[] = $sealedKey;
-                            }
-                        }
-                    }
-
-                    if ($dryRun) {
-                        $changedRows += count($recordIds);
-
-                        return;
-                    }
-
-                    $records = $connection->table($this->table)->whereIn('id', $recordIds);
-                    $changedRows += $mode === self::DELETE
-                        ? $records->delete()
-                        // A null bucket cannot be looked up by a retry and allows multiple detached rows.
-                        : $records->update([
-                            'public_id' => null,
-                            'bucket' => null,
-                            'user_id' => null,
-                            'organisation_id' => null,
-                            'credential_public_id' => null,
-                            'key_hash' => '',
-                            'path' => '',
-                            'fingerprint' => '',
-                            'lease' => '',
-                            'status' => 'completed',
-                            'status_code' => null,
-                            'headers_json' => null,
-                            'body' => null,
-                            'request_id' => null,
-                            'trace_id' => null,
-                            'metadata' => null,
-                        ]);
-                });
+                $subjectRows->select(['id', 'bucket', 'key_hash'])->chunkById(
+                    self::CHUNK_SIZE,
+                    function ($rows) use ($connection, $dryRun, &$changedRows, &$sealedKeys): void {
+                        $this->eraseChunk($connection, $rows, $dryRun, $changedRows, $sealedKeys);
+                    },
+                );
 
                 $report = $this->report($mode, $dryRun, $changedRows, count($sealedKeys));
 
                 if (! $dryRun) {
                     $connection->afterCommit(function () use ($mode, $changedRows, $sealedKeys, &$committedReport): void {
-                        $deletedSeals = 0;
+                        $committedReport = $this->finalizeSealCleanup($mode, $changedRows, $sealedKeys);
 
-                        foreach ($sealedKeys as $sealedKey) {
-                            if ($this->canForgetSeal($sealedKey)) {
-                                $deletedSeals++;
-                            }
-                        }
-
-                        $committedReport = $this->report($mode, false, $changedRows, $deletedSeals, count($sealedKeys) - $deletedSeals);
                         $this->dispatchErased($committedReport);
                     });
                 }
@@ -175,6 +160,125 @@ final class HttpBasicsEraser
     }
 
     /**
+     * @param  list<string>  $credentialPublicIds
+     */
+    private function subjectRows(
+        Connection $connection,
+        string $userId,
+        array $credentialPublicIds,
+        ?string $organisationId,
+        bool $dryRun,
+    ): Builder {
+        $query = $connection->table($this->table)
+            ->where(static fn (Builder $builder): Builder => $builder->where('user_id', $userId)->orWhereIn('credential_public_id', $credentialPublicIds));
+
+        if ($organisationId !== null) {
+            $query->where('organisation_id', $organisationId);
+        }
+
+        if (! $dryRun) {
+            $query->lockForUpdate();
+        }
+
+        return $query;
+    }
+
+    /**
+     * @param  iterable<\stdClass>  $rows
+     * @param  list<string>  $sealedKeys
+     */
+    private function eraseChunk(
+        Connection $connection,
+        iterable $rows,
+        bool $dryRun,
+        int &$changedRows,
+        array &$sealedKeys,
+    ): void {
+        $tombstoneHashesById = [];
+
+        foreach ($rows as $row) {
+            $record = (array) $row;
+            $recordId = $record['id'] ?? null;
+
+            if (! is_numeric($recordId)) {
+                continue;
+            }
+
+            $bucket = is_string($record['bucket'] ?? null) ? $record['bucket'] : '';
+            $keyHash = is_string($record['key_hash'] ?? null) ? $record['key_hash'] : '';
+            // A key hash this release cannot read keeps blocking its whole bucket, as the row did.
+            $tombstoneHashes = IdempotencyScopeData::isReadableKeyHash($keyHash)
+                ? IdempotencyScopeData::tombstoneHashes($bucket, $keyHash)
+                : IdempotencyScopeData::bucketTombstoneHashes($bucket);
+
+            // Writes need the active APP_KEY: previous keys only match tombstones written before a
+            // rotation, and one written under them could not be found once they are retired.
+            $activeAppKey = config('app.key');
+
+            if (! is_string($activeAppKey) || $activeAppKey === '' || $tombstoneHashes === []) {
+                throw new RuntimeException('Erasing idempotency records requires APP_KEY.');
+            }
+
+            $tombstoneHashesById[(int) $recordId] = $tombstoneHashes[0];
+
+            // Null for a key_hash form this release does not know: the row is still erased, its seal expires with cache_ttl.
+            $sealedKey = SealedKeyMarker::key($bucket, $keyHash);
+
+            if ($sealedKey !== null && $this->hasSeal($sealedKey)) {
+                $sealedKeys[] = $sealedKey;
+            }
+        }
+
+        if ($dryRun) {
+            $changedRows += count($tombstoneHashesById);
+
+            return;
+        }
+
+        // Both modes keep a tombstone until expires_at instead of the row: without
+        // it a retry of the same bucket and key would run the operation again. It
+        // holds no personal value: no bucket, and an HMAC keyed with the app key, so
+        // stored data and guessable buckets or keys alone cannot link it to anyone.
+        // Prune removes it with the other expired rows.
+        foreach ($tombstoneHashesById as $recordId => $tombstoneHash) {
+            $changedRows += $connection->table($this->table)->where('id', $recordId)->update([
+                'public_id' => null,
+                'bucket' => null,
+                'user_id' => null,
+                'organisation_id' => null,
+                'credential_public_id' => null,
+                'key_hash' => $tombstoneHash,
+                'path' => '',
+                'fingerprint' => '',
+                'lease' => '',
+                'status' => 'completed',
+                'status_code' => null,
+                'headers_json' => null,
+                'body' => null,
+                'request_id' => null,
+                'trace_id' => null,
+                'metadata' => null,
+            ]);
+        }
+    }
+
+    /**
+     * @param  list<string>  $sealedKeys
+     */
+    private function finalizeSealCleanup(string $mode, int $changedRows, array $sealedKeys): ErasureReport
+    {
+        $deletedSeals = 0;
+
+        foreach ($sealedKeys as $sealedKey) {
+            if ($this->canForgetSeal($sealedKey)) {
+                $deletedSeals++;
+            }
+        }
+
+        return $this->report($mode, false, $changedRows, $deletedSeals, count($sealedKeys) - $deletedSeals);
+    }
+
+    /**
      * @param  array<array-key, mixed>  $publicIds
      * @param  array<array-key, mixed>  $identifiers
      * @return list<string>
@@ -187,7 +291,7 @@ final class HttpBasicsEraser
 
         $credentialPublicIds = [];
 
-        foreach ([$userPublicId, ...array_values($publicIds)] as $publicId) {
+        foreach ([$userPublicId, ...$publicIds] as $publicId) {
             if (! is_string($publicId) || ! Str::isUuid($publicId)) {
                 throw new InvalidArgumentException('Erasure public identifiers must be UUIDs.');
             }
@@ -217,7 +321,7 @@ final class HttpBasicsEraser
     /** Attempts to delete the seal from the configured cache after the database commits. */
     private function canForgetSeal(string $sealedKey): bool
     {
-        for ($attempt = 0; $attempt < 2; $attempt++) {
+        for ($attempt = 0; $attempt < self::SEAL_FORGET_ATTEMPTS; $attempt++) {
             try {
                 if ($this->cache->forget($sealedKey) || ! $this->hasSeal($sealedKey)) {
                     return true;

@@ -6,12 +6,13 @@ namespace Qiick\HttpBasics\Idempotency;
 
 use Illuminate\Http\Request;
 use JsonException;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
  * @api Canonical request fingerprint for idempotency claims.
  *
- * SHA-256 over method, raw path + canonical query, media type, credential/anonymous
- * bucket, canonical JSON body, and optional Accept-Language suffix when machine-door
+ * Tagged SHA-256 (`v2:sha256:<hex>`) over method, raw path + canonical query, media type, credential/anonymous
+ * bucket, body identity, and optional Accept-Language suffix when API route
  * locale negotiation applies.
  *
  * Query strings are taken from the raw QUERY_STRING when present so repeated keys
@@ -21,15 +22,16 @@ use JsonException;
 final class Fingerprinter
 {
     /**
-     * Bump with every change to the material below; records keep the version they
-     * were fingerprinted with. 1 = method, path, query, canonical JSON body, bucket
+     * A change to supported material after the 1.0 freeze needs a new version.
+     * 1 = method, path, query, canonical JSON body, bucket
      * and the served locale; 2 = the same, with the raw query read as a form (`+` is a
-     * space, `%2B` a plus), plus the media type (lower case, without parameters).
+     * space, `%2B` a plus), plus the media type. Non-JSON bodies opted in before
+     * 1.0 use a separate body component to keep the JSON material stable.
      */
     public const int VERSION = 2;
 
     /**
-     * @throws JsonException When the body is not valid JSON.
+     * @throws JsonException When JSON is invalid or an uploaded file cannot be fingerprinted.
      * @throws PayloadTooLargeException When the body exceeds maxBytes.
      */
     public function fingerprint(
@@ -37,6 +39,7 @@ final class Fingerprinter
         int $maxBytes,
         string $acceptLanguageSuffix = '',
         string $bucket = '',
+        bool $shouldUseJsonBody = true,
     ): string {
         $method = strtoupper($request->getMethod());
         $path = $request->getPathInfo();
@@ -49,14 +52,138 @@ final class Fingerprinter
             throw new PayloadTooLargeException;
         }
 
-        $canonicalBody = $this->canonicalJsonBody($rawBody);
         // `application/json` and `application/merge-patch+json` read the same body differently;
         // a charset parameter does not change the operation.
         $mediaType = strtolower(trim(explode(';', (string) $request->headers->get('Content-Type'))[0]));
 
+        $canonicalBody = $shouldUseJsonBody
+            ? $this->canonicalJsonBody($rawBody)
+            : $this->nonJsonBody($request, $rawBody, $mediaType, $maxBytes);
+
         $material = $method."\n".$pathLine."\n".$mediaType."\n".$bucket."\n".$canonicalBody."\n".$acceptLanguageSuffix;
 
-        return hash('sha256', $material);
+        return self::versionPrefix().hash('sha256', $material);
+    }
+
+    /**
+     * PHP parses multipart POST before Laravel sees it, leaving the raw stream
+     * empty. Include the parsed fields and uploads, even for requests that also
+     * expose raw bytes. The domain prefix prevents a match with old beta records.
+     *
+     * @throws JsonException|PayloadTooLargeException
+     */
+    private function nonJsonBody(Request $request, string $rawBody, string $mediaType, int $maxBytes): string
+    {
+        $fields = $request->request->all();
+        $fieldBytes = $fields === [] ? 0 : strlen(serialize($fields));
+        $remainingBytes = $maxBytes - $fieldBytes;
+        $contentLength = filter_var($request->server->get('CONTENT_LENGTH'), FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE);
+
+        if ($remainingBytes < 0 || ($contentLength !== null && $contentLength > $maxBytes)) {
+            throw new PayloadTooLargeException;
+        }
+
+        $files = $this->uploadedFilesIdentity($request->files->all(), $remainingBytes);
+        // A multipart boundary is a transport detail. In the parsed case the file
+        // paths and body below contain client values only, never temporary paths.
+        $contentType = $mediaType === 'multipart/form-data' && $rawBody === ''
+            ? $mediaType
+            : $request->headers->get('Content-Type');
+
+        return 'non-json:'.hash('sha256', serialize([$contentType, $rawBody, $fields, $files]));
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $files
+     * @return array<array-key, mixed>
+     *
+     * @throws JsonException|PayloadTooLargeException
+     */
+    private function uploadedFilesIdentity(array $files, int &$remainingBytes): array
+    {
+        $identity = [];
+
+        foreach ($files as $field => $file) {
+            // Symfony keeps null entries for unfilled fields in nested file lists.
+            $identity[$field] = match (true) {
+                is_array($file) => $this->uploadedFilesIdentity($file, $remainingBytes),
+                $file === null => null,
+                default => $this->uploadedFileIdentity($file, $remainingBytes),
+            };
+        }
+
+        return $identity;
+    }
+
+    /**
+     * @return array{string, string, string}
+     *
+     * @throws JsonException|PayloadTooLargeException
+     */
+    private function uploadedFileIdentity(mixed $file, int &$remainingBytes): array
+    {
+        if (! $file instanceof UploadedFile || ! $file->isValid()) {
+            throw new JsonException('An uploaded file cannot be fingerprinted.');
+        }
+
+        $size = $file->getSize();
+
+        if ($size === false) {
+            throw new JsonException('An uploaded file cannot be fingerprinted.');
+        }
+
+        $remainingBytes -= $size;
+
+        if ($remainingBytes < 0) {
+            throw new PayloadTooLargeException;
+        }
+
+        $digest = @hash_file('sha256', $file->getPathname());
+
+        if ($digest === false) {
+            throw new JsonException('An uploaded file cannot be fingerprinted.');
+        }
+
+        return [$file->getClientOriginalPath(), $file->getClientMimeType(), $digest];
+    }
+
+    /**
+     * Whether a stored fingerprint is this request's, or null when either value is
+     * in a tagged form (`v<n>:…`) other than the current one, which this release
+     * cannot compute: the store then neither replays nor re-runs the operation
+     * (fail closed). An untagged value is a custom caller's opaque fingerprint and
+     * compares byte for byte (docs/stored-formats.md).
+     */
+    public static function matchesStored(string $requestFingerprint, mixed $storedFingerprint): ?bool
+    {
+        if (! is_string($storedFingerprint) || ! self::isReadable($storedFingerprint) || ! self::isReadable($requestFingerprint)) {
+            return null;
+        }
+
+        return hash_equals($storedFingerprint, $requestFingerprint);
+    }
+
+    /**
+     * Whether this release can compare the fingerprint: the current tagged form with
+     * a 64-character lowercase hex digest, or an untagged opaque value of a custom
+     * caller. Any other `v<n>:` value fails closed.
+     */
+    public static function isReadable(string $fingerprint): bool
+    {
+        if (preg_match('/^v[0-9]+:/', $fingerprint) !== 1) {
+            return true;
+        }
+
+        $prefix = self::versionPrefix();
+
+        return str_starts_with($fingerprint, $prefix)
+            && preg_match('/^[0-9a-f]{64}$/D', substr($fingerprint, strlen($prefix))) === 1;
+    }
+
+    /** The reader and writer derive the same digest tag from the material version. */
+    private static function versionPrefix(): string
+    {
+        return 'v'.self::VERSION.':sha256:';
     }
 
     private function canonicalQueryString(Request $request): string

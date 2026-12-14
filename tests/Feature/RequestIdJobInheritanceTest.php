@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Qiick\HttpBasics\RequestId\RequestIdAcceptFrom;
+use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\Testing\AlwaysTrustedProxyDetector;
 use Qiick\HttpBasics\Testing\FixedIdGenerator;
@@ -56,7 +56,7 @@ it('inherits the visible request_id into a database-queued job after serialisati
     $resolver = new RequestIdResolver(
         new FixedIdGenerator('job-request-id'),
         new AlwaysTrustedProxyDetector,
-        RequestIdAcceptFrom::Never,
+        RequestIdAcceptFromEnum::Never,
     );
     $resolver->bind(Request::create('/', 'GET'));
 

@@ -12,31 +12,35 @@ use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\ServiceProvider;
-use Qiick\HttpBasics\Contracts\DefaultLocaleResolver;
-use Qiick\HttpBasics\Contracts\ErrorRenderer;
-use Qiick\HttpBasics\Contracts\IdempotencyStore;
-use Qiick\HttpBasics\Contracts\SupportedLocales;
-use Qiick\HttpBasics\Contracts\TrustedProxyDetector;
+use Qiick\HttpBasics\Contracts\DefaultLocaleResolverContract;
+use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
+use Qiick\HttpBasics\Contracts\MalwareScannerContract;
+use Qiick\HttpBasics\Contracts\ProblemInstanceResolverContract;
+use Qiick\HttpBasics\Contracts\SupportedLocalesContract;
+use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
+use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
+use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
+use Qiick\HttpBasics\Errors\JsonErrorRenderer;
 use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
-use Qiick\HttpBasics\Errors\ProblemInstanceResolver;
 use Qiick\HttpBasics\Idempotency\AnonymousBucketResolver;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
-use Qiick\HttpBasics\Idempotency\FleetErrorRenderer;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
-use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormat;
+use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
 use Qiick\HttpBasics\Idempotency\ReplayHeaderSanitizer;
 use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
+use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Qiick\HttpBasics\Locale\LocaleNegotiator;
-use Qiick\HttpBasics\Locale\MachineDoorClassifier;
-use Qiick\HttpBasics\RequestId\RequestIdAcceptFrom;
+use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\RequestId\RequestIdPropagator;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
-use Qiick\HttpBasics\Security\CspMode;
-use Qiick\HttpBasics\Security\SecurityHeadersPolicy;
-use Qiick\HttpBasics\Uploads\UploadPolicyResolver;
+use Qiick\HttpBasics\Security\CspModeEnum;
+use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
+use Qiick\HttpBasics\Uploads\ScanResultEnum;
+use Qiick\HttpBasics\Uploads\UploadValidator;
 
 it('wires the request-id services from config', function (): void {
     config([
@@ -48,12 +52,12 @@ it('wires the request-id services from config', function (): void {
     ]);
     $resolver = app(RequestIdResolver::class);
 
-    expect(wiredProperty(app(TrustedProxyDetector::class), 'trustWildcardProxies'))->toBeTrue()
-        ->and(wiredProperty($resolver, 'acceptFrom'))->toBe(RequestIdAcceptFrom::Never)
+    expect(wiredProperty(app(TrustedProxyDetectorContract::class), 'shouldTrustWildcardProxies'))->toBeTrue()
+        ->and(wiredProperty($resolver, 'acceptFrom'))->toBe(RequestIdAcceptFromEnum::Never)
         ->and(wiredProperty($resolver, 'hiddenContextKeys'))->toBe(['a.key'])
         ->and(wiredProperty($resolver, 'acceptPattern'))->toBe('/\A[a-z]{8}\z/')
         ->and(wiredProperty($resolver, 'provenanceContextKey'))->toBe('http_basics.request_id_source')
-        ->and(wiredProperty($resolver, 'proxies'))->toBe(app(TrustedProxyDetector::class))
+        ->and(wiredProperty($resolver, 'proxies'))->toBe(app(TrustedProxyDetectorContract::class))
         ->and(wiredProperty(app(RequestIdPropagator::class), 'allowedHosts'))->toBe(['api.test'])
         ->and(wiredProperty(app(RequestIdPropagator::class), 'resolver'))->toBe($resolver);
 });
@@ -68,7 +72,7 @@ it('refuses an unknown accept_from', function (mixed $acceptFrom): void {
 it('wires locale negotiation from config', function (): void {
     config([
         'http-basics.locale.supported' => ['it', 'en'],
-        'http-basics.locale.machine_doors' => ['v1/*'],
+        'http-basics.api_routes' => ['v1/*'],
         'http-basics.locale.cookie' => 'lang',
         'http-basics.locale.fallback' => 'it',
         'http-basics.locale.max_header_bytes' => 512,
@@ -77,12 +81,12 @@ it('wires locale negotiation from config', function (): void {
     ]);
     $negotiator = app(LocaleNegotiator::class);
 
-    expect(wiredProperty(app(SupportedLocales::class), 'locales'))->toBe(['it', 'en'])
-        ->and(wiredProperty(app(DefaultLocaleResolver::class), 'locale'))->toBe('it')
-        ->and(wiredProperty(app(MachineDoorClassifier::class), 'patterns'))->toBe(['v1/*'])
-        ->and(wiredProperty($negotiator, 'supported'))->toBe(app(SupportedLocales::class))
-        ->and(wiredProperty($negotiator, 'default'))->toBe(app(DefaultLocaleResolver::class))
-        ->and(wiredProperty($negotiator, 'doors'))->toBe(app(MachineDoorClassifier::class))
+    expect(wiredProperty(app(SupportedLocalesContract::class), 'locales'))->toBe(['it', 'en'])
+        ->and(wiredProperty(app(DefaultLocaleResolverContract::class), 'locale'))->toBe('it')
+        ->and(wiredProperty(app(ApiRouteClassifier::class), 'patterns'))->toBe(['v1/*'])
+        ->and(wiredProperty($negotiator, 'supported'))->toBe(app(SupportedLocalesContract::class))
+        ->and(wiredProperty($negotiator, 'default'))->toBe(app(DefaultLocaleResolverContract::class))
+        ->and(wiredProperty($negotiator, 'apiRoutes'))->toBe(app(ApiRouteClassifier::class))
         ->and(wiredProperty($negotiator, 'cookieName'))->toBe('lang')
         ->and(wiredProperty($negotiator, 'fallbackLocale'))->toBe('it')
         ->and(wiredProperty($negotiator, 'maxHeaderBytes'))->toBe(512)
@@ -92,7 +96,7 @@ it('wires locale negotiation from config', function (): void {
 it('falls back to the app locales, once each, when no locale list is configured', function (mixed $appLocale, mixed $fallbackLocale, array $expected): void {
     config(['http-basics.locale.supported' => [], 'app.locale' => $appLocale, 'app.fallback_locale' => $fallbackLocale]);
 
-    expect(wiredProperty(app(SupportedLocales::class), 'locales'))->toBe($expected);
+    expect(wiredProperty(app(SupportedLocalesContract::class), 'locales'))->toBe($expected);
 })->with([
     'two locales' => ['it', 'en', ['it', 'en']],
     'the same locale twice' => ['en', 'en', ['en']],
@@ -109,12 +113,11 @@ it('keeps the first of each repeated anonymous component, as a list', function (
 it('defaults to en when the app locale is unusable', function (mixed $appLocale): void {
     config(['app.locale' => $appLocale]);
 
-    expect(wiredProperty(app(DefaultLocaleResolver::class), 'locale'))->toBe('en');
+    expect(wiredProperty(app(DefaultLocaleResolverContract::class), 'locale'))->toBe('en');
 })->with(['', null]);
 
 it('wires the security headers policy from config', function (): void {
     config([
-        'http-basics.security.enabled' => false,
         'http-basics.security.x_frame_options' => 'SAMEORIGIN',
         'http-basics.security.referrer_policy' => 'no-referrer',
         'http-basics.security.permissions_policy' => 'camera=()',
@@ -122,35 +125,34 @@ it('wires the security headers policy from config', function (): void {
         'http-basics.security.csp.policy' => " default-src 'none' ",
         'http-basics.security.csp.report_only_policy' => "script-src 'self'",
         'http-basics.security.csp.report_uri' => 'https://report.test',
-        'http-basics.security.hsts.max_age' => '600',
+        'http-basics.security.hsts.max_age_seconds' => '600',
         'http-basics.security.hsts.include_subdomains' => true,
         'http-basics.security.hsts.preload' => true,
-        'http-basics.security.baseline_on_machine_doors' => false,
-        'http-basics.locale.machine_doors' => ['v1/*'],
+        'http-basics.security.baseline_on_api_routes' => false,
+        'http-basics.api_routes' => ['v1/*'],
     ]);
 
-    expect(app(SecurityHeadersPolicy::class))->toEqual(new SecurityHeadersPolicy(
-        enabled: false,
+    expect(app(SecurityHeadersPolicyData::class))->toEqual(new SecurityHeadersPolicyData(
         xFrameOptions: 'SAMEORIGIN',
         referrerPolicy: 'no-referrer',
         permissionsPolicy: 'camera=()',
-        cspMode: CspMode::Both,
+        cspMode: CspModeEnum::Both,
         csp: "default-src 'none'",
         cspReportOnly: "script-src 'self'",
         cspReportUri: 'https://report.test',
-        hstsMaxAge: 600,
-        hstsIncludeSubdomains: true,
-        hstsPreload: true,
-        baselineOnMachineDoors: false,
-        machineDoorPatterns: ['v1/*'],
+        hstsMaxAgeSeconds: 600,
+        shouldIncludeHstsSubdomains: true,
+        shouldPreloadHsts: true,
+        shouldApplyBaselineOnApiRoutes: false,
+        apiRoutePatterns: ['v1/*'],
     ));
 });
 
 it('refuses an unknown CSP mode', function (mixed $mode): void {
     config(['http-basics.security.csp.mode' => $mode]);
 
-    expect(fn () => app(SecurityHeadersPolicy::class))
-        ->toThrow(InvalidArgumentException::class, 'http-basics.security.csp.mode must be enforce, report-only, off, or both.');
+    expect(fn () => app(SecurityHeadersPolicyData::class))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.security.csp.mode must be enforce, report-only, or both.');
 })->with(['unknown' => ['loud'], 'null' => [null]]);
 
 it('wires the idempotency helpers from config', function (): void {
@@ -166,54 +168,58 @@ it('wires the idempotency helpers from config', function (): void {
         'http-basics.uploads.magic_signatures' => ['pdf' => ['25504446']],
     ]);
 
-    expect(wiredProperty(app(IdempotencyKeyValidator::class), 'format'))->toBe(IdempotencyKeyFormat::SfString)
+    $uploadPolicy = app(UploadPolicyResolverContract::class)->forContext('files');
+
+    expect(wiredProperty(app(IdempotencyKeyValidator::class), 'format'))->toBe(IdempotencyKeyFormatEnum::SfString)
         ->and(wiredProperty(app(IdempotencyKeyValidator::class), 'maxLength'))->toBe(64)
         ->and(wiredProperty(app(AnonymousBucketResolver::class), 'secret'))->toBe('  untrimmed-secret  ')
         ->and(wiredProperty(app(AnonymousBucketResolver::class), 'components'))->toBe(['route', 'ip'])
         ->and(wiredProperty(app(ReplayHeaderSanitizer::class), 'replayAllowlist'))->toBe(['Content-Type'])
         ->and(wiredProperty(app(ReplayHeaderSanitizer::class), 'deniedHeaders'))->toBe(['X-Secret'])
-        ->and(wiredProperty(app(FleetErrorRenderer::class), 'documentationUrl'))->toBe('https://docs.test')
-        ->and(wiredProperty(app(FleetErrorRenderer::class), 'translator'))->toBe(app('translator'))
-        ->and(wiredProperty(app(UploadPolicyResolver::class), 'contexts'))->toBe(['files' => ['max_bytes' => 10]])
-        ->and(wiredProperty(app(UploadPolicyResolver::class), 'defaultMagic'))->toBe(['pdf' => ['25504446']]);
+        ->and(wiredProperty(app(JsonErrorRenderer::class), 'documentationUrl'))->toBe('https://docs.test')
+        ->and(wiredProperty(app(JsonErrorRenderer::class), 'translator'))->toBe(app('translator'))
+        ->and($uploadPolicy->maxBytes())->toBe(10)
+        ->and($uploadPolicy->magicSignatures())->toBe(['pdf' => ['25504446']]);
 });
 
-it('treats unusable secrets and upload maps as empty', function (): void {
-    config([
-        'http-basics.idempotency.anonymous.secret' => null,
-        'http-basics.uploads.contexts' => 'files',
-        'http-basics.uploads.magic_signatures' => 'pdf',
-    ]);
+it('treats an unusable anonymous secret as empty and rejects unusable upload maps', function (): void {
+    config(['http-basics.idempotency.anonymous.secret' => null]);
 
-    expect(wiredProperty(app(AnonymousBucketResolver::class), 'secret'))->toBe('')
-        ->and(wiredProperty(app(UploadPolicyResolver::class), 'contexts'))->toBe([])
-        ->and(wiredProperty(app(UploadPolicyResolver::class), 'defaultMagic'))->toBe([]);
+    expect(wiredProperty(app(AnonymousBucketResolver::class), 'secret'))->toBe('');
+
+    config(['http-basics.uploads.contexts' => 'files']);
+    expect(fn () => app(UploadPolicyResolverContract::class))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.uploads.contexts');
+
+    config(['http-basics.uploads.contexts' => [], 'http-basics.uploads.magic_signatures' => 'pdf']);
+    expect(fn () => app(UploadPolicyResolverContract::class))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.uploads.magic_signatures');
 });
 
 it('picks the error renderer and the augmenter mode from errors.format', function (string $format, string $renderer, bool $hasProblemDetails): void {
     config(['http-basics.errors.format' => $format, 'http-basics.errors.problem_type_base_uri' => 'https://errors.test/']);
 
-    expect(app(ErrorRenderer::class))->toBeInstanceOf($renderer)
+    expect(app(IdempotencyErrorRendererContract::class))->toBeInstanceOf($renderer)
         ->and(wiredProperty(app(ExceptionErrorCodeAugmenter::class), 'problemDetails') !== null)->toBe($hasProblemDetails)
-        ->and(wiredProperty(app(ExceptionErrorCodeAugmenter::class), 'machineDoors'))->toBe(app(MachineDoorClassifier::class))
+        ->and(wiredProperty(app(ExceptionErrorCodeAugmenter::class), 'apiRoutes'))->toBe(app(ApiRouteClassifier::class))
         ->and(wiredProperty(app(ProblemDetailsErrorRenderer::class), 'problemTypeBaseUri'))->toBe('https://errors.test/')
-        ->and(wiredProperty(app(ProblemDetailsErrorRenderer::class), 'fleet'))->toBe(app(FleetErrorRenderer::class))
+        ->and(wiredProperty(app(ProblemDetailsErrorRenderer::class), 'fleet'))->toBe(app(JsonErrorRenderer::class))
         ->and(wiredProperty(app(ProblemDetailsErrorRenderer::class), 'translator'))->toBe(app('translator'))
         ->and(wiredProperty(app(ProblemDetailsErrorRenderer::class), 'instances'))->toBeNull();
 })->with([
-    'fleet' => ['fleet', FleetErrorRenderer::class, false],
+    'fleet' => ['fleet', JsonErrorRenderer::class, false],
     'problem details' => ['problem_details', ProblemDetailsErrorRenderer::class, true],
 ]);
 
 it('hands the problem renderer a bound instance resolver', function (): void {
-    $instances = new class implements ProblemInstanceResolver
+    $instances = new class implements ProblemInstanceResolverContract
     {
         public function instance(Request $request, string $errorCode): ?string
         {
             return null;
         }
     };
-    app()->instance(ProblemInstanceResolver::class, $instances);
+    app()->instance(ProblemInstanceResolverContract::class, $instances);
 
     expect(wiredProperty(app(ProblemDetailsErrorRenderer::class), 'instances'))->toBe($instances);
 });
@@ -226,7 +232,7 @@ it('builds the cache store from config', function (): void {
         'http-basics.idempotency.lock_ttl_seconds' => 20,
         'http-basics.idempotency.stale_after_seconds' => 10,
     ]);
-    $store = app(IdempotencyStore::class);
+    $store = app(IdempotencyStoreContract::class);
 
     expect($store)->toBeInstanceOf(CacheIdempotencyStore::class)
         ->and(wiredProperty($store, 'cache'))->toBe(cache()->store('array'))
@@ -235,7 +241,7 @@ it('builds the cache store from config', function (): void {
         ->and(wiredProperty($store, 'staleAfterSeconds'))->toBe(10);
 });
 
-it('builds the database store from config', function (): void {
+it('builds the database store from config and the fixed table', function (): void {
     config([
         'database.connections.idempotency' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''],
         'http-basics.idempotency.store' => 'database',
@@ -246,22 +252,43 @@ it('builds the database store from config', function (): void {
         'http-basics.idempotency.lock_ttl_seconds' => 20,
         'http-basics.idempotency.stale_after_seconds' => 10,
     ]);
-    $store = app(IdempotencyStore::class);
+    $store = app(IdempotencyStoreContract::class);
 
     expect($store)->toBeInstanceOf(DatabaseIdempotencyStore::class)
         ->and(wiredProperty($store, 'connection')->getName())->toBe('idempotency')
         ->and(wiredProperty($store, 'cache'))->toBe(cache()->store('array'))
-        ->and(wiredProperty($store, 'table'))->toBe('idempotency_custom')
+        ->and(wiredProperty($store, 'table'))->toBe('idempotency_records')
         ->and(wiredProperty($store, 'ttlSeconds'))->toBe(100)
         ->and(wiredProperty($store, 'lockTtlSeconds'))->toBe(20)
         ->and(wiredProperty($store, 'staleAfterSeconds'))->toBe(10);
+});
+
+it('does not resolve the database twice for a database eraser', function (): void {
+    config(['http-basics.idempotency.store' => 'database']);
+    $databaseManager = $this->app->make('db');
+    $resolutions = 0;
+    $this->app->bind('db', function () use ($databaseManager, &$resolutions): mixed {
+        $resolutions++;
+
+        if ($resolutions > 1) {
+            throw new RuntimeException('The eraser must use the same database connection only once.');
+        }
+
+        return $databaseManager;
+    });
+
+    $eraser = app(HttpBasicsEraser::class);
+
+    expect($eraser)->toBeInstanceOf(HttpBasicsEraser::class)
+        ->and($resolutions)->toBe(1)
+        ->and(wiredProperty($eraser, 'cacheTransactionConnection'))->toBeNull();
 });
 
 it('wires the idempotency middleware from config', function (): void {
     config([
         'http-basics.idempotency.anonymous.enabled' => true,
         'http-basics.idempotency.anonymous.secret' => str_repeat('s', 32),
-        'http-basics.idempotency.methods' => ['PUT', ''],
+        'http-basics.idempotency.methods' => ['put'],
         'http-basics.idempotency.require_json' => false,
         'http-basics.idempotency.max_body_bytes' => 111,
         'http-basics.idempotency.max_response_bytes' => 222,
@@ -272,22 +299,22 @@ it('wires the idempotency middleware from config', function (): void {
     ]);
     $middleware = app(HandleIdempotencyMiddleware::class);
 
-    expect(wiredProperty($middleware, 'store'))->toBe(app(IdempotencyStore::class))
+    expect(wiredProperty($middleware, 'store'))->toBe(app(IdempotencyStoreContract::class))
         ->and(wiredProperty($middleware, 'keyValidator'))->toBe(app(IdempotencyKeyValidator::class))
         ->and(wiredProperty($middleware, 'anonymousBuckets'))->toBe(app(AnonymousBucketResolver::class))
-        ->and(wiredProperty($middleware, 'anonymousEnabled'))->toBeTrue()
-        ->and(wiredProperty($middleware, 'errorRenderer'))->toBe(app(ErrorRenderer::class))
+        ->and(wiredProperty($middleware, 'isAnonymousEnabled'))->toBeTrue()
+        ->and(wiredProperty($middleware, 'errorRenderer'))->toBe(app(IdempotencyErrorRendererContract::class))
         ->and(wiredProperty($middleware, 'headerSanitizer'))->toBe(app(ReplayHeaderSanitizer::class))
         ->and(wiredProperty($middleware, 'requestIds'))->toBe(app(RequestIdResolver::class))
-        ->and(wiredProperty($middleware, 'machineDoors'))->toBe(app(MachineDoorClassifier::class))
+        ->and(wiredProperty($middleware, 'apiRoutes'))->toBe(app(ApiRouteClassifier::class))
         ->and(wiredProperty($middleware, 'locale'))->toBe(app(LocaleNegotiator::class))
         ->and(wiredProperty($middleware, 'methods'))->toBe(['PUT'])
-        ->and(wiredProperty($middleware, 'requireJson'))->toBeFalse()
+        ->and(wiredProperty($middleware, 'shouldRequireJson'))->toBeFalse()
         ->and(wiredProperty($middleware, 'maxBodyBytes'))->toBe(111)
         ->and(wiredProperty($middleware, 'maxResponseBytes'))->toBe(222)
         ->and(wiredProperty($middleware, 'defaultLockTtlSeconds'))->toBe(33)
         ->and(wiredProperty($middleware, 'defaultMaxHandlerSeconds'))->toBe(22)
-        ->and(wiredProperty($middleware, 'retryAfterSeconds'))->toBe(44)
+        ->and(wiredProperty($middleware, 'staleAfterSeconds'))->toBe(44)
         ->and(wiredProperty($middleware, 'replayHeaderName'))->toBe('X-Replayed');
 });
 
@@ -316,6 +343,7 @@ it('refuses idempotency config that cannot work, at boot', function (array $conf
     'anon unknown component' => [['http-basics.idempotency.anonymous.enabled' => true, 'http-basics.idempotency.anonymous.secret' => str_repeat('s', 32), 'http-basics.idempotency.anonymous.components' => ['ip', 'cookie']], 'may only contain ip, user_agent, and route.'],
     'anon no component' => [['http-basics.idempotency.anonymous.enabled' => true, 'http-basics.idempotency.anonymous.secret' => str_repeat('s', 32), 'http-basics.idempotency.anonymous.components' => ['']], 'must contain at least one valid component.'],
     'unknown error format' => [['http-basics.errors.format' => 'xml'], 'http-basics.errors.format must be fleet or problem_details.'],
+    'migration loading not boolean' => [['http-basics.migrations.load' => 'false'], 'http-basics.migrations.load must be a boolean or null.'],
 ]);
 
 it('accepts the smallest valid idempotency config, and skips anonymous checks when it is off', function (): void {
@@ -362,11 +390,27 @@ it('registers the prune command and publishes the lang files', function (): void
         ->toBe([dirname(__DIR__, 2).'/src/Laravel/../../lang' => app()->langPath('vendor/http-basics')]);
 });
 
+it('uses a product scanner binding instead of the null scanner', function (): void {
+    $scanner = new class implements MalwareScannerContract
+    {
+        public function scanPath(string $absolutePath): ScanResultEnum
+        {
+            return ScanResultEnum::Clean;
+        }
+    };
+
+    app()->instance(MalwareScannerContract::class, $scanner);
+    app()->forgetInstance(UploadValidator::class);
+
+    expect(app(MalwareScannerContract::class))->toBe($scanner)
+        ->and(wiredProperty(app(UploadValidator::class), 'scanner'))->toBe($scanner);
+});
+
 it('refuses a cache store that is not an Illuminate repository', function (): void {
     $factory = Mockery::mock(Factory::class);
     $factory->shouldReceive('store')->andReturn(Mockery::mock(Repository::class));
     app()->instance(Factory::class, $factory);
 
-    expect(fn () => app(IdempotencyStore::class))
+    expect(fn () => app(IdempotencyStoreContract::class))
         ->toThrow(InvalidArgumentException::class, 'The idempotency cache store must be an Illuminate cache repository.');
 });
