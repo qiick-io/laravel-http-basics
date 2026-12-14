@@ -30,9 +30,6 @@ final class Fingerprinter
      */
     public const int VERSION = 2;
 
-    /** The stored form names the material version and the digest: `v2:sha256:<hex>`. */
-    private const string PREFIX = 'v'.self::VERSION.':sha256:';
-
     /**
      * @throws JsonException When JSON is invalid or an uploaded file cannot be fingerprinted.
      * @throws PayloadTooLargeException When the body exceeds maxBytes.
@@ -65,7 +62,7 @@ final class Fingerprinter
 
         $material = $method."\n".$pathLine."\n".$mediaType."\n".$bucket."\n".$canonicalBody."\n".$acceptLanguageSuffix;
 
-        return self::PREFIX.hash('sha256', $material);
+        return self::versionPrefix().hash('sha256', $material);
     }
 
     /**
@@ -82,7 +79,7 @@ final class Fingerprinter
         $remainingBytes = $maxBytes - $fieldBytes;
         $contentLength = filter_var($request->server->get('CONTENT_LENGTH'), FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE);
 
-        if ($remainingBytes < 0 || ($contentLength ?? 0) > $maxBytes) {
+        if ($remainingBytes < 0 || ($contentLength !== null && $contentLength > $maxBytes)) {
             throw new PayloadTooLargeException;
         }
 
@@ -177,8 +174,16 @@ final class Fingerprinter
             return true;
         }
 
-        return str_starts_with($fingerprint, self::PREFIX)
-            && preg_match('/^[0-9a-f]{64}$/D', substr($fingerprint, strlen(self::PREFIX))) === 1;
+        $prefix = self::versionPrefix();
+
+        return str_starts_with($fingerprint, $prefix)
+            && preg_match('/^[0-9a-f]{64}$/D', substr($fingerprint, strlen($prefix))) === 1;
+    }
+
+    /** The reader and writer derive the same digest tag from the material version. */
+    private static function versionPrefix(): string
+    {
+        return 'v'.self::VERSION.':sha256:';
     }
 
     private function canonicalQueryString(Request $request): string

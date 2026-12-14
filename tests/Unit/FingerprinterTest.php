@@ -342,6 +342,11 @@ it('includes the full non-JSON content type when the raw body is available', fun
         ->toBe('v2:sha256:a1170253a0177e011265a890a2ced2a7b7e2c7e12c85023c41ac33b6ce9b5eb7')
         ->not->toBe($fingerprinter->fingerprint($request('text/plain; charset=US-ASCII'), 1024, shouldUseJsonBody: false))
         ->not->toBe($fingerprinter->fingerprint($request('multipart/form-data; boundary=example'), 1024, shouldUseJsonBody: false));
+
+    $multipart = $request('multipart/form-data; boundary=example');
+
+    expect($fingerprinter->fingerprint($multipart, 1024, shouldUseJsonBody: false))
+        ->not->toBe($fingerprinter->fingerprint($request('multipart/form-data; boundary=other'), 1024, shouldUseJsonBody: false));
 });
 
 it('limits the declared size and the parsed fields when PHP consumes the multipart stream', function (): void {
@@ -357,6 +362,14 @@ it('limits the declared size and the parsed fields when PHP consumes the multipa
         ->and(fn () => $fingerprinter->fingerprint($request(['name' => 'ok'], ['CONTENT_LENGTH' => '129']), 128, shouldUseJsonBody: false))
         ->toThrow(PayloadTooLargeException::class)
         ->and(fn () => $fingerprinter->fingerprint($request(['name' => str_repeat('a', 129)], []), 128, shouldUseJsonBody: false))
+        ->toThrow(PayloadTooLargeException::class);
+
+    $fields = ['name' => 'ok'];
+    $fieldBytes = strlen(serialize($fields));
+
+    expect($fingerprinter->fingerprint($request($fields, []), $fieldBytes, shouldUseJsonBody: false))
+        ->toBeString()
+        ->and(fn () => $fingerprinter->fingerprint($request($fields, []), $fieldBytes - 1, shouldUseJsonBody: false))
         ->toThrow(PayloadTooLargeException::class);
 });
 
@@ -393,7 +406,7 @@ it('refuses to fingerprint uploads whose size or contents cannot be read', funct
 
         public function getPathname(): string
         {
-            return parent::getPathname().'/missing';
+            return $this->hasSize ? parent::getPathname().'/missing' : parent::getPathname();
         }
     };
 
@@ -405,3 +418,13 @@ it('refuses to fingerprint uploads whose size or contents cannot be read', funct
     'unreadable size' => [false],
     'unreadable contents' => [true],
 ]);
+
+it('refuses unexpected values in a multipart file bag', function (): void {
+    $request = Request::create(
+        '/items', 'POST', [], [], ['files' => ['receipt' => 'invalid']],
+        ['CONTENT_TYPE' => 'multipart/form-data; boundary=example'],
+    );
+
+    expect(fn () => (new Fingerprinter)->fingerprint($request, 1024, shouldUseJsonBody: false))
+        ->toThrow(JsonException::class, 'An uploaded file cannot be fingerprinted.');
+});
