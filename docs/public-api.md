@@ -394,6 +394,11 @@ pre-release and is recorded in `UPGRADING.md`.
 
 This package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+- **Default security headers.** The default header values, including the built-in
+  CSP, are part of the 1.x compatibility contract. Tightening them in a way that
+  changes existing application behaviour requires a major release. Minor releases
+  may add opt-in policies. Applications can tighten their own policy in the
+  published config file or in code.
 - **Deprecation in minor releases.** Mark deprecated PHP symbols with
   `@deprecated`, issue a runtime notice where appropriate, and document the
   deprecated API in `CHANGELOG.md` under **Deprecated** and its replacement

@@ -60,6 +60,9 @@ this package).
 Run `php artisan http-basics:check` during deployment and from the product's
 upgrade command after migrations. It reports invalid settings and unreachable
 idempotency stores and exits with status 1 when a check fails.
+It warns when the default credential bucket resolver is still in use and
+anonymous idempotency is disabled. Installations without keyed routes can
+ignore this warning. The warning itself leaves the check successful.
 
 ### Fleet error shape (landed)
 
@@ -341,6 +344,14 @@ persist or replay the response payload. Use them for secret-issuing routes.
 Retries of a sealed claim receive `409 idempotency_not_replayable`. If completing
 or sealing the record fails, the store attempts a separate `:sealed` cache marker.
 
+Use the database store for atomic lease checks when completing or sealing a
+claim. It updates the in-progress row and checks its lease in the same SQL
+statement, so an old claimant cannot overwrite a replacement lease. The cache
+store checks the lease and writes the record in separate operations. When a
+stale claim is taken over between those operations, an old claimant can
+overwrite the replacement. Both stores require a shared cache for locks across
+workers.
+
 **Handlers must be atomic.** Exceptions, 429, 5xx and other unstorable
 responses outside 2xx/3xx release the claim. A retry can safely run the handler
 again only if a failing handler leaves nothing behind: wrap its writes in one database transaction, make no external call (payment,
@@ -381,9 +392,10 @@ and a JSON string containing the same digits have the same fingerprint.
 `idempotency.methods` accepts a non-empty list of method tokens, compared
 case-insensitively. A keyed path over 2,048 characters receives HTTP 414 before
 the middleware claims a key. With `idempotency.require_json = false`, retries
-must match the submitted body and parsed form fields. For parsed multipart POST
-requests, the fingerprint incorporates uploaded file names, MIME types and
-content digests and ignores the transport boundary.
+must keep the same body bytes when available and preserve the order of parsed
+fields and files. For parsed multipart POST requests, the fingerprint
+incorporates uploaded file names, MIME types and content digests and ignores
+the transport boundary.
 
 ### Personal data erasure
 
