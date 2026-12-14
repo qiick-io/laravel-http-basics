@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\ServiceProvider;
 use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
 
@@ -32,6 +34,38 @@ it('publishes the idempotency migration under http-basics-migrations', function 
         ->and(realpath((string) $source))->toBe(realpath(
             dirname(__DIR__, 1).'/../database/migrations/2026_11_22_000001_create_idempotency_records_table.php',
         ));
+});
+
+it('publishes the frozen migration name once across a forced republish', function (): void {
+    $directory = sys_get_temp_dir().'/http-basics-migrations-'.bin2hex(random_bytes(8));
+    $originalPath = $this->app->databasePath();
+    $previousClock = Carbon::getTestNow();
+    $basename = '2026_11_22_000001_create_idempotency_records_table.php';
+    $arguments = ['--provider' => HttpBasicsServiceProvider::class, '--tag' => 'http-basics-migrations'];
+
+    try {
+        $this->app->useDatabasePath($directory);
+        bootProvider();
+
+        Carbon::setTestNow('2026-12-01 10:00:00');
+        $this->artisan('vendor:publish', $arguments)->assertSuccessful();
+        expect($directory.'/migrations/'.$basename)->toBeFile();
+
+        // A later republish overwrites the same file.
+        file_put_contents($directory.'/migrations/'.$basename, 'old published contents');
+        Carbon::setTestNow('2026-12-02 10:00:00');
+        $this->artisan('vendor:publish', $arguments + ['--force' => true])->assertSuccessful();
+
+        expect(glob($directory.'/migrations/*.php'))->toBe([$directory.'/migrations/'.$basename])
+            ->and(file_get_contents($directory.'/migrations/'.$basename))->toBe(
+                file_get_contents(dirname(__DIR__, 2).'/database/migrations/'.$basename),
+            );
+    } finally {
+        Carbon::setTestNow($previousClock);
+        $this->app->useDatabasePath($originalPath);
+        bootProvider();
+        File::deleteDirectory($directory);
+    }
 });
 
 it('loads the package migration only for the database store by default', function (array $environment, bool $shouldLoad): void {

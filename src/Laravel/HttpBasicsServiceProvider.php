@@ -59,7 +59,6 @@ use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
 use Qiick\HttpBasics\Security\StrictCspPolicyBuilder;
 use Qiick\HttpBasics\Security\ViteFriendlyCspPolicyBuilder;
-use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
 use Qiick\HttpBasics\Uploads\FileNameSanitizer;
 use Qiick\HttpBasics\Uploads\HardFloor;
 use Qiick\HttpBasics\Uploads\NullMalwareScanner;
@@ -209,16 +208,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
         $this->app->singleton(MalwareScannerContract::class, NullMalwareScanner::class);
         $this->app->singleton(HardFloor::class);
         $this->app->singleton(FileNameSanitizer::class);
-        $this->app->singleton(UploadPolicyResolverContract::class, function (Application $app): UploadPolicyResolverContract {
-            $settings = $this->settings($app);
-            $contexts = $settings->value('uploads.contexts');
-            $magic = $settings->value('uploads.magic_signatures');
-
-            return new ConfigUploadPolicyResolver(
-                is_array($contexts) ? $contexts : [],
-                is_array($magic) ? $magic : [],
-            );
-        });
+        $this->app->singleton(UploadPolicyResolverContract::class, fn (Application $app): UploadPolicyResolverContract => $this->settings($app)->uploadPolicyResolver());
         $this->app->singleton(UploadValidator::class, fn (Application $app): UploadValidator => new UploadValidator(
             $app->make(UploadPolicyResolverContract::class),
             $app->make(FileNameSanitizer::class),
@@ -351,7 +341,7 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 $app->make(RequestIdResolver::class),
                 $app->make(ApiRouteClassifier::class),
                 $app->make(LocaleNegotiator::class),
-                $settings->stringList('idempotency.methods'),
+                $settings->idempotencyMethods(),
                 $settings->bool('idempotency.require_json'),
                 $settings->int('idempotency.max_body_bytes'),
                 $settings->int('idempotency.max_response_bytes'),
@@ -387,7 +377,8 @@ final class HttpBasicsServiceProvider extends ServiceProvider
                 __DIR__.'/../../config/http-basics.php' => config_path('http-basics.php'),
             ], 'http-basics-config');
 
-            $this->publishesMigrations([
+            // Keep the migration name stable across publishes and package-managed installs.
+            $this->publishes([
                 $migrationsPath.'/2026_11_22_000001_create_idempotency_records_table.php' => database_path('migrations/2026_11_22_000001_create_idempotency_records_table.php'),
             ], 'http-basics-migrations');
 

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Qiick\HttpBasics\Idempotency\Fingerprinter;
 use Qiick\HttpBasics\Idempotency\PayloadTooLargeException;
 
@@ -330,3 +331,66 @@ it('rejects JSON object keys that the PHP object decoder cannot represent', func
 
     expect(fn () => (new Fingerprinter)->fingerprint($request, 1024))->toThrow(JsonException::class);
 });
+
+it('includes the full non-JSON content type when the raw body is available', function (): void {
+    $request = static fn (string $contentType): Request => Request::create(
+        '/items', 'POST', [], [], [], ['CONTENT_TYPE' => $contentType], 'item=1',
+    );
+    $fingerprinter = new Fingerprinter;
+
+    expect($fingerprinter->fingerprint($request('text/plain; charset=UTF-8'), 1024, shouldUseJsonBody: false))
+        ->toBe('v2:sha256:a1170253a0177e011265a890a2ced2a7b7e2c7e12c85023c41ac33b6ce9b5eb7')
+        ->not->toBe($fingerprinter->fingerprint($request('text/plain; charset=US-ASCII'), 1024, shouldUseJsonBody: false))
+        ->not->toBe($fingerprinter->fingerprint($request('multipart/form-data; boundary=example'), 1024, shouldUseJsonBody: false));
+});
+
+it('limits the declared size and the parsed fields when PHP consumes the multipart stream', function (): void {
+    $request = static fn (array $fields, array $server): Request => Request::create(
+        '/items', 'POST', $fields, [], [], $server + ['CONTENT_TYPE' => 'multipart/form-data; boundary=example'],
+    );
+    $fingerprinter = new Fingerprinter;
+
+    expect($fingerprinter->fingerprint($request(['name' => 'ok'], ['CONTENT_LENGTH' => '128']), 128, shouldUseJsonBody: false))
+        ->toBeString()
+        ->and($fingerprinter->fingerprint($request([], ['CONTENT_LENGTH' => '']), 128, shouldUseJsonBody: false))
+        ->toBeString()
+        ->and(fn () => $fingerprinter->fingerprint($request(['name' => 'ok'], ['CONTENT_LENGTH' => '129']), 128, shouldUseJsonBody: false))
+        ->toThrow(PayloadTooLargeException::class)
+        ->and(fn () => $fingerprinter->fingerprint($request(['name' => str_repeat('a', 129)], []), 128, shouldUseJsonBody: false))
+        ->toThrow(PayloadTooLargeException::class);
+});
+
+it('distinguishes client filenames and MIME types for identical multipart file bytes', function (): void {
+    $source = UploadedFile::fake()->createWithContent('receipt.txt', 'paid');
+    $request = static fn (string $name, string $mimeType): Request => Request::create(
+        '/items',
+        'POST',
+        [],
+        [],
+        ['files' => ['optional' => null, 'receipt' => new UploadedFile($source->getPathname(), $name, $mimeType, test: true)]],
+        ['CONTENT_TYPE' => 'multipart/form-data; boundary=example'],
+    );
+    $fingerprinter = new Fingerprinter;
+    $original = $fingerprinter->fingerprint($request('receipt.txt', 'text/plain'), 1024, shouldUseJsonBody: false);
+
+    expect($original)->not->toBe($fingerprinter->fingerprint($request('invoice.txt', 'text/plain'), 1024, shouldUseJsonBody: false))
+        ->and($original)->not->toBe($fingerprinter->fingerprint($request('receipt.txt', 'application/octet-stream'), 1024, shouldUseJsonBody: false));
+});
+
+it('refuses to fingerprint uploads whose size or contents cannot be read', function (bool $hasSize): void {
+    $source = UploadedFile::fake()->createWithContent('receipt.txt', 'paid');
+    $file = Mockery::mock(UploadedFile::class, [$source->getPathname(), 'receipt.txt', 'text/plain', UPLOAD_ERR_OK, true])->makePartial();
+    $file->expects('getSize')->andReturn($hasSize ? 4 : false);
+
+    if ($hasSize) {
+        $file->expects('getPathname')->andReturn($source->getPathname().'/missing');
+    }
+
+    $request = Request::create('/items', 'POST', [], [], ['file' => $file], ['CONTENT_TYPE' => 'multipart/form-data']);
+
+    expect(fn () => (new Fingerprinter)->fingerprint($request, 1024, shouldUseJsonBody: false))
+        ->toThrow(JsonException::class, 'An uploaded file cannot be fingerprinted.');
+})->with([
+    'unreadable size' => [false],
+    'unreadable contents' => [true],
+]);

@@ -120,8 +120,7 @@ it('keeps the defaults equal to the shipped config file read with no env vars', 
 
     /** @var array<string, mixed> $shippedConfig */
     $shippedConfig = require __DIR__.'/../../config/http-basics.php';
-    unset($shippedConfig['uploads']);
-    // Every leaf, a list counting as one value; null leaves are keys that are off by default.
+    // Lists and whole upload maps are atomic defaults. Null leaves are off by default.
     $shippedDefaults = array_filter(shippedLeaves($shippedConfig), static fn (mixed $value): bool => $value !== null);
     $defaults = PackageConfig::defaults();
     ksort($shippedDefaults);
@@ -139,7 +138,7 @@ function shippedLeaves(array $config, string $prefix = ''): array
     $leaves = [];
 
     foreach ($config as $key => $value) {
-        if (is_array($value) && ! array_is_list($value)) {
+        if (is_array($value) && ! array_is_list($value) && $prefix !== 'uploads.') {
             $leaves += shippedLeaves($value, $prefix.$key.'.');
 
             continue;

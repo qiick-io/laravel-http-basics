@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -33,6 +34,7 @@ afterEach(function (): void {
 function configurePreReleaseDatabase(): void
 {
     config(['http-basics.idempotency.store' => 'database']);
+    Schema::dropIfExists('idempotency_records');
     $migration = require dirname(__DIR__, 2).'/database/migrations/2026_11_22_000001_create_idempotency_records_table.php';
     $migration->up();
 }
@@ -160,12 +162,14 @@ it('retains the response body and allowed headers in the default replay cache un
     });
 });
 
-it('uses the format index for the new-claim guard on SQLite', function (): void {
+it('creates the format index for new claims and verifies the SQLite query plan', function (): void {
+    configurePreReleaseDatabase();
+    expect(Schema::hasIndex('idempotency_records', ['bucket', 'is_v2_key_hash', 'expires_at']))->toBeTrue();
+
     if (DB::connection()->getDriverName() !== 'sqlite') {
         return;
     }
 
-    configurePreReleaseDatabase();
     $guardQuery = null;
     DB::listen(function (QueryExecuted $query) use (&$guardQuery): void {
         if (str_starts_with($query->sql, 'select exists') && str_contains($query->sql, 'expires_at')) {
@@ -206,7 +210,7 @@ it('writes and reads all database timestamps in UTC under a non-UTC app timezone
     }
 });
 
-it('uses the raw body when JSON enforcement is disabled for multipart requests', function (): void {
+it('replays the same parsed multipart fields and refuses changed fields', function (): void {
     config(['http-basics.idempotency.require_json' => false]);
     Route::post('/api/pre-release', static fn (Request $request) => response()->json([
         'quantity' => $request->input('quantity'),
@@ -214,8 +218,102 @@ it('uses the raw body when JSON enforcement is disabled for multipart requests',
     $headers = ['Idempotency-Key' => (string) Str::uuid(), 'Content-Type' => 'multipart/form-data; boundary=example'];
 
     $this->post('/api/pre-release', ['quantity' => '1'], $headers)->assertCreated()->assertJsonPath('quantity', '1');
-    $this->post('/api/pre-release', ['quantity' => '2'], $headers)
+    $this->post('/api/pre-release', ['quantity' => '1'], array_replace($headers, ['Content-Type' => 'multipart/form-data; boundary=different']))
         ->assertCreated()->assertJsonPath('quantity', '1')->assertHeader('Idempotent-Replayed', 'true');
+    $this->post('/api/pre-release', ['quantity' => '2'], $headers)
+        ->assertUnprocessable()->assertJsonPath('error', 'idempotency_payload_mismatch');
+});
+
+it('uses form-encoded body bytes for replay identity when JSON is optional', function (): void {
+    config(['http-basics.idempotency.require_json' => false]);
+    Route::post('/api/pre-release', static fn (Request $request) => response()->json([
+        'quantity' => $request->input('quantity'),
+    ], 201))->middleware(HandleIdempotencyMiddleware::class);
+
+    $server = ['HTTP_IDEMPOTENCY_KEY' => (string) Str::uuid(), 'CONTENT_TYPE' => 'application/x-www-form-urlencoded'];
+    $submit = fn (string $quantity) => $this->call('POST', '/api/pre-release', ['quantity' => $quantity], server: $server, content: 'quantity='.$quantity);
+
+    $submit('1')->assertCreated()->assertJsonPath('quantity', '1');
+    $submit('1')->assertCreated()->assertHeader('Idempotent-Replayed', 'true')->assertJsonPath('quantity', '1');
+    $submit('2')->assertUnprocessable()->assertJsonPath('error', 'idempotency_payload_mismatch');
+});
+
+it('includes multipart file contents in replay identity without using temporary paths', function (): void {
+    config(['http-basics.idempotency.require_json' => false]);
+    Route::post('/api/pre-release', static fn () => response()->json(['accepted' => true], 201))
+        ->middleware(HandleIdempotencyMiddleware::class);
+    $headers = ['Idempotency-Key' => (string) Str::uuid(), 'Content-Type' => 'multipart/form-data; boundary=example'];
+    $submit = fn (string $content) => $this->post('/api/pre-release', [
+        'attachments' => ['receipt' => UploadedFile::fake()->createWithContent('receipt.txt', $content)],
+    ], $headers);
+
+    $submit('paid')->assertCreated();
+    $submit('paid')->assertCreated()->assertHeader('Idempotent-Replayed', 'true');
+    $submit('void')->assertUnprocessable()->assertJsonPath('error', 'idempotency_payload_mismatch');
+});
+
+it('compares raw non-JSON bytes when there are no parsed fields', function (): void {
+    config(['http-basics.idempotency.require_json' => false]);
+    Route::post('/api/pre-release', static fn () => response()->json([], 201))
+        ->middleware(HandleIdempotencyMiddleware::class);
+    $server = ['HTTP_IDEMPOTENCY_KEY' => (string) Str::uuid(), 'CONTENT_TYPE' => 'text/plain'];
+    $submit = fn (string $content) => $this->call('POST', '/api/pre-release', server: $server, content: $content);
+
+    $submit('first')->assertCreated();
+    $submit('first')->assertCreated()->assertHeader('Idempotent-Replayed', 'true');
+    $submit('second')->assertUnprocessable()->assertJsonPath('error', 'idempotency_payload_mismatch');
+});
+
+it('bounds multipart fingerprinting by the aggregate upload size', function (): void {
+    config(['http-basics.idempotency.require_json' => false, 'http-basics.idempotency.max_body_bytes' => 10]);
+    Route::post('/api/pre-release', static fn () => response()->json([], 201))
+        ->middleware(HandleIdempotencyMiddleware::class);
+    $headers = ['Idempotency-Key' => (string) Str::uuid(), 'Content-Type' => 'multipart/form-data; boundary=example'];
+
+    $this->post('/api/pre-release', [
+        'first' => UploadedFile::fake()->createWithContent('first.txt', '12345'),
+        'second' => UploadedFile::fake()->createWithContent('second.txt', '67890'),
+    ], $headers)->assertCreated();
+
+    $this->post('/api/pre-release', [
+        'first' => UploadedFile::fake()->createWithContent('first.txt', '12345'),
+        'second' => UploadedFile::fake()->createWithContent('second.txt', '678901'),
+    ], $headers)->assertStatus(413);
+});
+
+it('refuses incomplete uploads before claiming the idempotency key', function (): void {
+    config(['http-basics.idempotency.require_json' => false]);
+    Route::post('/api/pre-release', static fn () => response()->json([], 201))
+        ->middleware(HandleIdempotencyMiddleware::class);
+    $headers = ['Idempotency-Key' => (string) Str::uuid(), 'Content-Type' => 'multipart/form-data; boundary=example'];
+
+    $this->post('/api/pre-release', [
+        'file' => new UploadedFile('', 'receipt.txt', 'text/plain', UPLOAD_ERR_PARTIAL, true),
+    ], $headers)->assertUnprocessable()->assertJsonPath('error', 'validation_failed');
+
+    $this->post('/api/pre-release', [
+        'file' => UploadedFile::fake()->createWithContent('receipt.txt', 'complete'),
+    ], $headers)->assertCreated();
+});
+
+it('applies required mode when configured methods use lowercase HTTP tokens', function (): void {
+    config(['http-basics.idempotency.methods' => ['post']]);
+    bootProvider();
+    Route::post('/api/pre-release', static fn () => response()->json([], 201))
+        ->middleware(HandleIdempotencyMiddleware::class.':required');
+
+    $this->postJson('/api/pre-release')->assertBadRequest()->assertJsonPath('error', 'idempotency_key_required');
+    $this->postJson('/api/pre-release', [], ['Idempotency-Key' => (string) Str::uuid()])->assertCreated();
+});
+
+it('rejects a keyed path longer than the storage column before claiming it', function (): void {
+    configurePreReleaseDatabase();
+    Route::post('/{path}', static fn () => response()->json([], 201))
+        ->middleware(HandleIdempotencyMiddleware::class.':required');
+
+    $this->postJson('/'.str_repeat('a', 2047), [], ['Idempotency-Key' => (string) Str::uuid()])->assertCreated();
+    $this->postJson('/'.str_repeat('a', 2048), [], ['Idempotency-Key' => (string) Str::uuid()])->assertStatus(414);
+    expect(DB::table('idempotency_records')->count())->toBe(1);
 });
 
 it('treats UUID keys in different letter cases as distinct key strings', function (): void {

@@ -27,6 +27,10 @@ beforeEach(function (): void {
     ]);
 });
 
+afterEach(function (): void {
+    Schema::dropIfExists('idempotency_records');
+});
+
 /**
  * @param  array<string, mixed>  $overrides
  */
@@ -121,8 +125,8 @@ it('exports a credential-only match as a reference without the other subject val
         'public_id' => $seeded['public_id'],
         'method' => 'POST',
         'status' => 'completed',
-        'completed_at' => '2026-11-30 10:00:00',
-        'created_at' => '2026-11-30 11:00:00',
+        'completed_at' => '2026-11-30T10:00:00Z',
+        'created_at' => '2026-11-30T11:00:00Z',
     ]])
         ->and(json_encode($export, flags: JSON_THROW_ON_ERROR))->toBeString();
 });
@@ -153,13 +157,24 @@ it('narrows an export to one organisation', function (): void {
 });
 
 it('returns plain JSON values without lookup hashes, leases or replay content', function (): void {
-    seedExportRow();
+    seedExportRow(['metadata' => '{"upload":{"name":"receipt.pdf","pages":[1,2],"attributes":{}}}']);
+    seedExportRow(['metadata' => null, 'completed_at' => null]);
     $before = DB::table('idempotency_records')->get()->all();
 
-    $export = app(HttpBasicsExporter::class)->export('user-1', (string) Str::uuid());
-    $row = $export['idempotency_records']['rows'][0];
+    $previousTimezone = date_default_timezone_get();
+    date_default_timezone_set('Europe/Rome');
 
-    expect(json_encode($export, flags: JSON_THROW_ON_ERROR))->toBeString()
+    try {
+        $export = app(HttpBasicsExporter::class)->export('user-1', (string) Str::uuid());
+    } finally {
+        date_default_timezone_set($previousTimezone);
+    }
+
+    $wire = json_decode(json_encode($export, flags: JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR);
+    $row = $export['idempotency_records']['rows'][0];
+    [$owned, $pending] = $wire->idempotency_records->rows;
+
+    expect($owned)->toBeInstanceOf(stdClass::class)
         ->and(array_keys($row))->toBe([
             'public_id', 'bucket', 'user_id', 'organisation_id', 'credential_public_id',
             'key_format', 'method', 'path', 'fingerprint_version',
@@ -167,8 +182,16 @@ it('returns plain JSON values without lookup hashes, leases or replay content', 
             'schema_version', 'completed_at', 'created_at', 'updated_at', 'expires_at', 'metadata',
         ])
         ->and($row['request_id'])->toBe(str_repeat('r', 128))
-        // MySQL re-serialises JSON columns with a space after the colon; compare the decoded value.
-        ->and(json_decode((string) $row['metadata'], true, flags: JSON_THROW_ON_ERROR))->toBe(['subject.email' => 'person@example.test'])
+        ->and($owned->created_at)->toBe('2026-11-30T09:00:00Z')
+        ->and($owned->updated_at)->toBe('2026-11-30T09:30:00Z')
+        ->and($owned->completed_at)->toBe('2026-11-30T10:00:00Z')
+        ->and($owned->expires_at)->toBe('2026-12-01T10:00:00Z')
+        ->and($owned->metadata)->toBeInstanceOf(stdClass::class)
+        ->and($owned->metadata->upload->name)->toBe('receipt.pdf')
+        ->and($owned->metadata->upload->pages)->toBe([1, 2])
+        ->and($owned->metadata->upload->attributes)->toEqual(new stdClass)
+        ->and($pending->completed_at)->toBeNull()
+        ->and($pending->metadata)->toBeNull()
         ->and(DB::table('idempotency_records')->get()->all())->toEqual($before);
 });
 

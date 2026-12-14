@@ -8,6 +8,8 @@ use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Qiick\HttpBasics\Contracts\TrustedProxyDetectorContract;
+use ReflectionClass;
+use ReflectionException;
 use Symfony\Component\HttpFoundation\IpUtils;
 
 /**
@@ -22,14 +24,21 @@ use Symfony\Component\HttpFoundation\IpUtils;
  */
 final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
 {
+    /** @param  ReflectionClass<object>|null  $proxyReflection  Defaults to the installed Laravel middleware. */
     public function __construct(
         private ConfigRepository $config,
         private bool $shouldTrustWildcardProxies = false,
+        private ?ReflectionClass $proxyReflection = null,
     ) {}
 
     public function isTrusted(Request $request): bool
     {
-        $proxies = $this->configuredProxies($request);
+        try {
+            $proxies = $this->configuredProxies($request);
+        } catch (ReflectionException) {
+            // When the framework internals change, their trust precedence is unknown.
+            return false;
+        }
 
         if ($this->isWildcard($proxies)) {
             return $this->shouldTrustWildcardProxies;
@@ -187,7 +196,7 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
      */
     private function trustProxiesAt(): array|string|null
     {
-        $property = new \ReflectionProperty(TrustProxies::class, 'alwaysTrustProxies');
+        $property = ($this->proxyReflection ?? new ReflectionClass(TrustProxies::class))->getProperty('alwaysTrustProxies');
 
         /** @var array<int, string>|string|null $value */
         $value = $property->getValue();
@@ -203,7 +212,7 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
      */
     private function trustProxiesInstanceProxies(): array|string
     {
-        $property = new \ReflectionProperty(TrustProxies::class, 'proxies');
+        $property = ($this->proxyReflection ?? new ReflectionClass(TrustProxies::class))->getProperty('proxies');
 
         foreach ($this->trustProxiesInstances() as $instance) {
             /** @var array<int, string>|string|null $value */

@@ -28,7 +28,9 @@ can skip this rebuild.
    lost can run the operation again.
 3. If you published the migration, replace its old copy with the current
    `http-basics-migrations` copy. Drop only `idempotency_records` and remove only
-   its `2026_11_22_000001_create_idempotency_records_table` migration record.
+   the ledger entry for the copy that ran. A beta publish may have used its
+   publish timestamp in the basename. Remove that obsolete migration file
+   before publishing the replacement.
    Run `php artisan migrate` with `--path` pointing to the current
    `2026_11_22_000001_create_idempotency_records_table.php` in the vendor or
    published migrations directory. Pass `--database=<connection>` for a
@@ -194,39 +196,50 @@ removed: the published migration and every store, command and eraser now use the
 fixed table `idempotency_records`. Only `http-basics.idempotency.database.connection`
 (`HTTP_BASICS_IDEMPOTENCY_CONNECTION`) remains configurable.
 
-### Security headers have no off switch
+### Security headers are configured in code
 
-`http-basics.security.enabled`, `HTTP_BASICS_SECURITY_ENABLED` and the
-`SecurityHeadersPolicyData::$isEnabled` constructor argument are removed.
-`SetSecurityHeadersMiddleware` now always sets the headers it owns. Tune the policy
-instead: `security.x_frame_options`, `security.referrer_policy`,
-`security.permissions_policy`, `security.csp.*` and `security.hsts.*`. Remove the
-key from a published `config/http-basics.php` and the variable from `.env`; a
-leftover value is ignored. A product that builds `SecurityHeadersPolicyData` itself
-drops the `isEnabled:` argument.
+The package reads no environment variables for security headers. Customise them
+only in published `config/http-basics.php` or in application code. The package
+ships enforced CSP and API baseline headers by default. CSP modes are
+`enforce`, `report-only` and `both`.
 
-No environment variable can weaken the headers either:
+Replace the following `env()` calls in an existing published config with literal
+settings, then remove the corresponding entries from `.env`.
 
-- `CspModeEnum::Off` and the `off` CSP mode are removed. Boot refuses
-  `security.csp.mode = 'off'` with "must be enforce, report-only, or both".
-- `HTTP_BASICS_CSP_MODE` and `HTTP_BASICS_BASELINE_ON_API_ROUTES` are no longer
-  read. The shipped config holds `security.csp.mode = 'enforce'` and
-  `security.baseline_on_api_routes = true` as literals.
+| Previous variable | Published config key under `http-basics` | Default |
+| --- | --- | --- |
+| `HTTP_BASICS_X_FRAME_OPTIONS` | `security.x_frame_options` | `DENY` |
+| `HTTP_BASICS_REFERRER_POLICY` | `security.referrer_policy` | `strict-origin-when-cross-origin` |
+| `HTTP_BASICS_PERMISSIONS_POLICY` | `security.permissions_policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` |
+| `HTTP_BASICS_CSP_MODE` | `security.csp.mode` | `enforce` |
+| `HTTP_BASICS_CSP` | `security.csp.policy` | `null` |
+| `HTTP_BASICS_CSP_REPORT_ONLY` | `security.csp.report_only_policy` | `null` |
+| `HTTP_BASICS_CSP_REPORT_URI` | `security.csp.report_uri` | `null` |
+| `HTTP_BASICS_CSP_PROFILE` | `security.csp.profile` | `vite` |
+| `HTTP_BASICS_CSP_NONCE` | `security.csp.nonce` | `false` |
+| `HTTP_BASICS_HSTS_MAX_AGE_SECONDS` | `security.hsts.max_age_seconds` | `0` |
+| `HTTP_BASICS_HSTS_SUBDOMAINS` | `security.hsts.include_subdomains` | `false` |
+| `HTTP_BASICS_HSTS_PRELOAD` | `security.hsts.preload` | `false` |
+| `HTTP_BASICS_BASELINE_ON_API_ROUTES` | `security.baseline_on_api_routes` | `true` |
 
-Upgrade steps:
+Remove `HTTP_BASICS_SECURITY_ENABLED` and `security.enabled`. Remove the
+`isEnabled:` argument from direct `SecurityHeadersPolicyData` construction and
+replace any `CspModeEnum::Off` reference with an appropriate supported mode.
 
-1. Delete both variables from `.env`. With the shipped config they are ignored, and
-   CSP enforces.
-2. A published `config/http-basics.php` still holds the old `env()` calls. Replace
-   them with the literals `'enforce'` and `true`, otherwise the old variables keep
-   working there, and an `HTTP_BASICS_CSP_MODE=off` stops the boot.
-3. A product that needs a CSP rollout window sets `security.csp.mode` to
-   `report-only` in its published config, as a reviewed code change, and returns it
-   to `enforce` afterwards. A product that must leave API routes without the
-   baseline headers sets `security.baseline_on_api_routes` to `false` in its
-   published config and records why.
-4. Rebuild the config cache (`php artisan config:cache`); a cache built before the
-   upgrade still holds the old values.
+### Other config-only settings
+
+Move request ID trust (`request_id.accept_from`, `request_id.trust_wildcard_proxies`),
+the error response format and type URI (`errors.format`, `errors.problem_type_base_uri`),
+and idempotency behaviour (`idempotency.key_format`, `idempotency.replay_header`,
+`idempotency.anonymous.enabled`, `idempotency.anonymous.components` and
+`idempotency.documentation_url`) to literal values in published config. Remove
+the old `HTTP_BASICS_REQUEST_ID_ACCEPT_FROM`, `HTTP_BASICS_TRUST_WILDCARD_PROXIES`,
+`HTTP_BASICS_ERROR_FORMAT`, `HTTP_BASICS_PROBLEM_TYPE_BASE_URI`,
+`HTTP_BASICS_IDEMPOTENCY_KEY_FORMAT`, `HTTP_BASICS_IDEMPOTENCY_REPLAY_HEADER`,
+`HTTP_BASICS_IDEMPOTENCY_ANON_ENABLED`, `HTTP_BASICS_IDEMPOTENCY_ANON_COMPONENTS`
+and `HTTP_BASICS_IDEMPOTENCY_DOCS_URL` variables and calls. Keep the anonymous
+bucket secret in its existing secret source. Rebuild the config cache with
+`php artisan config:cache` after updating the published file.
 
 ### Frozen idempotency schema
 
@@ -238,18 +251,20 @@ collation on MySQL and MariaDB, and `request_id` remains `string(128)`. The
 migration now loads during `migrate` when the idempotency store is `database`;
 `http-basics.migrations.load` (`HTTP_BASICS_MIGRATIONS_LOAD`) set to `true` or
 `false` overrides that, and a product on the cache store gets no table. Set it to
-`false` when the product publishes its own copy, so the table is not created twice. A product that published
-an older migration must republish it with
-`php artisan vendor:publish --tag=http-basics-migrations --force` and recreate the
-table on a disposable database:
+`false` when the product publishes its own copy. The publish command now keeps
+the package basename `2026_11_22_000001_create_idempotency_records_table.php`
+even with `--force`. Remove any previously re-dated beta copy from the app's
+migration directory before republishing for a disposable database:
 
 ```bash
 php artisan migrate:fresh --seed
 ```
 
-If the product must retain live idempotency rows, reconcile the published
-migration and table with [docs/reference-schema.md](./docs/reference-schema.md)
-instead; after 1.0 migrations are forward-only.
+If the table and migration ledger already use the frozen basename, publishing
+does not schedule the migration again. To retain live rows under a re-dated
+ledger entry, keep the already-applied app migration and reconcile the table
+with [the reference schema](./docs/reference-schema.md) before introducing the
+frozen basename. After 1.0 migrations are forward-only.
 
 ### Data export
 
@@ -260,8 +275,23 @@ same stores as the eraser's report (`idempotency_records` and `cache:<name>`),
 read-only and JSON-encodable. Every row is marked `observed`: this package holds
 operational metadata, not data the person provided under consent or contract.
 Full rows cover claims the person owns; a claim matched only by their credential
-is returned as a reference without the other subject's values. See
-[docs/public-api.md](./docs/public-api.md) for the shape.
+is returned as a reference. For 1.0, timestamps are ISO 8601 UTC strings with
+a `Z` suffix, and metadata is a JSON object or `null`. Export consumers can
+read the values directly after decoding the envelope.
+See [docs/public-api.md](./docs/public-api.md) for the shape.
+
+### Non-JSON idempotency and upload limits
+
+If `idempotency.require_json` is `false`, drain writes for the configured
+idempotency retention window before deploying. Non-JSON fingerprints now cover
+form fields, file bytes and raw request data. Live beta fingerprints for these
+requests differ and return a payload mismatch. JSON fingerprints retain their
+existing material.
+
+Upload contexts accept integers and decimal integer strings for `max_bytes`,
+`max_uncompressed_ratio` and `max_uncompressed_bytes`. Use a list of strings
+for each allowlist and boolean values for archive and SVG options. Invalid
+settings now stop boot and identify the affected key.
 
 ## 1.0.0-beta.2
 
@@ -269,7 +299,7 @@ Run `composer require qiick/laravel-http-basics:1.0.0-beta.2`. There is no schem
 `security.csp.profile` is new and defaults to `vite`, which sends the same policy as
 before. A published `config/http-basics.php` without the key keeps working on `vite`.
 
-To adopt the ASVS 5.0 Level 2 policy:
+On beta.2, adopt the ASVS 5.0 Level 2 policy as follows. On the current branch, use the config-only settings above.
 
 1. Add the key to the `security.csp` block of your published `config/http-basics.php`.
    Laravel merges package config one level deep, so a published `security` block hides

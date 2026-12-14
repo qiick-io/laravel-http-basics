@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Qiick\HttpBasics\Config\PackageConfig;
 
 /**
- * @api Optional Eloquent model for the published idempotency migration.
+ * @api Optional Eloquent model for reading and pruning the idempotency table.
  *
  * Publish with `--tag=http-basics-migrations`. The table name is fixed by the
  * published migration; only the connection remains configurable.
@@ -23,11 +23,6 @@ class IdempotencyRecord extends Model
     use MassPrunable;
 
     public const string TABLE_NAME = 'idempotency_records';
-
-    /**
-     * @var list<string>
-     */
-    protected $guarded = [];
 
     public function getTable(): string
     {

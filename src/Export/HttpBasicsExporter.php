@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Export;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Qiick\HttpBasics\Erasure\OrganisationScopeUnsupportedException;
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
+use stdClass;
 
 /**
  * @api GDPR Art. 15 / 20 export of one person's data held by this package.
@@ -29,7 +32,7 @@ final class HttpBasicsExporter
 
     /**
      * @param  array<array-key, mixed>  $publicIds  principal and credential UUIDs from the product snapshot
-     * @return array<string, array{basis: 'provided'|'observed', rows: list<array<string, scalar|null>>}>
+     * @return array<string, array{basis: 'provided'|'observed', rows: list<array<string, scalar|stdClass|null>>}>
      *
      * @throws InvalidArgumentException for malformed subject arguments
      * @throws OrganisationScopeUnsupportedException when the cache-only store cannot filter by organisation
@@ -122,8 +125,8 @@ final class HttpBasicsExporter
             'public_id' => $this->scalar($row, 'public_id'),
             'method' => $this->scalar($row, 'method'),
             'status' => $this->scalar($row, 'status'),
-            'completed_at' => $this->scalar($row, 'completed_at'),
-            'created_at' => $this->scalar($row, 'created_at'),
+            'completed_at' => $this->utcTimestamp($row, 'completed_at'),
+            'created_at' => $this->utcTimestamp($row, 'created_at'),
         ];
     }
 
@@ -164,7 +167,7 @@ final class HttpBasicsExporter
 
     /**
      * @param  array<string, mixed>  $row
-     * @return array<string, scalar|null>
+     * @return array<string, scalar|stdClass|null>
      */
     private function exportRow(array $row): array
     {
@@ -184,12 +187,38 @@ final class HttpBasicsExporter
             'request_id' => $this->scalar($row, 'request_id'),
             'trace_id' => $this->scalar($row, 'trace_id'),
             'schema_version' => $this->scalar($row, 'schema_version'),
-            'completed_at' => $this->scalar($row, 'completed_at'),
-            'created_at' => $this->scalar($row, 'created_at'),
-            'updated_at' => $this->scalar($row, 'updated_at'),
-            'expires_at' => $this->scalar($row, 'expires_at'),
-            'metadata' => $this->scalar($row, 'metadata'),
+            'completed_at' => $this->utcTimestamp($row, 'completed_at'),
+            'created_at' => $this->utcTimestamp($row, 'created_at'),
+            'updated_at' => $this->utcTimestamp($row, 'updated_at'),
+            'expires_at' => $this->utcTimestamp($row, 'expires_at'),
+            'metadata' => $this->metadata($row['metadata'] ?? null),
         ];
+    }
+
+    /**
+     * The database stores UTC wall-clock time without a timezone.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function utcTimestamp(array $row, string $column): ?string
+    {
+        $value = $row[$column] ?? null;
+
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $timestamp = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new DateTimeZone('UTC'));
+
+        return $timestamp === false ? null : $timestamp->format('Y-m-d\TH:i:s\Z');
+    }
+
+    /** Preserve nested JSON objects and lists across storage engines. */
+    private function metadata(mixed $value): ?stdClass
+    {
+        $decoded = is_string($value) ? json_decode($value) : null;
+
+        return $decoded instanceof stdClass ? $decoded : null;
     }
 
     /**
@@ -206,8 +235,8 @@ final class HttpBasicsExporter
      * Cache entries expire by TTL. Laravel's cache API cannot enumerate replay
      * entries by subject, so the inventory includes the store with no rows.
      *
-     * @param  list<array<string, scalar|null>>  $rows
-     * @return array<string, array{basis: 'provided'|'observed', rows: list<array<string, scalar|null>>}>
+     * @param  list<array<string, scalar|stdClass|null>>  $rows
+     * @return array<string, array{basis: 'provided'|'observed', rows: list<array<string, scalar|stdClass|null>>}>
      */
     private function stores(array $rows): array
     {

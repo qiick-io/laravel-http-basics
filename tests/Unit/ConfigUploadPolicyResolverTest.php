@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
 use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
 use Qiick\HttpBasics\Uploads\MismatchModeEnum;
 
@@ -33,81 +34,76 @@ it('throws for an unknown upload context', function (): void {
         ->toThrow(InvalidArgumentException::class);
 });
 
-it('normalises partial context entries and falls back to default magic', function (): void {
-    $resolver = new ConfigUploadPolicyResolver([
-        'chat' => [
-            'allowed_extensions' => ['png', 123, null],
-            'allowed_mime_types' => 'not-an-array',
-            'max_bytes' => 'unlimited',
-            'allows_svg' => true,
-            'content_type_mismatch' => 'trust_sniffed',
-            'max_uncompressed_ratio' => 12,
-        ],
-    ], [
-        'png' => ['89504E470D0A1A0A', 99],
-        0 => ['ignored'],
-    ]);
+it('accepts integer strings for all three upload limits and keeps the default magic', function (): void {
+    config(['http-basics.uploads.contexts.chat' => [
+        'allowed_extensions' => ['png'],
+        'max_bytes' => '100',
+        'max_uncompressed_ratio' => '12',
+        'max_uncompressed_bytes' => '4096',
+        'allows_svg' => true,
+        'content_type_mismatch' => 'trust_sniffed',
+    ]]);
+    bootProvider();
 
-    $policy = $resolver->forContext('chat');
+    $policy = app(UploadPolicyResolverContract::class)->forContext('chat');
 
     expect($policy->allowedExtensions())->toBe(['png'])
         ->and($policy->allowedMimeTypes())->toBeNull()
-        ->and($policy->maxBytes())->toBeNull()
+        ->and($policy->maxBytes())->toBe(100)
         ->and($policy->allowsSvg())->toBeTrue()
         ->and($policy->contentTypeMismatch())->toBe(MismatchModeEnum::TrustSniffed)
         ->and($policy->maxUncompressedRatio())->toBe(12)
-        ->and($policy->magicSignatures())->toBe(['png' => ['89504E470D0A1A0A']]);
+        ->and($policy->maxUncompressedBytes())->toBe(4096)
+        ->and($policy->magicSignatures()['png'])->toBe(['89504E470D0A1A0A']);
 });
 
-it('rejects unknown mismatch modes and keeps explicit magic maps', function (): void {
+it('rejects mistyped upload config at boot and names the key', function (string $key, mixed $value): void {
+    config([$key => $value]);
+
+    expect(fn () => bootProvider())->toThrow(InvalidArgumentException::class, $key);
+})->with([
+    'contexts map' => ['http-basics.uploads.contexts', false],
+    'context entry' => ['http-basics.uploads.contexts.files', 'not-a-policy'],
+    'invalid maximum' => ['http-basics.uploads.contexts.files.max_bytes', 'unlimited'],
+    'overflowing limit' => ['http-basics.uploads.contexts.files.max_bytes', (string) PHP_INT_MAX.'0'],
+    'fractional ratio' => ['http-basics.uploads.contexts.files.max_uncompressed_ratio', 5.5],
+    'archive maximum' => ['http-basics.uploads.contexts.files.max_uncompressed_bytes', false],
+    'extension allowlist' => ['http-basics.uploads.contexts.files.allowed_extensions', ['png' => true]],
+    'extension item' => ['http-basics.uploads.contexts.files.allowed_extensions', ['png', 123]],
+    'mime allowlist' => ['http-basics.uploads.contexts.files.allowed_mime_types', 'image/png'],
+    'boolean archive opt-in' => ['http-basics.uploads.contexts.files.allows_archives', 'false'],
+    'boolean svg opt-in' => ['http-basics.uploads.contexts.files.allows_svg', 1],
+    'unsupported mismatch value' => ['http-basics.uploads.contexts.files.content_type_mismatch', 'nope'],
+    'invalid mismatch type' => ['http-basics.uploads.contexts.files.content_type_mismatch', 123],
+    'magic signatures map' => ['http-basics.uploads.magic_signatures', 'AABB'],
+    'unkeyed magic signatures' => ['http-basics.uploads.magic_signatures', [['AABB']]],
+    'malformed magic signatures' => ['http-basics.uploads.magic_signatures.png', 'AABB'],
+]);
+
+it('keeps explicit nullable allowlists, integer limits and magic overrides', function (): void {
     $resolver = new ConfigUploadPolicyResolver([
         'files' => [
             'allowed_extensions' => null,
             'allowed_mime_types' => ['image/png'],
-            'max_bytes' => 100,
-            'content_type_mismatch' => 'nope',
-            'magic_signatures' => [
-                'png' => ['AABB'],
-            ],
-        ],
-    ]);
-
-    $policy = $resolver->forContext('files');
-
-    expect($policy->contentTypeMismatch())->toBe(MismatchModeEnum::Reject)
-        ->and($policy->maxBytes())->toBe(100)
-        ->and($policy->allowedMimeTypes())->toBe(['image/png'])
-        ->and($policy->magicSignatures())->toBe(['png' => ['AABB']]);
-});
-
-it('coerces loose config values without failing open', function (): void {
-    $resolver = new ConfigUploadPolicyResolver([
-        'loose' => [
-            'allows_svg' => 1,
-            'allows_archives' => 1,
-            'content_type_mismatch' => 123,
             'max_bytes' => 0,
             'max_uncompressed_bytes' => 4096,
-            'magic_signatures' => [
-                0 => ['AABB'],
-                'gif' => 'not-a-list',
-                'png' => ['89504E470D0A1A0A'],
-            ],
+            'allows_archives' => true,
+            'magic_signatures' => ['png' => ['AABB']],
         ],
         'bare' => [],
     ]);
 
-    $loosePolicy = $resolver->forContext('loose');
+    $policy = $resolver->forContext('files');
     $barePolicy = $resolver->forContext('bare');
 
-    expect($loosePolicy->allowsSvg())->toBeTrue()
-        ->and($loosePolicy->allowsArchives())->toBeTrue()
-        ->and($loosePolicy->contentTypeMismatch())->toBe(MismatchModeEnum::Reject)
-        ->and($loosePolicy->maxBytes())->toBe(0)
-        ->and($loosePolicy->maxUncompressedBytes())->toBe(4096)
-        ->and($loosePolicy->magicSignatures())->toBe(['png' => ['89504E470D0A1A0A']])
+    expect($policy->allowedExtensions())->toBeNull()
+        ->and($policy->allowedMimeTypes())->toBe(['image/png'])
+        ->and($policy->contentTypeMismatch())->toBe(MismatchModeEnum::Reject)
+        ->and($policy->maxBytes())->toBe(0)
+        ->and($policy->maxUncompressedBytes())->toBe(4096)
+        ->and($policy->allowsArchives())->toBeTrue()
+        ->and($policy->magicSignatures())->toBe(['png' => ['AABB']])
         ->and($barePolicy->allowsSvg())->toBeFalse()
-        // Archives stay refused unless a context opts in.
         ->and($barePolicy->allowsArchives())->toBeFalse()
         ->and($barePolicy->maxUncompressedBytes())->toBeNull()
         ->and($barePolicy->magicSignatures())->toBe([]);

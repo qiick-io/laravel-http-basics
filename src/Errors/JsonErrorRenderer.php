@@ -9,6 +9,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
+use Qiick\HttpBasics\Locale\LocaleNegotiator;
+use Qiick\HttpBasics\Locale\LocaleResolutionData;
 
 /**
  * @api Default fleet JSON shape for idempotency refusals (`message` + `error`).
@@ -44,7 +46,8 @@ final class JsonErrorRenderer implements IdempotencyErrorRendererContract
     private function messageFor(ErrorCodeEnum $code, Request $request): string
     {
         $key = 'http-basics::idempotency.'.$code->value;
-        $locale = $request->getLocale();
+        $resolution = $request->attributes->get(LocaleNegotiator::ATTRIBUTE);
+        $locale = $resolution instanceof LocaleResolutionData ? $resolution->locale : $request->getLocale();
 
         if ($this->translator !== null) {
             $translated = $this->translator->get($key, [], $locale);

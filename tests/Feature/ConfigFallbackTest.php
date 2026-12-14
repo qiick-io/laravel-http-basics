@@ -173,7 +173,6 @@ it('reads the current env name for every renamed value', function (string $varia
         clearEnvironmentVariable($variable);
     }
 })->with([
-    'HSTS max age' => ['HTTP_BASICS_HSTS_MAX_AGE_SECONDS', 'security.hsts.max_age_seconds', 31536000],
     'idempotency TTL' => ['HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS', 'idempotency.ttl_seconds', 600],
     'idempotency lock TTL' => ['HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS', 'idempotency.lock_ttl_seconds', 30],
     'idempotency handler budget' => ['HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS', 'idempotency.max_handler_seconds', 25],
@@ -251,7 +250,7 @@ it('accepts a valid whole-value request-id pattern at boot', function (string $p
     'paired delimiters' => ['{\A[a-z0-9]{8,64}\z}i'],
 ]);
 
-it('lets no env variable weaken CSP or strip the API baseline headers', function (string $variable, string $value, string $key, mixed $shippedDefault): void {
+it('uses config defaults despite former environment switches', function (string $variable, string $value, string $key, mixed $shippedDefault): void {
     setEnvironmentVariable($variable, $value);
 
     try {
@@ -263,6 +262,26 @@ it('lets no env variable weaken CSP or strip the API baseline headers', function
         clearEnvironmentVariable($variable);
     }
 })->with([
+    'CSP policy' => ['HTTP_BASICS_CSP', "default-src 'self'", 'security.csp.policy', null],
+    'CSP report-only policy' => ['HTTP_BASICS_CSP_REPORT_ONLY', "default-src 'self'", 'security.csp.report_only_policy', null],
+    'CSP report URI' => ['HTTP_BASICS_CSP_REPORT_URI', '/reports', 'security.csp.report_uri', null],
+    'CSP profile' => ['HTTP_BASICS_CSP_PROFILE', 'strict', 'security.csp.profile', 'vite'],
+    'CSP nonce' => ['HTTP_BASICS_CSP_NONCE', 'true', 'security.csp.nonce', false],
+    'frame options' => ['HTTP_BASICS_X_FRAME_OPTIONS', 'SAMEORIGIN', 'security.x_frame_options', 'DENY'],
+    'referrer policy' => ['HTTP_BASICS_REFERRER_POLICY', 'no-referrer', 'security.referrer_policy', 'strict-origin-when-cross-origin'],
+    'permissions policy' => ['HTTP_BASICS_PERMISSIONS_POLICY', 'camera=(self)', 'security.permissions_policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()'],
+    'HSTS duration' => ['HTTP_BASICS_HSTS_MAX_AGE_SECONDS', '31536000', 'security.hsts.max_age_seconds', 0],
+    'HSTS subdomains' => ['HTTP_BASICS_HSTS_SUBDOMAINS', 'true', 'security.hsts.include_subdomains', false],
+    'HSTS preload' => ['HTTP_BASICS_HSTS_PRELOAD', 'true', 'security.hsts.preload', false],
+    'request ID source' => ['HTTP_BASICS_REQUEST_ID_ACCEPT_FROM', 'any', 'request_id.accept_from', 'trusted_proxy'],
+    'wildcard proxy trust' => ['HTTP_BASICS_TRUST_WILDCARD_PROXIES', 'off', 'request_id.trust_wildcard_proxies', false],
+    'error format' => ['HTTP_BASICS_ERROR_FORMAT', 'problem_details', 'errors.format', 'fleet'],
+    'problem type base URI' => ['HTTP_BASICS_PROBLEM_TYPE_BASE_URI', 'https://example.test/problems', 'errors.problem_type_base_uri', null],
+    'key format' => ['HTTP_BASICS_IDEMPOTENCY_KEY_FORMAT', 'sf-string', 'idempotency.key_format', 'uuid'],
+    'replay header' => ['HTTP_BASICS_IDEMPOTENCY_REPLAY_HEADER', '', 'idempotency.replay_header', 'Idempotent-Replayed'],
+    'anonymous idempotency' => ['HTTP_BASICS_IDEMPOTENCY_ANON_ENABLED', 'true', 'idempotency.anonymous.enabled', false],
+    'anonymous bucket components' => ['HTTP_BASICS_IDEMPOTENCY_ANON_COMPONENTS', 'route', 'idempotency.anonymous.components', ['ip', 'user_agent', 'route']],
+    'idempotency documentation URL' => ['HTTP_BASICS_IDEMPOTENCY_DOCS_URL', 'https://example.test/docs', 'idempotency.documentation_url', null],
     'CSP off' => ['HTTP_BASICS_CSP_MODE', 'off', 'security.csp.mode', 'enforce'],
     'CSP report-only' => ['HTTP_BASICS_CSP_MODE', 'report-only', 'security.csp.mode', 'enforce'],
     'API baseline off' => ['HTTP_BASICS_BASELINE_ON_API_ROUTES', 'false', 'security.baseline_on_api_routes', true],
