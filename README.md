@@ -458,6 +458,8 @@ migration and rebuild the idempotency table. Its records are transient, and rebu
 the table removes replay protection for outstanding keys, so schedule that change
 after existing keys have expired.
 
+In an application with Laravel Boost, run `php artisan boost:install` and select the package when prompted to install its [guidelines](resources/boost/guidelines/core.blade.php) and [skill](resources/boost/skills/qiick-http-basics-add-idempotency/SKILL.md).
+
 ## Threat model (short)
 
 | Topic | Contract |

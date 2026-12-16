@@ -14,6 +14,7 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0004 | CSP nonce seam before 1.0 | 2026-11-23 | Accepted |
 | 0005 | Cache-store payload version field | 2026-11-23 | Accepted |
 | 0006 | Standard personal-data eraser shape | 2026-11-24 | Accepted |
+| 0007 | Ship Laravel Boost guidance in the package | 2026-12-16 | Accepted |
 
 ## Fleet decisions this package implements
 
