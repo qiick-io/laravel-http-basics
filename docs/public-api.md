@@ -169,7 +169,8 @@ command and data object its role suffix. The names below do not follow the fleet
 naming rules to the letter. They are kept on purpose and freeze with the rest of
 this page, because a second rename would cost adopters another edit for no gain
 in clarity. `tests/Arch/PackageArchitectureTest.php` fails when a new class has
-neither a role suffix nor an entry in `tests/Arch/naming-architecture.php`.
+neither a role suffix nor an entry in `tests/Arch/naming-architecture.php`. `tests/Arch/PublicApiTest.php`
+fails when this table and the public entries of that file differ.
 
 | Name | Why it stays |
 | --- | --- |
