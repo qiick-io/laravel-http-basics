@@ -167,13 +167,13 @@ and environment variables in `UPGRADING.md` are not read.
 The 1.0 naming pass gave every interface, enum, event, exception, middleware,
 command and data object its role suffix. The names below do not follow the fleet
 naming rules to the letter. They are kept on purpose and freeze with the rest of
-this page, because a second rename would cost every product an edit for no gain
+this page, because a second rename would cost adopters another edit for no gain
 in clarity. `tests/Arch/PackageArchitectureTest.php` fails when a new class has
 neither a role suffix nor an entry in `tests/Arch/naming-architecture.php`.
 
 | Name | Why it stays |
 | --- | --- |
-| `ApiRouteJson` | A static factory for the `shouldRenderJsonWhen()` callback, with no role in the fleet table. It already replaced a beta name and sits in every product's `bootstrap/app.php`. |
+| `ApiRouteJson` | A static factory for the `shouldRenderJsonWhen()` callback, with no role in the fleet table. It already replaced the beta name `MachineDoorJson`, and the README setup snippet for `bootstrap/app.php` uses it. |
 | `ArraySupportedLocales` | Named after `SupportedLocalesContract`, which it implements. |
 | `DetectedMimeExtension` | A lookup table named after the value it returns. |
 | `ErasureReport`, `ErasureReport::$dryRun` | The fleet erasure contract fixes the class and the property name. |

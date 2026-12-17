@@ -34,7 +34,7 @@ return [
     // Names kept without a role suffix. The public ones freeze at 1.0 and are listed
     // with the same reasons in docs/public-api.md ("Naming exceptions").
     'roleExceptions' => [
-        'ApiRouteJson' => 'Static factory for the shouldRenderJsonWhen() callback. It already replaced a beta name and sits in every product bootstrap.',
+        'ApiRouteJson' => 'Static factory for the shouldRenderJsonWhen() callback. It already replaced the beta name MachineDoorJson, and the README setup snippet uses it.',
         'ArraySupportedLocales' => 'Named after SupportedLocalesContract, which it implements.',
         'ConfigSupportedLocales' => 'Named after SupportedLocalesContract, which it implements.',
         'DetectedMimeExtension' => 'Lookup table named after the value it returns.',
