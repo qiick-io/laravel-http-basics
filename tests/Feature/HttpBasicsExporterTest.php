@@ -176,7 +176,7 @@ it('narrows an export to one organisation', function (): void {
 });
 
 it('returns plain JSON values without lookup hashes, leases or replay content', function (): void {
-    seedExportRow(['metadata' => '{"upload":{"name":"receipt.pdf","pages":[1,2],"attributes":{}}}']);
+    seedExportRow(['metadata' => '{"upload": {"name": "reçus/receipt.pdf", "pages": [1, 2], "attributes": {}}}']);
     seedExportRow(['metadata' => null, 'completed_at' => null]);
     $before = DB::table('idempotency_records')->get()->all();
 
@@ -205,10 +205,9 @@ it('returns plain JSON values without lookup hashes, leases or replay content', 
         ->and($owned->updated_at)->toBe('2026-11-30T09:30:00Z')
         ->and($owned->completed_at)->toBe('2026-11-30T10:00:00Z')
         ->and($owned->expires_at)->toBe('2026-12-01T10:00:00Z')
-        ->and($owned->metadata)->toBeInstanceOf(stdClass::class)
-        ->and($owned->metadata->upload->name)->toBe('receipt.pdf')
-        ->and($owned->metadata->upload->pages)->toBe([1, 2])
-        ->and($owned->metadata->upload->attributes)->toEqual(new stdClass)
+        // Every cell is a scalar or null (the fleet export contract): metadata is one compact JSON string.
+        ->and(array_filter($row, static fn (mixed $cell): bool => $cell !== null && ! is_scalar($cell)))->toBe([])
+        ->and($owned->metadata)->toBe('{"upload":{"name":"reçus/receipt.pdf","pages":[1,2],"attributes":{}}}')
         ->and($pending->completed_at)->toBeNull()
         ->and($pending->metadata)->toBeNull()
         ->and(DB::table('idempotency_records')->get()->all())->toEqual($before);

@@ -5,6 +5,21 @@ Check these notes before upgrading between betas.
 
 ## Unreleased
 
+Nothing yet.
+
+## 1.0.0-rc.2
+
+From `1.0.0-rc.1`, run `composer update qiick/laravel-http-basics`.
+
+**Export row shape.** `HttpBasicsExporter` returns the `metadata` cell as one
+compact JSON string (or `null`) instead of a nested object, so every exported
+cell is a scalar or `null`. Decode it with `json_decode()` where the product
+reads its keys, and check Excubia or any other consumer of the personal-data
+download. Nothing else about the export changes.
+
+The remaining notes in this section apply to an app that is not yet on
+`1.0.0-rc.1`.
+
 This release removes the beta compatibility aliases before the first stable tag,
 freezes the idempotency schema and adds the F37 export contract. Update imports,
 type hints, published keys and environment variables. The previous class names
@@ -276,8 +291,11 @@ read-only and JSON-encodable. Every row is marked `observed`: this package holds
 operational metadata, not data the person provided under consent or contract.
 Full rows cover claims the person owns; a claim matched only by their credential
 is returned as a reference. For 1.0, timestamps are ISO 8601 UTC strings with
-a `Z` suffix and fractional seconds truncated. Metadata is a JSON object or
-`null`. Export consumers can read the values directly after decoding the envelope.
+a `Z` suffix and fractional seconds truncated. Every cell is a scalar or `null`:
+`metadata` is one compact JSON string or `null` (it was a nested object in
+`1.0.0-rc.1`), so a consumer decodes that member to read its keys. Excubia
+includes this export in its personal-data download, so the `metadata` cell in
+those downloads changes from an object to a JSON string.
 See [docs/public-api.md](./docs/public-api.md) for the shape.
 
 ### Non-JSON idempotency and upload limits

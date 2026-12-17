@@ -15,7 +15,9 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
 use Qiick\HttpBasics\Services\IdempotencySchemaService;
+use Qiick\HttpBasics\Testing\FakeCredentialBucketResolver;
 use Qiick\HttpBasics\Tests\Support\FaultyCacheRepository;
 
 it('reports a healthy cache-backed configuration', function (): void {
@@ -23,6 +25,41 @@ it('reports a healthy cache-backed configuration', function (): void {
 
     $this->artisan('http-basics:check')
         ->expectsOutput('HTTP Basics configuration and stores are ready.')
+        ->assertSuccessful();
+});
+
+it('warns when keyed requests have no default idempotency bucket and keeps the check successful', function (): void {
+    $this->artisan('http-basics:check')
+        ->expectsOutputToContain('No idempotency bucket resolver is configured and anonymous idempotency is disabled.')
+        ->assertSuccessful();
+});
+
+it('omits the missing idempotency bucket warning when a bucket source is configured', function (bool $shouldEnableAnonymous): void {
+    if ($shouldEnableAnonymous) {
+        config([
+            'http-basics.idempotency.anonymous.enabled' => true,
+            'http-basics.idempotency.anonymous.secret' => str_repeat('a', 32),
+        ]);
+    } else {
+        $this->app->instance(CredentialBucketResolverContract::class, new FakeCredentialBucketResolver('test'));
+    }
+
+    $this->artisan('http-basics:check')
+        ->doesntExpectOutputToContain('No idempotency bucket resolver is configured')
+        ->assertSuccessful();
+})->with([
+    'anonymous buckets' => [true],
+    'credential resolver' => [false],
+]);
+
+it('keeps the resolver probe advisory and omits exception details', function (): void {
+    $this->app->bind(CredentialBucketResolverContract::class, static function (): never {
+        throw new RuntimeException('private resolver details');
+    });
+
+    $this->artisan('http-basics:check')
+        ->expectsOutput('The idempotency credential bucket resolver could not be resolved by this command.')
+        ->doesntExpectOutputToContain('private resolver details')
         ->assertSuccessful();
 });
 

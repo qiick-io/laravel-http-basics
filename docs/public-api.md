@@ -162,6 +162,34 @@ name does not resolve, `ApiRouteClassifier::isMachineDoor()` does not exist, and
 a container binding under a previous name is not used. The previous config keys
 and environment variables in `UPGRADING.md` are not read.
 
+### Naming exceptions
+
+The 1.0 naming pass gave every interface, enum, event, exception, middleware,
+command and data object its role suffix. The names below do not follow the fleet
+naming rules to the letter. They are kept on purpose and freeze with the rest of
+this page, because a second rename would cost adopters another edit for no gain
+in clarity. `tests/Arch/PackageArchitectureTest.php` fails when a new class has
+neither a role suffix nor an entry in `tests/Arch/naming-architecture.php`. `tests/Arch/PublicApiTest.php`
+fails when this table and the public entries of that file differ.
+
+| Name | Why it stays |
+| --- | --- |
+| `ApiRouteJson` | A static factory for the `shouldRenderJsonWhen()` callback, with no role in the fleet table. It already replaced the beta name `MachineDoorJson`, and the README setup snippet for `bootstrap/app.php` uses it. |
+| `ArraySupportedLocales` | Named after `SupportedLocalesContract`, which it implements. |
+| `DetectedMimeExtension` | A lookup table named after the value it returns. |
+| `ErasureReport`, `ErasureReport::$dryRun` | The fleet erasure contract fixes the class and the property name. |
+| `Fingerprinter` | The name is its role: it fingerprints a request. |
+| `HardFloor` | The domain term for the extensions no upload policy can allow. |
+| `IdempotencyRecord` | An Eloquent model, which takes a bare domain noun. |
+| `UploadPolicyContract::allowsSvg()`, `allowsArchives()` and the `allows_svg`, `allows_archives` context keys | They read as a yes/no question without an `is`, `has`, `can` or `should` prefix, and products already implement the interface. |
+| `LocaleResolutionData::$didReadAcceptLanguage` | `did` states a past fact that `has` would blur. |
+| `ReplayHeaderSanitizer::responseHasDeniedHeaders()` | The subject comes first so the call reads as a sentence. |
+| Boolean config keys (`migrations.load`, `request_id.trust_wildcard_proxies`, `security.csp.nonce`, `security.hsts.include_subdomains`, `security.hsts.preload`, `security.baseline_on_api_routes`, `idempotency.require_json`, `idempotency.anonymous.enabled`) | Config keys follow Laravel's config style (`enabled`, imperative verbs), and operators already publish this file. |
+
+The package also uses role nouns of its own next to the fleet's (`Resolver`,
+`Validator`, `Renderer`, `Store`, `Normalizer` and the others listed under
+`packageRoles` in `tests/Arch/naming-architecture.php`).
+
 ## Config keys
 
 - `api_routes` shares route patterns across locale, errors, idempotency and security headers.
@@ -334,7 +362,7 @@ The result is JSON-encodable and keyed by the same stores as
         "created_at": "2026-11-30T10:00:00Z",
         "updated_at": "2026-11-30T10:00:00Z",
         "expires_at": "2026-12-01T10:00:00Z",
-        "metadata": {"upload": {"size": 2048}}
+        "metadata": "{\"upload\":{\"size\":2048}}"
       },
       {
         "type": "idempotency_record_reference",
@@ -352,8 +380,9 @@ The result is JSON-encodable and keyed by the same stores as
 
 The 1.0 JSON contract uses ISO 8601 UTC timestamps at whole-second precision
 with a `Z` suffix. Fractional seconds are truncated and absent timestamps are
-`null`. The `metadata` member is a JSON object when present, with nested objects
-and arrays preserved, or `null`.
+`null`. Every cell is a scalar or `null`, as the fleet export contract requires.
+The `metadata` member is therefore one compact JSON string (the stored object,
+nested objects and arrays included) or `null`: decode it to read its keys.
 
 Every store is `observed`: this package stores operational metadata, not data the
 person provided under consent or contract. Rows come in `id` order. Full rows are
@@ -394,6 +423,11 @@ pre-release and is recorded in `UPGRADING.md`.
 
 This package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+- **Default security headers.** The default header values, including the built-in
+  CSP, are part of the 1.x compatibility contract. Tightening them in a way that
+  changes existing application behaviour requires a major release. Minor releases
+  may add opt-in policies. Applications can tighten their own policy in the
+  published config file or in code.
 - **Deprecation in minor releases.** Mark deprecated PHP symbols with
   `@deprecated`, issue a runtime notice where appropriate, and document the
   deprecated API in `CHANGELOG.md` under **Deprecated** and its replacement
