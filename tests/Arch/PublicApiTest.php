@@ -77,3 +77,28 @@ it('keeps API interfaces, response data, exceptions and rules in their named rol
         }
     }
 });
+
+/**
+ * PackageArchitectureTest keeps every class without a role suffix in `roleExceptions`. The public
+ * ones freeze with docs/public-api.md, so the "Naming exceptions" table lists exactly those.
+ */
+it('documents exactly the public classes that keep a name without a role suffix', function (): void {
+    /** @var array{roleExceptions: array<string, string>} $namingArchitecture */
+    $namingArchitecture = require __DIR__.'/naming-architecture.php';
+    $docblocks = sourceClassDocblocks();
+    $publicExceptions = array_keys(array_filter(
+        $namingArchitecture['roleExceptions'],
+        static fn (string $reason, string $class): bool => str_contains($docblocks[$class] ?? '', '@api'),
+        ARRAY_FILTER_USE_BOTH,
+    ));
+
+    preg_match('/^### Naming exceptions\R(.*?)(?=^#{1,3} |\z)/ms', (string) file_get_contents(__DIR__.'/../../docs/public-api.md'), $section);
+    preg_match_all('/^\| ([^|\r\n]+) \|/m', $section[1] ?? '', $firstCells);
+    preg_match_all('/`([A-Z][A-Za-z]+)`/', implode("\n", $firstCells[1]), $documented);
+    sort($publicExceptions);
+    $documentedClasses = $documented[1];
+    sort($documentedClasses);
+
+    // Both ways: an unlisted public exception fails, and so does a documented class that is gone.
+    expect($documentedClasses)->toBe($publicExceptions);
+});

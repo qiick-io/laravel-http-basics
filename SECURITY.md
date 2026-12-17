@@ -2,17 +2,27 @@
 
 ## Supported versions
 
-| Version | Security fixes | Support period |
+| Version | Security fixes | Supported until |
 | --- | --- | --- |
-| Latest stable `1.x` minor, once published | Supported | The maintainer publishes the end date with the first stable release. |
-| Beta builds and untagged `develop` | Best effort during development | Until superseded by the next prerelease or stable release. |
+| `1.x` (latest major, from `1.0.0`) | Yes, as a patch release | Set at the 1.0.0 release |
+| Latest pre-release | Fixed in the next pre-release (not a supported line) | none |
+| Older pre-releases and untagged `develop` | No: upgrade to the latest release | ended |
+
+The first supported line starts with `1.0.0`. Its end date is set when it ships
+and is never shortened (Cyber Resilience Act Art. 13(8)).
 
 ## Security updates
 
-Supported lines receive free security patches in separate releases. Watch the
-repository for release and advisory notifications or enable Composer dependency
-alerts. Releases record the fix in the changelog and link to a GitHub security
-advisory with its CVE ID.
+A fix ships free of charge as a separate security release: a patch on every
+supported line, never bundled with new features, with a `Security` entry in the
+changelog. Every fix is published in a GitHub security advisory with a CVE ID,
+requested from GitHub before the advisory is published, so the GitHub Advisory
+Database, Dependabot and `composer audit` tell operators. Watch this repository's
+releases and security advisories, or enable Composer dependency alerts, to hear
+of a fix the day it ships.
+
+Every release attaches a CycloneDX SBOM and a source archive with build
+provenance, verifiable with `gh attestation verify`.
 
 ## Reporting a vulnerability
 
