@@ -32,7 +32,7 @@ final class HttpBasicsExporter
 
     /**
      * @param  array<array-key, mixed>  $publicIds  principal and credential UUIDs from the product snapshot
-     * @return array<string, array{basis: 'provided'|'observed', rows: list<array<string, scalar|stdClass|null>>}>
+     * @return array<string, array{basis: 'provided'|'observed', rows: list<array<string, scalar|null>>}>
      *
      * @throws InvalidArgumentException for malformed subject arguments
      * @throws OrganisationScopeUnsupportedException when the cache-only store cannot filter by organisation
@@ -167,7 +167,7 @@ final class HttpBasicsExporter
 
     /**
      * @param  array<string, mixed>  $row
-     * @return array<string, scalar|stdClass|null>
+     * @return array<string, scalar|null>
      */
     private function exportRow(array $row): array
     {
@@ -215,12 +215,18 @@ final class HttpBasicsExporter
         return $timestamp === false ? null : $timestamp->format('Y-m-d\TH:i:s\Z');
     }
 
-    /** Preserve nested JSON objects and lists across storage engines. */
-    private function metadata(mixed $value): ?stdClass
+    /**
+     * The fleet export contract allows only scalar or null cells, so the metadata
+     * object travels as one JSON string. Re-encoding gives every storage engine
+     * the same compact text, whatever spacing its JSON column returns.
+     */
+    private function metadata(mixed $value): ?string
     {
         $decoded = is_string($value) ? json_decode($value) : null;
 
-        return $decoded instanceof stdClass ? $decoded : null;
+        return $decoded instanceof stdClass
+            ? json_encode($decoded, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+            : null;
     }
 
     /**
@@ -237,8 +243,8 @@ final class HttpBasicsExporter
      * Cache entries expire by TTL. Laravel's cache API cannot enumerate replay
      * entries by subject, so the inventory includes the store with no rows.
      *
-     * @param  list<array<string, scalar|stdClass|null>>  $rows
-     * @return array<string, array{basis: 'provided'|'observed', rows: list<array<string, scalar|stdClass|null>>}>
+     * @param  list<array<string, scalar|null>>  $rows
+     * @return array<string, array{basis: 'provided'|'observed', rows: list<array<string, scalar|null>>}>
      */
     private function stores(array $rows): array
     {

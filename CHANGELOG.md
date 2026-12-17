@@ -13,6 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Root `llms.txt` and a README "what / who / not for" section so agents, GitHub and Packagist share one description.
 - `http-basics:check` warns when keyed requests have neither a credential bucket
   resolver nor anonymous buckets. This warning leaves the exit status unchanged.
+- Release provenance: a published release now gets its CycloneDX SBOM and a source
+  archive with signed build provenance (`gh attestation verify`).
+- CI runs `reuse lint`, and `REUSE.toml` lets a file's own SPDX header win over
+  the repository default.
+- `docs/public-api.md` lists the names kept as exceptions to the fleet naming
+  rules. An architecture test fails when a new class has neither a role suffix
+  nor a recorded exception.
+
+### Changed
+
+- **Breaking for export consumers:** `HttpBasicsExporter` returns the `metadata`
+  cell as one compact JSON string (or `null`) instead of a nested object, so every
+  exported cell is a scalar or `null` as the fleet export contract requires.
+  Decode that member to read its keys.
+- `SECURITY.md` states the supported lines, that the `1.x` support end date is set
+  at the 1.0.0 release, and that every published advisory carries a CVE ID.
+- Pull request titles may use the `security` commit type.
 
 ### Upgrade notes
 

@@ -354,13 +354,16 @@ jobs:
       standards: true
       registry: false
 
+  reuse:
+    uses: qiick-io/app-ui/.github/workflows/reuse.yml@5f6a3fc9e61119ca4d6ba02f25c17ff9f99896d4 # app-ui develop after #480
+
   pr-title:
     if: github.event_name == 'pull_request'
-    # qiick-io/app-ui@v0.15.0
-    uses: qiick-io/app-ui/.github/workflows/pr-title.yml@0d97ae1429a856411c76e6de1ec258cae0eabab6 # v0.15.0
+    # This pin accepts the fleet's `security` commit type.
+    uses: qiick-io/app-ui/.github/workflows/pr-title.yml@5f6a3fc9e61119ca4d6ba02f25c17ff9f99896d4 # app-ui develop after #480
 
   nightly-failure:
-    needs: [package-matrix, tests, mutation, database-store-sqlite, database-store, http-server, no-dev-cache, composer-audit, php-quality, migrations-frozen, app-ui-drift]
+    needs: [package-matrix, tests, mutation, database-store-sqlite, database-store, http-server, no-dev-cache, composer-audit, php-quality, migrations-frozen, app-ui-drift, reuse]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
