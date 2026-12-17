@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-17
+
 ### Added
 
 - Root `llms.txt` and a README "what / who / not for" section so agents, GitHub and Packagist share one description.
@@ -33,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **From `1.0.0-rc.1`: the `HttpBasicsExporter` `metadata` cell is a JSON string.** It is one compact JSON string or `null`, no longer a nested object, so every cell is a scalar or `null`. Decode it to read its keys, and update any consumer of the personal-data export. See [UPGRADING](./UPGRADING.md#100-rc2).
 - The create migration changed before the first release candidate. Drain idempotent
   writes for the configured retention window, recreate the beta
   `idempotency_records` table on its configured connection, and run
@@ -445,6 +448,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-beta.2...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.2...HEAD
+[1.0.0-rc.2]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-beta.2]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-beta.1...v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/qiick-io/laravel-http-basics/compare/55a3690750baca3d6468a7465d606d8fe8a4e6c0...v1.0.0-beta.1

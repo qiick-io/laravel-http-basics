@@ -5,6 +5,21 @@ Check these notes before upgrading between betas.
 
 ## Unreleased
 
+Nothing yet.
+
+## 1.0.0-rc.2
+
+From `1.0.0-rc.1`, run `composer update qiick/laravel-http-basics`.
+
+**Export row shape.** `HttpBasicsExporter` returns the `metadata` cell as one
+compact JSON string (or `null`) instead of a nested object, so every exported
+cell is a scalar or `null`. Decode it with `json_decode()` where the product
+reads its keys, and check Excubia or any other consumer of the personal-data
+download. Nothing else about the export changes.
+
+The remaining notes in this section apply to an app that is not yet on
+`1.0.0-rc.1`.
+
 This release removes the beta compatibility aliases before the first stable tag,
 freezes the idempotency schema and adds the F37 export contract. Update imports,
 type hints, published keys and environment variables. The previous class names

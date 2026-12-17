@@ -39,10 +39,10 @@ installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADIN
 - Illuminate components `^12.0 || ^13.0` and Guzzle Promises `^2.0.3 || ^3.0`.
   See the [dependency register](./docs/dependencies.md) for all runtime requirements.
 
-## Install the published beta
+## Install the release candidate
 
 ```bash
-composer require qiick/laravel-http-basics:1.0.0-beta.2
+composer require qiick/laravel-http-basics:1.0.0-rc.2
 php artisan vendor:publish --tag=http-basics-config
 ```
 
