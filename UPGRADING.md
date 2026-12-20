@@ -5,7 +5,46 @@ Check these notes before upgrading between betas.
 
 ## Unreleased
 
-Nothing yet.
+From `1.0.0-rc.2`, run `composer update qiick/laravel-http-basics`.
+
+- Boolean keys (`request_id.trust_wildcard_proxies`, `security.csp.nonce`,
+  `security.hsts.include_subdomains`, `security.hsts.preload`,
+  `security.baseline_on_api_routes`, `idempotency.schedule`,
+  `idempotency.require_json`, `idempotency.anonymous.enabled`) and
+  `cors.supports_credentials` must be PHP `true` or `false`. The strings
+  `'false'` and `'true'` now fail boot: PHP casts `'false'` to `true`.
+- `locale.max_header_bytes` and `locale.max_languages` must be greater than 0.
+- Security header strings cannot contain CR, LF or other controls. CSP
+  `report_uri` also cannot contain `;` or `,`.
+- `idempotency.replay_header` must be an HTTP header name (`Idempotent-Replayed`
+  is the default). A value with a space fails boot. Set it blank or null to
+  turn the replay header off.
+- Outbound `allowed_hosts` may list IPv6 as `::1`, `[::1]` or `[::1]:8443`.
+  Equivalent spellings such as `0:0:0:0:0:0:0:1` match. Brackets are only
+  valid around an IPv6 address, not around a DNS name. A request host such
+  as `[api.example]` does not match `api.example`.
+- Pagination helpers accept `config('app.url')` with a bracketed IPv6 host.
+- Integer keys such as `locale.max_languages` and `idempotency.ttl_seconds`
+  must be integers or decimal integer strings (`45`). Values such as `12.9`
+  and `1e2` fail boot. The shipped config no longer casts those environment
+  variables with `(int)`, because Laravel `env()` returns a string and the
+  cast would turn `12.9` into `12` before boot. If `config/http-basics.php`
+  was published from an earlier release, remove the legacy `(int)` and
+  `(bool)` casts from that file, then rebuild the config cache with
+  `php artisan config:cache`. After `config:cache`, boot reads the cached
+  values, not the live environment.
+- String keys such as `locale.cookie` and `security.x_frame_options` must be
+  strings. Optional string keys such as `security.csp.policy`,
+  `idempotency.cache_store` and `idempotency.replay_header` must be a string
+  or null. A present value of another type fails boot instead of being ignored.
+- `errors.problem_type_base_uri` and `idempotency.documentation_url` must be
+  absolute `https` URIs. `http` is accepted only when `APP_ENV` is `local`.
+  The value must be a valid absolute URL with a port from 1 to 65535.
+  A `%` that is not followed by two hex digits fails boot.
+- `cors.supports_credentials` must stay a real boolean. The CORS middleware
+  writes that boolean before HandleCors so a leftover string cannot turn
+  credentials on. Do not set `cors.supportsCredentials`: Fruitcake prefers
+  that alias, and boot refuses it.
 
 ## 1.0.0-rc.2
 

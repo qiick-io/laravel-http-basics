@@ -199,7 +199,7 @@ file documents each one.
 
 - `migrations.load` (default `null`: load the migration only when `idempotency.store` is `database`; `true` or `false` overrides it; set `false` after publishing the migration)
 - `errors.format`
-- `errors.problem_type_base_uri`
+- `errors.problem_type_base_uri` (absolute `https` URI, or `http` when `APP_ENV` is `local`; complete percent escapes only; null keeps `about:blank`)
 - `uploads.magic_signatures`
 - `uploads.contexts`
 - `request_id.hidden_context_keys`
@@ -220,7 +220,7 @@ file documents each one.
 - `security.csp.policy`
 - `security.csp.profile`
 - `security.csp.report_only_policy`
-- `security.csp.report_uri`
+- `security.csp.report_uri` (no control characters, `;` or `,`)
 - `security.csp.script_hashes`
 - `security.hsts.max_age_seconds`
 - `security.hsts.include_subdomains`
@@ -239,13 +239,13 @@ file documents each one.
 - `idempotency.max_key_length`
 - `idempotency.max_body_bytes`
 - `idempotency.max_response_bytes`
-- `idempotency.replay_header`
+- `idempotency.replay_header` (HTTP header name; blank or null turns it off)
 - `idempotency.methods` (non-empty list of HTTP method tokens up to 16 characters, matched case-insensitively)
 - `idempotency.require_json` (defaults to `true`; `false` includes non-JSON bodies in replay identity)
 - `idempotency.anonymous.enabled`
 - `idempotency.anonymous.secret`
 - `idempotency.anonymous.components`
-- `idempotency.documentation_url`
+- `idempotency.documentation_url` (absolute `https` URI, or `http` when `APP_ENV` is `local`; complete percent escapes only; null omits the field)
 - `idempotency.replay_headers`
 - `idempotency.denied_replay_headers`
 
