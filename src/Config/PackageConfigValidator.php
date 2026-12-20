@@ -37,8 +37,10 @@ final class PackageConfigValidator
         }
 
         yield from $this->booleanProblems();
+        yield from $this->typedScalarProblems();
         yield from $this->localeProblems();
         yield from $this->headerValueProblems();
+        yield from $this->documentationUriProblems();
         yield from $this->idempotencyProblems();
 
         if (! in_array($this->settings->value('errors.format'), ['fleet', 'problem_details'], true)) {
@@ -87,30 +89,37 @@ final class PackageConfigValidator
             'ttl_seconds', 'lock_ttl_seconds', 'stale_after_seconds', 'max_handler_seconds',
             'max_key_length', 'max_body_bytes', 'max_response_bytes',
         ] as $positiveKey) {
-            if ($settings->int('idempotency.'.$positiveKey) <= 0) {
+            $configured = $this->configuredInteger('idempotency.'.$positiveKey);
+
+            if ($configured !== null && $configured <= 0) {
                 yield new InvalidArgumentException("http-basics.idempotency.{$positiveKey} must be greater than 0.");
             }
         }
 
-        if (max($settings->int('idempotency.ttl_seconds'), $settings->int('idempotency.lock_ttl_seconds')) > 86400) {
+        $ttlSeconds = $this->configuredInteger('idempotency.ttl_seconds');
+        $lockTtlSeconds = $this->configuredInteger('idempotency.lock_ttl_seconds');
+        $maxHandlerSeconds = $this->configuredInteger('idempotency.max_handler_seconds');
+        $staleAfterSeconds = $this->configuredInteger('idempotency.stale_after_seconds');
+
+        if ($ttlSeconds !== null && $lockTtlSeconds !== null && max($ttlSeconds, $lockTtlSeconds) > 86400) {
             yield new InvalidArgumentException('Idempotency records and locks must expire within 24 hours.');
         }
 
         // An expired record can be pruned, so it must outlive its claim lock.
-        if ($settings->int('idempotency.ttl_seconds') <= $settings->int('idempotency.lock_ttl_seconds')) {
+        if ($ttlSeconds !== null && $lockTtlSeconds !== null && $ttlSeconds <= $lockTtlSeconds) {
             yield new InvalidArgumentException(
                 'http-basics.idempotency.ttl_seconds must be greater than http-basics.idempotency.lock_ttl_seconds.',
             );
         }
 
         // Equal budgets leave no margin: the lock can expire while the handler is still allowed to run.
-        if ($settings->int('idempotency.lock_ttl_seconds') <= $settings->int('idempotency.max_handler_seconds')) {
+        if ($lockTtlSeconds !== null && $maxHandlerSeconds !== null && $lockTtlSeconds <= $maxHandlerSeconds) {
             yield new InvalidArgumentException(
                 'http-basics.idempotency.lock_ttl_seconds must be greater than max_handler_seconds.',
             );
         }
 
-        if ($settings->int('idempotency.stale_after_seconds') < $settings->int('idempotency.max_handler_seconds')) {
+        if ($staleAfterSeconds !== null && $maxHandlerSeconds !== null && $staleAfterSeconds < $maxHandlerSeconds) {
             yield new InvalidArgumentException(
                 'http-basics.idempotency.stale_after_seconds must be at least max_handler_seconds.',
             );
@@ -175,12 +184,112 @@ final class PackageConfigValidator
     }
 
     /** @return Generator<int, InvalidArgumentException> */
+    private function typedScalarProblems(): Generator
+    {
+        foreach ([
+            'locale.cookie',
+            'locale.fallback',
+            'security.x_frame_options',
+            'security.referrer_policy',
+            'security.permissions_policy',
+        ] as $stringKey) {
+            try {
+                $this->settings->string($stringKey);
+            } catch (InvalidArgumentException $exception) {
+                yield $exception;
+            }
+        }
+
+        foreach ([
+            'locale.max_header_bytes',
+            'locale.max_languages',
+            'security.hsts.max_age_seconds',
+            'idempotency.ttl_seconds',
+            'idempotency.lock_ttl_seconds',
+            'idempotency.stale_after_seconds',
+            'idempotency.max_handler_seconds',
+            'idempotency.max_key_length',
+            'idempotency.max_body_bytes',
+            'idempotency.max_response_bytes',
+        ] as $integerKey) {
+            try {
+                $this->settings->int($integerKey);
+            } catch (InvalidArgumentException $exception) {
+                yield $exception;
+            }
+        }
+    }
+
+    /** @return Generator<int, InvalidArgumentException> */
     private function localeProblems(): Generator
     {
         foreach (['max_header_bytes', 'max_languages'] as $positiveKey) {
-            if ($this->settings->int('locale.'.$positiveKey) <= 0) {
+            $configured = $this->configuredInteger('locale.'.$positiveKey);
+
+            if ($configured !== null && $configured <= 0) {
                 yield new InvalidArgumentException("http-basics.locale.{$positiveKey} must be greater than 0.");
             }
+        }
+    }
+
+    /**
+     * Problem type bases and documentation links are rendered into JSON. A
+     * `javascript:` URI would run if a client treated the field as a link.
+     *
+     * @return Generator<int, InvalidArgumentException>
+     */
+    private function documentationUriProblems(): Generator
+    {
+        foreach (['errors.problem_type_base_uri', 'idempotency.documentation_url'] as $uriKey) {
+            $configured = $this->settings->value($uriKey);
+
+            if ($configured === null || $configured === '') {
+                continue;
+            }
+
+            if (! is_string($configured)) {
+                yield new InvalidArgumentException(
+                    'http-basics.'.$uriKey.' must be an absolute https URI, or an http URI when APP_ENV is local.',
+                );
+
+                continue;
+            }
+
+            $uri = trim($configured);
+
+            if ($uri !== '' && ! $this->isAllowedDocumentationUri($uri)) {
+                yield new InvalidArgumentException(
+                    'http-basics.'.$uriKey.' must be an absolute https URI, or an http URI when APP_ENV is local.',
+                );
+            }
+        }
+    }
+
+    private function isAllowedDocumentationUri(string $uri): bool
+    {
+        if (preg_match('/[\x00-\x1F\x7F]/', $uri) === 1) {
+            return false;
+        }
+
+        $parts = parse_url($uri);
+
+        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        $scheme = strtolower($parts['scheme']);
+        $shouldAllowHttp = $this->config->get('app.env') === 'local';
+
+        return $scheme === 'https' || ($shouldAllowHttp && $scheme === 'http');
+    }
+
+    /** Null when the value is present and not an integer; typedScalarProblems already reports that. */
+    private function configuredInteger(string $key): ?int
+    {
+        try {
+            return $this->settings->int($key);
+        } catch (InvalidArgumentException) {
+            return null;
         }
     }
 

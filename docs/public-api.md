@@ -199,8 +199,7 @@ file documents each one.
 
 - `migrations.load` (default `null`: load the migration only when `idempotency.store` is `database`; `true` or `false` overrides it; set `false` after publishing the migration)
 - `errors.format`
-- `errors.problem_type_base_uri`
-- `uploads.magic_signatures`
+- `errors.problem_type_base_uri` (absolute `https` URI, or `http` when `APP_ENV` is `local`; null keeps `about:blank`)- `uploads.magic_signatures`
 - `uploads.contexts`
 - `request_id.hidden_context_keys`
 - `request_id.accept_pattern`
@@ -245,7 +244,7 @@ file documents each one.
 - `idempotency.anonymous.enabled`
 - `idempotency.anonymous.secret`
 - `idempotency.anonymous.components`
-- `idempotency.documentation_url`
+- `idempotency.documentation_url` (absolute `https` URI, or `http` when `APP_ENV` is `local`; null omits the field)
 - `idempotency.replay_headers`
 - `idempotency.denied_replay_headers`
 

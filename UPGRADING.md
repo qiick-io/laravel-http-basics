@@ -18,6 +18,14 @@ From `1.0.0-rc.2`, run `composer update qiick/laravel-http-basics`.
   `report_uri` also cannot contain `;`.
 - Outbound `allowed_hosts` may list IPv6 as `::1`, `[::1]` or `[::1]:8443`.
 - Pagination helpers accept `config('app.url')` with a bracketed IPv6 host.
+- Integer keys such as `locale.max_languages` and `idempotency.ttl_seconds`
+  must be integers or decimal integer strings (`45`). Values such as `12.9`
+  and `1e2` fail boot.
+- String keys such as `locale.cookie` and `security.x_frame_options` must be
+  strings. A present value of another type fails boot instead of using the
+  default.
+- `errors.problem_type_base_uri` and `idempotency.documentation_url` must be
+  absolute `https` URIs. `http` is accepted only when `APP_ENV` is `local`.
 
 ## 1.0.0-rc.2
 

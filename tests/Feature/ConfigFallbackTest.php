@@ -7,7 +7,7 @@ declare(strict_types=1);
  * Blank or null security headers fall back to the safe default, never to an
  * empty header or a per-request exception; a key missing from a block a product
  * published or wrote by hand takes the shipped default; a present but invalid
- * enum fails at boot, not on the first request.
+ * value fails at boot, not on the first request.
  */
 
 use Illuminate\Support\Env;
@@ -155,10 +155,11 @@ it('refuses anonymous components that are not a list at boot', function (): void
     );
 });
 
-it('reads an hsts max age only from an integer or a numeric string', function (): void {
+it('refuses an hsts max age that is not an integer', function (): void {
     config(['http-basics.security.hsts.max_age_seconds' => 31536000.9]);
 
-    expect(app(SecurityHeadersPolicyData::class)->hstsMaxAgeSeconds)->toBe(0);
+    expect(fn () => app(SecurityHeadersPolicyData::class))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.security.hsts.max_age_seconds must be an integer.');
 });
 
 it('reads the current env name for every renamed value', function (string $variable, string $key, mixed $expected): void {

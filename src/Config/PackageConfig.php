@@ -12,11 +12,11 @@ use Qiick\HttpBasics\Security\CspModeEnum;
 use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
 
 /**
- * @internal Typed reads of `http-basics.*` with one fallback rule: a key that is
- * missing (a block a product published before the key existed: `mergeConfigFrom()`
- * merges only the top level), or a value of the wrong type or blank, falls back
- * to the default in defaults(). A present boolean that is not a real bool is
- * refused: `(bool) 'false'` is true, which would turn a security switch on.
+ * @internal Typed reads of `http-basics.*`. A key that is missing (a block a
+ * product published before the key existed: `mergeConfigFrom()` merges only the
+ * top level), or a present null or blank string, takes the default in defaults().
+ * A present value of the wrong type is refused: a fallback would hide a typo,
+ * and `(int) '12.9'` or `(bool) 'false'` would change a security setting.
  *
  * The defaults are constants, not config/http-basics.php evaluated again: that file
  * reads the same environment, so a blank or `null` env var would come back as its
@@ -234,13 +234,29 @@ final class PackageConfig
     }
 
     /**
-     * A non-empty string, or the default.
+     * A non-empty string, or the default when the key is missing, null or blank.
+     *
+     * @throws InvalidArgumentException when the value is present and is not a string
      */
     public function string(string $key): string
     {
         $value = $this->value($key);
 
-        return is_string($value) && $value !== '' ? $value : $this->defaultString($key);
+        if ($value === null || $value === '') {
+            return $this->defaultString($key);
+        }
+
+        if (! is_string($value)) {
+            $default = self::defaults()[$key] ?? null;
+
+            if (! is_string($default)) {
+                throw new \LogicException("No string default for http-basics.{$key}.");
+            }
+
+            throw new InvalidArgumentException("http-basics.{$key} must be a string.");
+        }
+
+        return $value;
     }
 
     /**
@@ -255,19 +271,41 @@ final class PackageConfig
     }
 
     /**
-     * An integer, or a numeric string read as one, or the default.
+     * An integer, a decimal integer string, or the default when the key is missing or null.
+     *
+     * A numeric string such as `12.9` or `1e2` is refused: casting it would truncate.
+     *
+     * @throws InvalidArgumentException when the value is present and is not an integer
      */
     public function int(string $key): int
     {
         $value = $this->value($key);
 
-        if (is_int($value) || (is_string($value) && is_numeric($value))) {
-            return (int) $value;
+        if ($value === null) {
+            $default = self::defaults()[$key] ?? null;
+
+            return is_int($default) ? $default : throw new \LogicException("No integer default for http-basics.{$key}.");
+        }
+
+        if (is_int($value)) {
+            return $value;
+        }
+
+        if (is_string($value)) {
+            $parsed = filter_var($value, FILTER_VALIDATE_INT);
+
+            if ($parsed !== false) {
+                return $parsed;
+            }
         }
 
         $default = self::defaults()[$key] ?? null;
 
-        return is_int($default) ? $default : throw new \LogicException("No integer default for http-basics.{$key}.");
+        if (! is_int($default)) {
+            throw new \LogicException("No integer default for http-basics.{$key}.");
+        }
+
+        throw new InvalidArgumentException("http-basics.{$key} must be an integer.");
     }
 
     /**

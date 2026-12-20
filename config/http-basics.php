@@ -31,6 +31,7 @@ return [
         /*
          * When set, RFC 9457 `type` is this base URI plus the `error` code.
          * Null keeps `about:blank` and HTTP reason-phrase titles.
+         * Boot requires an absolute https URI, or http when APP_ENV is local.
          */
         'problem_type_base_uri' => null,
     ],
@@ -222,6 +223,7 @@ return [
              */
             'components' => ['ip', 'user_agent', 'route'],
         ],
+        // Absolute https URI, or http when APP_ENV is local. Null omits the field.
         'documentation_url' => null,
         /*
          * @var list<string>

@@ -350,7 +350,44 @@ it('refuses idempotency config that cannot work, at boot', function (array $conf
     'frame options with a header break' => [['http-basics.security.x_frame_options' => "DENY\r\nX-Injected: yes"], 'http-basics.security.x_frame_options must not contain control characters.'],
     'csp report-uri directive injection' => [['http-basics.security.csp.report_uri' => 'https://example.test/r; script-src *'], 'http-basics.security.csp.report_uri must be a URI without control characters or semicolons.'],
     'replay header with a space' => [['http-basics.idempotency.replay_header' => 'Idempotent Replayed'], 'http-basics.idempotency.replay_header must be an HTTP header name.'],
+    'locale cap decimal string' => [['http-basics.locale.max_languages' => '12.9'], 'http-basics.locale.max_languages must be an integer.'],
+    'locale cap scientific string' => [['http-basics.locale.max_languages' => '1e2'], 'http-basics.locale.max_languages must be an integer.'],
+    'hsts max age float' => [['http-basics.security.hsts.max_age_seconds' => 31536000.9], 'http-basics.security.hsts.max_age_seconds must be an integer.'],
+    'frame options not a string' => [['http-basics.security.x_frame_options' => ['DENY']], 'http-basics.security.x_frame_options must be a string.'],
+    'problem type javascript URI' => [['http-basics.errors.problem_type_base_uri' => 'javascript:alert(1)'], 'http-basics.errors.problem_type_base_uri must be an absolute https URI'],
+    'documentation javascript URI' => [['http-basics.idempotency.documentation_url' => 'javascript:alert(1)'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
+    'documentation http URI outside local' => [['http-basics.idempotency.documentation_url' => 'http://docs.test'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
+    'documentation URI not a string' => [['http-basics.idempotency.documentation_url' => ['https://docs.test']], 'http-basics.idempotency.documentation_url must be an absolute https URI, or an http URI when APP_ENV is local.'],
+    'documentation URI with a control character' => [['http-basics.idempotency.documentation_url' => "https://docs.test/\x01"], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
+    'documentation relative URI' => [['http-basics.idempotency.documentation_url' => '/docs'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
+    'documentation URI with userinfo' => [['http-basics.idempotency.documentation_url' => 'https://user:pass@docs.test'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
+    'documentation URI with a user and no password' => [['http-basics.idempotency.documentation_url' => 'https://user@docs.test'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
+    'documentation URI without a host' => [['http-basics.idempotency.documentation_url' => 'https:///docs'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
 ]);
+
+it('accepts documentation URIs that are padded, blank, or uppercase https', function (mixed $documentationUrl): void {
+    config(['http-basics.idempotency.documentation_url' => $documentationUrl]);
+
+    bootProvider();
+
+    expect(true)->toBeTrue();
+})->with([
+    'padded https' => ['  https://docs.test  '],
+    'blank' => ['   '],
+    'uppercase scheme' => ['HTTPS://docs.test'],
+]);
+
+it('accepts an http documentation URI when the app environment is local', function (): void {
+    config([
+        'app.env' => 'local',
+        'http-basics.idempotency.documentation_url' => 'http://docs.test',
+        'http-basics.errors.problem_type_base_uri' => 'http://errors.test/',
+    ]);
+
+    bootProvider();
+
+    expect(true)->toBeTrue();
+});
 
 it('accepts the smallest valid idempotency config, and skips anonymous checks when it is off', function (): void {
     config([

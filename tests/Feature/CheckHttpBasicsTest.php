@@ -95,6 +95,32 @@ it('reports a boolean config key that is the string false', function (): void {
         ->assertExitCode(1);
 });
 
+it('reports a truncated integer, a wrong-type string, and a javascript documentation URI', function (): void {
+    config([
+        'http-basics.locale.max_languages' => '12.9',
+        'http-basics.security.x_frame_options' => ['DENY'],
+        'http-basics.idempotency.documentation_url' => 'javascript:alert(1)',
+    ]);
+
+    $this->artisan('http-basics:check')
+        ->expectsOutput('http-basics.security.x_frame_options must be a string.')
+        ->expectsOutput('http-basics.locale.max_languages must be an integer.')
+        ->expectsOutput('http-basics.idempotency.documentation_url must be an absolute https URI, or an http URI when APP_ENV is local.')
+        ->assertExitCode(1);
+});
+
+it('reports both documentation URI keys when the first is not a string', function (): void {
+    config([
+        'http-basics.errors.problem_type_base_uri' => ['https://errors.test'],
+        'http-basics.idempotency.documentation_url' => 'javascript:alert(1)',
+    ]);
+
+    $this->artisan('http-basics:check')
+        ->expectsOutput('http-basics.errors.problem_type_base_uri must be an absolute https URI, or an http URI when APP_ENV is local.')
+        ->expectsOutput('http-basics.idempotency.documentation_url must be an absolute https URI, or an http URI when APP_ENV is local.')
+        ->assertExitCode(1);
+});
+
 it('still fails boot when the CLI arguments do not select a valid check invocation', function (array $commandArguments): void {
     config(['http-basics.errors.format' => 'unknown']);
 
