@@ -93,6 +93,37 @@ it('matches equivalent IPv6 spellings on the allowlist', function (): void {
         ->toBe([RequestIdData::HEADER => 'mesh-request-id']);
 });
 
+it('keeps checking later allowlist entries after a malformed bracketed host', function (): void {
+    $propagator = makePropagator(['[api.internal.test]', 'api.internal.test']);
+
+    expect($propagator->headersForHost('api.internal.test', 443))
+        ->toBe([RequestIdData::HEADER => 'mesh-request-id']);
+});
+
+it('accepts bracketed IPv6 ports 1 and 65535 and refuses ports outside that range', function (): void {
+    expect(makePropagator(['[::1]:1'])->headersForHost('[::1]', 1))
+        ->toBe([RequestIdData::HEADER => 'mesh-request-id'])
+        ->and(makePropagator(['[::1]:65535'])->headersForHost('[::1]', 65535))
+        ->toBe([RequestIdData::HEADER => 'mesh-request-id'])
+        ->and(makePropagator(['[::1]:0'])->headersForHost('[::1]', 0))->toBe([])
+        ->and(makePropagator(['[::1]:65536'])->headersForHost('[::1]', 65536))->toBe([]);
+});
+
+it('does not treat a multi-colon string that is not IPv6 as an allowlist host', function (): void {
+    $propagator = makePropagator(['not:a:host']);
+
+    expect($propagator->headersForHost('not:a:host', 80))->toBe([]);
+});
+
+it('unwraps brackets only when the host both starts and ends with them', function (): void {
+    // A one-sided bracket must stay unmatched: stripping it would turn these
+    // request hosts into ::1 and leak the request id.
+    expect(makePropagator(['::1'])->headersForHost('[::1', 80))->toBe([])
+        ->and(makePropagator(['::1'])->headersForHost('::1]', 80))->toBe([])
+        ->and(makePropagator(['::1'])->headersForHost('[::1x', 80))->toBe([])
+        ->and(makePropagator(['::1'])->headersForHost('x::1]', 80))->toBe([]);
+});
+
 it('does not leak to a host outside the allowlist', function (): void {
     $propagator = makePropagator(['api.internal.test']);
 
