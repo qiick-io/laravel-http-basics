@@ -115,6 +115,14 @@ it('does not treat a multi-colon string that is not IPv6 as an allowlist host', 
     expect($propagator->headersForHost('not:a:host', 80))->toBe([]);
 });
 
+it('does not match a bracketed DNS request host to a bare allowlist entry', function (): void {
+    $propagator = makePropagator(['api.internal.test']);
+
+    expect($propagator->headersForHost('[api.internal.test]', 443))->toBe([])
+        ->and($propagator->headersForHost('api.internal.test', 443))
+        ->toBe([RequestIdData::HEADER => 'mesh-request-id']);
+});
+
 it('unwraps brackets only when the host both starts and ends with them', function (): void {
     // A one-sided bracket must stay unmatched: stripping it would turn these
     // request hosts into ::1 and leak the request id.

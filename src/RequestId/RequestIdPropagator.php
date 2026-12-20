@@ -172,8 +172,15 @@ final class RequestIdPropagator
 
     private function canonicalHost(string $host): string
     {
+        // Guzzle may report IPv6 with brackets. Brackets around a DNS name are not a host.
         if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
-            $host = substr($host, 1, -1);
+            $unwrappedHost = substr($host, 1, -1);
+
+            if (! is_string(filter_var($unwrappedHost, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6))) {
+                return $host;
+            }
+
+            $host = $unwrappedHost;
         }
 
         $ipv6 = filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6);

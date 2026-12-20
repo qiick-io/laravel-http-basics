@@ -71,6 +71,19 @@ it('rejects credentialed wildcard origins and exposed headers at boot', function
     ]);
 });
 
+it('fails provider boot when the camelCase credentials alias is set', function (): void {
+    config()->set('cors.supports_credentials', false);
+    config()->set('cors.supportsCredentials', true);
+
+    /** @var HttpBasicsServiceProvider $provider */
+    $provider = $this->app->getProvider(HttpBasicsServiceProvider::class);
+
+    expect(fn () => $provider->boot())->toThrow(
+        InvalidArgumentException::class,
+        'cors.supportsCredentials is not accepted; set cors.supports_credentials to a boolean.',
+    );
+});
+
 it('fails provider boot when cors credentials and star collide, with no switch to skip it', function (): void {
     // The removed `validate_on_boot` switch must not come back as a way around the guard.
     config()->set('http-basics.cors.validate_on_boot', false);

@@ -287,7 +287,8 @@ final class PackageConfigValidator
         }
 
         // parse_url accepts hosts and paths that are not URI syntax, such as a space.
-        if (filter_var($uri, FILTER_VALIDATE_URL) === false) {
+        // FILTER_VALIDATE_URL still accepts a `%` that is not two hex digits.
+        if (filter_var($uri, FILTER_VALIDATE_URL) === false || preg_match('/%(?![0-9A-Fa-f]{2})/', $uri) === 1) {
             return false;
         }
 

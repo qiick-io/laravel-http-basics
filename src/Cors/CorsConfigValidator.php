@@ -11,6 +11,8 @@ namespace Qiick\HttpBasics\Cors;
  * any `allowed_origins_patterns` entry as a reflector, and echoes every requested
  * header for `allowed_headers: ['*']`; all three are rejected here.
  * Concrete origins are normalised through {@see OriginNormalizer}.
+ * `supportsCredentials` is refused: Fruitcake prefers that alias over the
+ * snake_case key this validator checks.
  */
 final class CorsConfigValidator
 {
@@ -24,6 +26,12 @@ final class CorsConfigValidator
      */
     public function validate(array $cors): array
     {
+        // Fruitcake reads supportsCredentials before supports_credentials, so an
+        // unvalidated camelCase alias would decide credentials on its own.
+        if (array_key_exists('supportsCredentials', $cors)) {
+            throw new \InvalidArgumentException('cors.supportsCredentials is not accepted; set cors.supports_credentials to a boolean.');
+        }
+
         // Null is treated as off, matching Laravel's published cors.php default.
         $configuredCredentials = $cors['supports_credentials'] ?? false;
 

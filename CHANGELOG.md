@@ -37,16 +37,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `config:cache`, boot reads the cached file, not the live environment.
 - `errors.problem_type_base_uri` and `idempotency.documentation_url` accept
   only an absolute `https` URI, or an `http` URI when `APP_ENV` is `local`.
-  The URI must also pass `FILTER_VALIDATE_URL` and use a port from 1 to 65535.
+  The URI must also pass `FILTER_VALIDATE_URL`, use a port from 1 to 65535,
+  and use only complete percent escapes.
 - Outbound request-id allowlists match canonical IPv6 spellings and ignore a
-  bracketed DNS name such as `[api.example]`.
+  bracketed DNS name such as `[api.example]`. A request host keeps brackets
+  unless the value inside them is an IPv6 literal.
 - CORS middleware writes `cors.supports_credentials` as a real boolean before
   HandleCors runs, so Fruitcake cannot coerce the string `false` to true.
+  Boot refuses `cors.supportsCredentials`, which Fruitcake would otherwise
+  prefer over the validated snake_case key.
 
 ### Upgrade notes
 
 - Set every boolean `http-basics.*` key and `cors.supports_credentials` to a
   real `true` or `false`, not the strings `'true'` / `'false'` or `0` / `1`.
+  Remove `cors.supportsCredentials` if it is set. If `config/http-basics.php`
+  was published earlier, remove its legacy `(int)` and `(bool)` casts and
+  rebuild the config cache.
 - Integer keys must be integers or decimal integer strings. String keys and
   optional string keys must be strings, or null when the key is optional.
   `javascript:` documentation and problem-type URIs now fail boot.

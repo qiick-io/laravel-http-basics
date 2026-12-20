@@ -368,6 +368,9 @@ it('refuses idempotency config that cannot work, at boot', function (array $conf
     'documentation URI without a host' => [['http-basics.idempotency.documentation_url' => 'https:///docs'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
     'documentation URI with a space in the host' => [['http-basics.idempotency.documentation_url' => 'https://docs test'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
     'documentation URI with port 0' => [['http-basics.idempotency.documentation_url' => 'https://docs.test:0'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
+    'documentation URI with a malformed percent escape' => [['http-basics.idempotency.documentation_url' => 'https://docs.test/%ZZ'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
+    'documentation URI with a truncated percent escape' => [['http-basics.idempotency.documentation_url' => 'https://docs.test/%2'], 'http-basics.idempotency.documentation_url must be an absolute https URI'],
+    'problem type URI with a malformed percent escape' => [['http-basics.errors.problem_type_base_uri' => 'https://errors.test/%ZZ'], 'http-basics.errors.problem_type_base_uri must be an absolute https URI'],
 ]);
 
 it('accepts documentation URIs that are padded, blank, or uppercase https', function (mixed $documentationUrl): void {
@@ -380,6 +383,7 @@ it('accepts documentation URIs that are padded, blank, or uppercase https', func
     'padded https' => ['  https://docs.test  '],
     'blank' => ['   '],
     'uppercase scheme' => ['HTTPS://docs.test'],
+    'valid percent escape' => ['https://docs.test/a%2Fb'],
 ]);
 
 it('accepts an http documentation URI when the app environment is local', function (): void {
