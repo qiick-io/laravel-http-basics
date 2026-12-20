@@ -95,6 +95,14 @@ it('reports a boolean config key that is the string false', function (): void {
         ->assertExitCode(1);
 });
 
+it('reports an optional string of the wrong type', function (): void {
+    config(['http-basics.idempotency.replay_header' => 5]);
+
+    $this->artisan('http-basics:check')
+        ->expectsOutput('http-basics.idempotency.replay_header must be a string or null.')
+        ->assertExitCode(1);
+});
+
 it('reports a truncated integer, a wrong-type string, and a javascript documentation URI', function (): void {
     config([
         'http-basics.locale.max_languages' => '12.9',

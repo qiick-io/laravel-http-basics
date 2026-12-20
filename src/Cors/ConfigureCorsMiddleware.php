@@ -17,7 +17,9 @@ use Symfony\Component\HttpFoundation\Response;
  * Resolver output is passed through {@see OriginNormalizer}. Boot validation always
  * runs, but config can still change after boot and resolver data is runtime input, so
  * every credentialed request re-applies the guard here: wildcard origins and every
- * `allowed_origins_patterns` entry are dropped, whichever branch produced the origin list. Sets `Vary: Origin`
+ * `allowed_origins_patterns` entry are dropped, whichever branch produced the origin list.
+ * `cors.supports_credentials` is written back as a real boolean before HandleCors, because
+ * Fruitcake would coerce the string `false` to true. Sets `Vary: Origin`
  * when the resolver overwrote the list, because the ACAO then depends on the request.
  * Origin enforcement (API-key gates) stays in the product (externa).
  */
@@ -37,6 +39,7 @@ final class ConfigureCorsMiddleware
         // configured lists so the next request starts with its own origins.
         $originalOrigins = config('cors.allowed_origins');
         $originalOriginPatterns = config('cors.allowed_origins_patterns');
+        $originalCredentials = config('cors.supports_credentials');
 
         try {
             return $this->handleWithRequestOrigins($request, $next);
@@ -44,6 +47,7 @@ final class ConfigureCorsMiddleware
             config([
                 'cors.allowed_origins' => $originalOrigins,
                 'cors.allowed_origins_patterns' => $originalOriginPatterns,
+                'cors.supports_credentials' => $originalCredentials,
             ]);
         }
     }
@@ -53,7 +57,10 @@ final class ConfigureCorsMiddleware
      */
     private function handleWithRequestOrigins(Request $request, Closure $next): Response
     {
+        // Fruitcake stores this on a bool property. Without strict types, the string
+        // `false` becomes true, so HandleCors must see a real boolean.
         $shouldSupportCredentials = config('cors.supports_credentials') === true;
+        config(['cors.supports_credentials' => $shouldSupportCredentials]);
         $resolvedOrigins = $this->origins->origins($request);
         $didOverride = $resolvedOrigins !== null;
 

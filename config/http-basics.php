@@ -133,8 +133,12 @@ return [
         ))),
         'cookie' => 'locale',
         'fallback' => env('APP_FALLBACK_LOCALE', 'en'),
-        'max_header_bytes' => (int) env('HTTP_BASICS_LOCALE_MAX_HEADER_BYTES', 1024),
-        'max_languages' => (int) env('HTTP_BASICS_LOCALE_MAX_LANGUAGES', 20),
+        /*
+         * Left as the raw env value. Boot refuses a non-integer such as `12.9` or
+         * `1e2`; an `(int)` cast would truncate those strings before validation.
+         */
+        'max_header_bytes' => env('HTTP_BASICS_LOCALE_MAX_HEADER_BYTES', 1024),
+        'max_languages' => env('HTTP_BASICS_LOCALE_MAX_LANGUAGES', 20),
     ],
 
     // Customise security headers in this file or in application code.
@@ -192,17 +196,18 @@ return [
             // Null uses auth.providers.users.model, independent of the current guard.
             'subject_model' => null,
         ],
-        'ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS', 86400),
-        'lock_ttl_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS', 60),
-        'max_handler_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS', 55),
-        'stale_after_seconds' => (int) env('HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS', 60),
+        // Raw env values: boot refuses a truncated or scientific-notation integer.
+        'ttl_seconds' => env('HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS', 86400),
+        'lock_ttl_seconds' => env('HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS', 60),
+        'max_handler_seconds' => env('HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS', 55),
+        'stale_after_seconds' => env('HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS', 60),
         /*
          * uuid | sf-string
          */
         'key_format' => 'uuid',
         'max_key_length' => 128,
-        'max_body_bytes' => (int) env('HTTP_BASICS_IDEMPOTENCY_MAX_BODY_BYTES', 1048576),
-        'max_response_bytes' => (int) env('HTTP_BASICS_IDEMPOTENCY_MAX_RESPONSE_BYTES', 1048576),
+        'max_body_bytes' => env('HTTP_BASICS_IDEMPOTENCY_MAX_BODY_BYTES', 1048576),
+        'max_response_bytes' => env('HTTP_BASICS_IDEMPOTENCY_MAX_RESPONSE_BYTES', 1048576),
         /*
          * Header set on replayed responses (Stripe: Idempotent-Replayed: true).
          * Empty string or null disables it. Never stored in headers_json.

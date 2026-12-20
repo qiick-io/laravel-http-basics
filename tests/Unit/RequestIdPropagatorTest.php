@@ -78,6 +78,21 @@ it('matches IPv6 allowlist entries with or without brackets and a port', functio
         ->and(makePropagator(['[::1'])->headersForHost('[::1]', 80))->toBe([]);
 });
 
+it('does not treat a bracketed DNS name as an allowlist host', function (): void {
+    $propagator = makePropagator(['[api.internal.test]']);
+
+    expect($propagator->headersForHost('api.internal.test', 443))->toBe([]);
+});
+
+it('matches equivalent IPv6 spellings on the allowlist', function (): void {
+    $propagator = makePropagator(['0:0:0:0:0:0:0:1']);
+
+    expect($propagator->headersForHost('[::1]', 80))
+        ->toBe([RequestIdData::HEADER => 'mesh-request-id'])
+        ->and(makePropagator(['[::1]'])->headersForHost('0:0:0:0:0:0:0:1', 80))
+        ->toBe([RequestIdData::HEADER => 'mesh-request-id']);
+});
+
 it('does not leak to a host outside the allowlist', function (): void {
     $propagator = makePropagator(['api.internal.test']);
 

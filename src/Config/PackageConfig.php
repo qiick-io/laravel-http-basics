@@ -261,13 +261,26 @@ final class PackageConfig
 
     /**
      * A trimmed non-empty string, or null: for keys that are off when set blank or
-     * null. Only a missing key takes the default, if there is one.
+     * null. Only a missing key takes the default, if there is one. A present value
+     * of another type is refused: treating it as off would hide a typo.
+     *
+     * @throws InvalidArgumentException when the value is present and is not a string or null
      */
     public function optionalString(string $key): ?string
     {
         $value = $this->value($key);
 
-        return is_string($value) && trim($value) !== '' ? trim($value) : null;
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if (! is_string($value)) {
+            throw new InvalidArgumentException("http-basics.{$key} must be a string or null.");
+        }
+
+        $trimmed = trim($value);
+
+        return $trimmed === '' ? null : $trimmed;
     }
 
     /**

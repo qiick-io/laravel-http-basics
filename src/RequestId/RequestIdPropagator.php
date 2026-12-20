@@ -99,14 +99,20 @@ final class RequestIdPropagator
 
     private function hostIsAllowed(string $host, ?int $port): bool
     {
-        $normalizedHost = $this->unbracketedHost($host);
+        $normalizedHost = $this->canonicalHost($host);
 
         foreach ($this->allowedHosts as $allowed) {
             if ($allowed === '*') {
                 return true;
             }
 
-            [$allowedHost, $allowedPort] = $this->splitAllowedHost($allowed);
+            $split = $this->splitAllowedHost($allowed);
+
+            if ($split === null) {
+                continue;
+            }
+
+            [$allowedHost, $allowedPort] = $split;
 
             if (strcasecmp($allowedHost, $normalizedHost) !== 0) {
                 continue;
@@ -122,20 +128,39 @@ final class RequestIdPropagator
 
     /**
      * Guzzle reports an IPv6 host with brackets; allowlists may use either form.
+     * Brackets around a DNS name are not a host, and IPv6 spellings are canonicalised.
      *
-     * @return array{0: string, 1: int|null}
+     * @return array{0: string, 1: int|null}|null Null when the entry cannot name a host.
      */
-    private function splitAllowedHost(string $allowed): array
+    private function splitAllowedHost(string $allowed): ?array
     {
         $allowed = trim($allowed);
 
-        if (preg_match('/\A\[([^\]]+)\](?::(\d{1,5}))?\z/', $allowed, $matches) === 1) {
-            return [$matches[1], isset($matches[2]) ? (int) $matches[2] : null];
+        if (str_starts_with($allowed, '[')) {
+            if (preg_match('/\A\[([^\]]+)\](?::(\d{1,5}))?\z/', $allowed, $matches) !== 1) {
+                return null;
+            }
+
+            if (! is_string(filter_var($matches[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6))) {
+                return null;
+            }
+
+            $port = isset($matches[2]) ? (int) $matches[2] : null;
+
+            if ($port !== null && ($port < 1 || $port > 65535)) {
+                return null;
+            }
+
+            return [$this->canonicalHost($matches[1]), $port];
         }
 
         // A bare IPv6 address has more than one colon, so a trailing :port would be ambiguous.
         if (substr_count($allowed, ':') > 1) {
-            return [$this->unbracketedHost($allowed), null];
+            if (! is_string(filter_var($allowed, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6))) {
+                return null;
+            }
+
+            return [$this->canonicalHost($allowed), null];
         }
 
         if (preg_match('/\A(.+):(\d{1,5})\z/', $allowed, $matches) === 1) {
@@ -145,13 +170,27 @@ final class RequestIdPropagator
         return [$allowed, null];
     }
 
-    private function unbracketedHost(string $host): string
+    private function canonicalHost(string $host): string
     {
         if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
-            return substr($host, 1, -1);
+            $host = substr($host, 1, -1);
         }
 
-        return $host;
+        $ipv6 = filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6);
+
+        if (! is_string($ipv6)) {
+            return $host;
+        }
+
+        $packed = inet_pton($ipv6);
+
+        if ($packed === false) {
+            return $ipv6;
+        }
+
+        $canonical = inet_ntop($packed);
+
+        return is_string($canonical) ? $canonical : $ipv6;
     }
 
     private function psrHasRequestId(RequestInterface $request): bool

@@ -162,6 +162,26 @@ it('refuses an hsts max age that is not an integer', function (): void {
         ->toThrow(InvalidArgumentException::class, 'http-basics.security.hsts.max_age_seconds must be an integer.');
 });
 
+it('keeps a truncated integer env value for boot to refuse', function (): void {
+    setEnvironmentVariable('HTTP_BASICS_LOCALE_MAX_LANGUAGES', '12.9');
+
+    try {
+        /** @var array<string, mixed> $shippedConfig */
+        $shippedConfig = require __DIR__.'/../../config/http-basics.php';
+
+        expect($shippedConfig['locale']['max_languages'])->toBe('12.9');
+
+        config(['http-basics.locale.max_languages' => $shippedConfig['locale']['max_languages']]);
+
+        expect(fn () => bootProvider())->toThrow(
+            InvalidArgumentException::class,
+            'http-basics.locale.max_languages must be an integer.',
+        );
+    } finally {
+        clearEnvironmentVariable('HTTP_BASICS_LOCALE_MAX_LANGUAGES');
+    }
+});
+
 it('reads the current env name for every renamed value', function (string $variable, string $key, mixed $expected): void {
     setEnvironmentVariable($variable, (string) $expected);
 
@@ -169,7 +189,7 @@ it('reads the current env name for every renamed value', function (string $varia
         /** @var array<string, mixed> $shippedConfig */
         $shippedConfig = require __DIR__.'/../../config/http-basics.php';
 
-        expect(data_get($shippedConfig, $key))->toBe($expected);
+        expect(data_get($shippedConfig, $key))->toBe((string) $expected);
     } finally {
         clearEnvironmentVariable($variable);
     }

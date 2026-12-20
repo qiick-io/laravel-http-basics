@@ -359,3 +359,15 @@ it('normalises a trailing semicolon before appending report-uri', function (): v
 
     expect($headers['Content-Security-Policy'])->toBe("default-src 'self'; report-uri https://example.test/csp");
 });
+
+it('refuses a report-uri that could start another CSP directive or policy', function (string $reportUri): void {
+    $builder = makeSecurityBuilder();
+
+    expect(fn () => $builder->forResponse(Request::create('/dashboard', 'GET'), new Response('ok'), makeSecurityPolicy([
+        'csp' => "default-src 'self'",
+        'cspReportUri' => $reportUri,
+    ])))->toThrow(InvalidArgumentException::class, 'A CSP report-uri must be a URI without control characters, semicolons, or commas.');
+})->with([
+    'semicolon' => ['https://example.test/r; script-src *'],
+    'comma policy list' => ['https://example.test/r, default-src *'],
+]);

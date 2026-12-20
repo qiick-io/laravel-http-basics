@@ -35,14 +35,18 @@ it('refuses a string key with no string default', function (): void {
         ->toThrow(LogicException::class, 'No string default for http-basics.locale.max_languages.');
 });
 
-it('reads an optional string trimmed, or null when blank, null or not a string', function (mixed $configured, ?string $expected): void {
+it('reads an optional string trimmed, or null when blank or null', function (mixed $configured, ?string $expected): void {
     expect(packageConfig(['idempotency' => ['replay_header' => $configured]])->optionalString('idempotency.replay_header'))->toBe($expected);
 })->with([
     'set' => ['  X-Replayed  ', 'X-Replayed'],
     'blank' => ['   ', null],
     'null' => [null, null],
-    'not a string' => [5, null],
 ]);
+
+it('refuses an optional string that is present and not a string', function (): void {
+    expect(fn () => packageConfig(['idempotency' => ['replay_header' => 5]])->optionalString('idempotency.replay_header'))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.idempotency.replay_header must be a string or null.');
+});
 
 it('reads the default of a missing optional string, or null without one', function (): void {
     expect(packageConfig([])->optionalString('idempotency.replay_header'))->toBe('Idempotent-Replayed')

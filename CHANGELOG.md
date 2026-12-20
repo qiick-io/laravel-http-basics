@@ -19,21 +19,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bracketed `host:port` entries.
 - Pagination `Link` headers accept a bracketed IPv6 trusted origin.
 - Security header values and CSP `report-uri` refuse control characters; a
-  `report-uri` cannot append a second CSP directive with `;`.
+  `report-uri` cannot append a second CSP directive with `;` or a second
+  policy with `,`. `SecurityHeaderBuilder` refuses the same values when it
+  is called directly.
 - `locale.max_header_bytes` and `locale.max_languages` must be greater than 0.
-- `idempotency.replay_header` must be an HTTP header name.
+- `idempotency.replay_header` must be an HTTP header name. Boot refuses a
+  value with a space or any other character that is not valid in a header
+  name. A blank or null value still turns the header off.
 - Integer config keys refuse a non-integer numeric string such as `12.9` or
   `1e2` instead of truncating it. A present string or integer of the wrong
-  type stops boot instead of falling back to the default.
+  type stops boot instead of falling back to the default. Optional string
+  keys such as `security.csp.policy` and `idempotency.replay_header` refuse
+  a present value that is not a string or null.
+- Integer environment values are no longer cast with `(int)` in
+  `config/http-basics.php`. Laravel leaves `env()` as a string, so `45`
+  stays valid and `12.9` or `1e2` reach boot unchanged. After
+  `config:cache`, boot reads the cached file, not the live environment.
 - `errors.problem_type_base_uri` and `idempotency.documentation_url` accept
   only an absolute `https` URI, or an `http` URI when `APP_ENV` is `local`.
+  The URI must also pass `FILTER_VALIDATE_URL` and use a port from 1 to 65535.
+- Outbound request-id allowlists match canonical IPv6 spellings and ignore a
+  bracketed DNS name such as `[api.example]`.
+- CORS middleware writes `cors.supports_credentials` as a real boolean before
+  HandleCors runs, so Fruitcake cannot coerce the string `false` to true.
 
 ### Upgrade notes
 
 - Set every boolean `http-basics.*` key and `cors.supports_credentials` to a
   real `true` or `false`, not the strings `'true'` / `'false'` or `0` / `1`.
-- Integer keys must be integers or decimal integer strings. String keys must
-  be strings. `javascript:` documentation and problem-type URIs now fail boot.
+- Integer keys must be integers or decimal integer strings. String keys and
+  optional string keys must be strings, or null when the key is optional.
+  `javascript:` documentation and problem-type URIs now fail boot.
+- `idempotency.replay_header` must be a valid HTTP header name, or blank to
+  disable it.
 - Locale caps must stay positive. See [UPGRADING](./UPGRADING.md#unreleased).
 
 ## [1.0.0-rc.2] - 2026-12-17

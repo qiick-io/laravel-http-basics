@@ -218,6 +218,21 @@ final class PackageConfigValidator
                 yield $exception;
             }
         }
+
+        foreach ([
+            'security.csp.policy',
+            'security.csp.report_only_policy',
+            'security.csp.report_uri',
+            'idempotency.cache_store',
+            'idempotency.database.connection',
+            'idempotency.replay_header',
+        ] as $optionalStringKey) {
+            try {
+                $this->settings->optionalString($optionalStringKey);
+            } catch (InvalidArgumentException $exception) {
+                yield $exception;
+            }
+        }
     }
 
     /** @return Generator<int, InvalidArgumentException> */
@@ -271,9 +286,18 @@ final class PackageConfigValidator
             return false;
         }
 
+        // parse_url accepts hosts and paths that are not URI syntax, such as a space.
+        if (filter_var($uri, FILTER_VALIDATE_URL) === false) {
+            return false;
+        }
+
         $parts = parse_url($uri);
 
         if (! is_array($parts) || ! isset($parts['scheme'], $parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        if (isset($parts['port']) && ($parts['port'] < 1 || $parts['port'] > 65535)) {
             return false;
         }
 
@@ -310,14 +334,22 @@ final class PackageConfigValidator
             }
         }
 
-        $reportUri = $this->settings->optionalString('security.csp.report_uri');
-
-        // A semicolon would start a new CSP directive after the URI is appended.
-        if ($reportUri !== null && preg_match('/[\x00-\x1F\x7F;]/', $reportUri) === 1) {
-            yield new InvalidArgumentException('http-basics.security.csp.report_uri must be a URI without control characters or semicolons.');
+        try {
+            $reportUri = $this->settings->optionalString('security.csp.report_uri');
+        } catch (InvalidArgumentException) {
+            $reportUri = null;
         }
 
-        $replayHeader = $this->settings->optionalString('idempotency.replay_header');
+        // A semicolon starts a new directive; a comma starts a new policy in a CSP list.
+        if ($reportUri !== null && preg_match('/[\x00-\x1F\x7F;,]/', $reportUri) === 1) {
+            yield new InvalidArgumentException('http-basics.security.csp.report_uri must be a URI without control characters, semicolons, or commas.');
+        }
+
+        try {
+            $replayHeader = $this->settings->optionalString('idempotency.replay_header');
+        } catch (InvalidArgumentException) {
+            $replayHeader = null;
+        }
 
         if ($replayHeader !== null && preg_match('/\A[!#$%&\'*+.^_`|~0-9A-Za-z-]+\z/D', $replayHeader) !== 1) {
             yield new InvalidArgumentException('http-basics.idempotency.replay_header must be an HTTP header name.');
@@ -358,7 +390,13 @@ final class PackageConfigValidator
         }
 
         foreach (['policy', 'report_only_policy'] as $overrideKey) {
-            if ($this->settings->optionalString('security.csp.'.$overrideKey) !== null) {
+            try {
+                $override = $this->settings->optionalString('security.csp.'.$overrideKey);
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+
+            if ($override !== null) {
                 throw new InvalidArgumentException("http-basics.security.csp.{$overrideKey} cannot be set with http-basics.security.csp.profile strict: it would replace the strict policy on every route. Relax one route with SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE instead.");
             }
         }
