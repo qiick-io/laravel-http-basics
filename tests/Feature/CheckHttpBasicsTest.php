@@ -87,6 +87,14 @@ it('reports each invalid key even when Artisan boots with invalid config', funct
         ->assertExitCode(1);
 });
 
+it('reports a boolean config key that is the string false', function (): void {
+    config(['http-basics.request_id.trust_wildcard_proxies' => 'false']);
+
+    $this->artisan('http-basics:check')
+        ->expectsOutput('http-basics.request_id.trust_wildcard_proxies must be a boolean.')
+        ->assertExitCode(1);
+});
+
 it('still fails boot when the CLI arguments do not select a valid check invocation', function (array $commandArguments): void {
     config(['http-basics.errors.format' => 'unknown']);
 

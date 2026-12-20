@@ -17,6 +17,13 @@ it('normalises concrete origins and allows non-credentialed wildcards', function
     expect($normalized['allowed_origins'])->toBe(['*', 'https://app.example.com']);
 });
 
+it('rejects a non-boolean supports_credentials value', function (): void {
+    expect(fn () => (new CorsConfigValidator)->validate([
+        'supports_credentials' => 'false',
+        'allowed_origins' => ['https://app.example.com'],
+    ]))->toThrow(InvalidArgumentException::class, 'cors.supports_credentials must be a boolean.');
+});
+
 it('rejects non-string origins and invalid concrete origins', function (): void {
     $validator = new CorsConfigValidator;
 

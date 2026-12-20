@@ -15,7 +15,8 @@ use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
  * @internal Typed reads of `http-basics.*` with one fallback rule: a key that is
  * missing (a block a product published before the key existed: `mergeConfigFrom()`
  * merges only the top level), or a value of the wrong type or blank, falls back
- * to the default in defaults().
+ * to the default in defaults(). A present boolean that is not a real bool is
+ * refused: `(bool) 'false'` is true, which would turn a security switch on.
  *
  * The defaults are constants, not config/http-basics.php evaluated again: that file
  * reads the same environment, so a blank or `null` env var would come back as its
@@ -271,10 +272,18 @@ final class PackageConfig
 
     /**
      * The value as a boolean; null takes the default, so a `false` stays false.
+     *
+     * @throws InvalidArgumentException when the value is present and is not a bool
      */
     public function bool(string $key): bool
     {
-        return (bool) ($this->value($key) ?? self::defaults()[$key] ?? false);
+        $value = $this->value($key) ?? self::defaults()[$key] ?? false;
+
+        if (! is_bool($value)) {
+            throw new InvalidArgumentException("http-basics.{$key} must be a boolean.");
+        }
+
+        return $value;
     }
 
     /**

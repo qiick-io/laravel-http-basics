@@ -100,11 +100,31 @@ final class PaginationLinkHeaderBuilder
 
     private static function origin(string $trustedOrigin): string
     {
-        if (preg_match('#\A(https?://[A-Za-z0-9.-]+(?::\d{1,5})?)(?:[/?\#]|\z)#i', $trustedOrigin, $originMatch) !== 1) {
-            throw new InvalidArgumentException("The trusted origin must be an absolute http(s) URL, such as config('app.url').");
+        $message = "The trusted origin must be an absolute http(s) URL, such as config('app.url').";
+
+        // Bracketed IPv6 is a host too; parse_url keeps the brackets, and DNS names stay ASCII.
+        if (preg_match('#\A(https?)://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?(?:[/?\#]|\z)#i', $trustedOrigin, $originMatch) !== 1) {
+            throw new InvalidArgumentException($message);
         }
 
-        return strtolower($originMatch[1]);
+        $host = strtolower($originMatch[2]);
+
+        if (str_starts_with($host, '[')) {
+            $ipv6 = substr($host, 1, -1);
+
+            // filter_var returns the address string, not true; keep that exact slice so a short substr cannot pass as another address.
+            if (! is_string(filter_var($ipv6, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) || '['.$ipv6.']' !== $host) {
+                throw new InvalidArgumentException($message);
+            }
+        }
+
+        $port = $originMatch[3] ?? '';
+
+        if ($port !== '' && ((int) $port < 1 || (int) $port > 65535)) {
+            throw new InvalidArgumentException($message);
+        }
+
+        return strtolower($originMatch[1]).'://'.$host.($port !== '' ? ':'.$port : '');
     }
 
     /**

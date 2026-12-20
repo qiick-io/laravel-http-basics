@@ -36,6 +36,9 @@ final class PackageConfigValidator
             yield new InvalidArgumentException('http-basics.migrations.load must be a boolean or null.');
         }
 
+        yield from $this->booleanProblems();
+        yield from $this->localeProblems();
+        yield from $this->headerValueProblems();
         yield from $this->idempotencyProblems();
 
         if (! in_array($this->settings->value('errors.format'), ['fleet', 'problem_details'], true)) {
@@ -127,7 +130,8 @@ final class PackageConfigValidator
             yield new InvalidArgumentException('http-basics.idempotency.store must be cache or database.');
         }
 
-        if (! $settings->bool('idempotency.anonymous.enabled')) {
+        // Null takes the default (off). Invalid booleans are already reported separately.
+        if ($settings->value('idempotency.anonymous.enabled') !== true) {
             return;
         }
 
@@ -146,6 +150,68 @@ final class PackageConfigValidator
             self::normalizeAnonymousComponents(is_array($components) ? $settings->stringList('idempotency.anonymous.components') : []);
         } catch (InvalidArgumentException $exception) {
             yield $exception;
+        }
+    }
+
+    /** @return Generator<int, InvalidArgumentException> */
+    private function booleanProblems(): Generator
+    {
+        foreach ([
+            'request_id.trust_wildcard_proxies',
+            'security.csp.nonce',
+            'security.hsts.include_subdomains',
+            'security.hsts.preload',
+            'security.baseline_on_api_routes',
+            'idempotency.schedule',
+            'idempotency.require_json',
+            'idempotency.anonymous.enabled',
+        ] as $booleanKey) {
+            $configured = $this->settings->value($booleanKey);
+
+            if ($configured !== null && ! is_bool($configured)) {
+                yield new InvalidArgumentException("http-basics.{$booleanKey} must be a boolean.");
+            }
+        }
+    }
+
+    /** @return Generator<int, InvalidArgumentException> */
+    private function localeProblems(): Generator
+    {
+        foreach (['max_header_bytes', 'max_languages'] as $positiveKey) {
+            if ($this->settings->int('locale.'.$positiveKey) <= 0) {
+                yield new InvalidArgumentException("http-basics.locale.{$positiveKey} must be greater than 0.");
+            }
+        }
+    }
+
+    /** @return Generator<int, InvalidArgumentException> */
+    private function headerValueProblems(): Generator
+    {
+        foreach ([
+            'security.x_frame_options',
+            'security.referrer_policy',
+            'security.permissions_policy',
+            'security.csp.policy',
+            'security.csp.report_only_policy',
+        ] as $headerKey) {
+            $configured = $this->settings->value($headerKey);
+
+            if (is_string($configured) && preg_match('/[\x00-\x1F\x7F]/', $configured) === 1) {
+                yield new InvalidArgumentException("http-basics.{$headerKey} must not contain control characters.");
+            }
+        }
+
+        $reportUri = $this->settings->optionalString('security.csp.report_uri');
+
+        // A semicolon would start a new CSP directive after the URI is appended.
+        if ($reportUri !== null && preg_match('/[\x00-\x1F\x7F;]/', $reportUri) === 1) {
+            yield new InvalidArgumentException('http-basics.security.csp.report_uri must be a URI without control characters or semicolons.');
+        }
+
+        $replayHeader = $this->settings->optionalString('idempotency.replay_header');
+
+        if ($replayHeader !== null && preg_match('/\A[!#$%&\'*+.^_`|~0-9A-Za-z-]+\z/D', $replayHeader) !== 1) {
+            yield new InvalidArgumentException('http-basics.idempotency.replay_header must be an HTTP header name.');
         }
     }
 

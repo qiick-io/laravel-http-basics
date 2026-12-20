@@ -66,8 +66,16 @@ it('reads a boolean, taking the default only when null or missing', function (mi
 })->with([
     'false over the default true' => [false, false],
     'true' => [true, true],
-    'zero' => [0, false],
     'null takes the default true' => [null, true],
+]);
+
+it('refuses a boolean key that is not a real bool', function (mixed $configured): void {
+    expect(fn () => packageConfig(['request_id' => ['trust_wildcard_proxies' => $configured]])->bool('request_id.trust_wildcard_proxies'))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.request_id.trust_wildcard_proxies must be a boolean.');
+})->with([
+    'string false' => ['false'],
+    'zero' => [0],
+    'one' => [1],
 ]);
 
 it('reads false for a boolean with no default', function (): void {

@@ -63,6 +63,21 @@ it('checks later host and port entries when an earlier entry does not match', fu
         ->and($propagator->headersForHost('workers.internal.test'))->toBe([]);
 });
 
+it('matches IPv6 allowlist entries with or without brackets and a port', function (): void {
+    $bracketed = makePropagator(['[::1]']);
+    $bare = makePropagator(['::1']);
+    $withPort = makePropagator(['[::1]:8443']);
+
+    expect($bracketed->headersForHost('[::1]', 8443))
+        ->toBe([RequestIdData::HEADER => 'mesh-request-id'])
+        ->and($bare->headersForHost('[::1]', 80))->toBe([RequestIdData::HEADER => 'mesh-request-id'])
+        ->and($withPort->headersForHost('[::1]', 8443))->toBe([RequestIdData::HEADER => 'mesh-request-id'])
+        ->and($withPort->headersForHost('[::1]', 443))->toBe([])
+        ->and($bracketed->headersForHost('[::2]', 80))->toBe([])
+        ->and(makePropagator(['  [::1]  '])->headersForHost('[::1]', 80))->toBe([RequestIdData::HEADER => 'mesh-request-id'])
+        ->and(makePropagator(['[::1'])->headersForHost('[::1]', 80))->toBe([]);
+});
+
 it('does not leak to a host outside the allowlist', function (): void {
     $propagator = makePropagator(['api.internal.test']);
 

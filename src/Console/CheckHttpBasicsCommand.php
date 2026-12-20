@@ -65,7 +65,7 @@ final class CheckHttpBasicsCommand extends Command
 
     private function warnIfBucketUnavailable(PackageConfig $settings): void
     {
-        if ($settings->bool('idempotency.anonymous.enabled')) {
+        if ($settings->value('idempotency.anonymous.enabled') === true) {
             return;
         }
 

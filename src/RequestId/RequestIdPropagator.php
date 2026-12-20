@@ -99,31 +99,59 @@ final class RequestIdPropagator
 
     private function hostIsAllowed(string $host, ?int $port): bool
     {
+        $normalizedHost = $this->unbracketedHost($host);
+
         foreach ($this->allowedHosts as $allowed) {
             if ($allowed === '*') {
                 return true;
             }
 
-            if (str_contains($allowed, ':')) {
-                $allowedHost = substr($allowed, 0, (int) strrpos($allowed, ':'));
-                $allowedPort = substr($allowed, (int) strrpos($allowed, ':') + 1);
+            [$allowedHost, $allowedPort] = $this->splitAllowedHost($allowed);
 
-                if (strcasecmp($allowedHost, $host) === 0
-                    && is_numeric($allowedPort)
-                    && $port !== null
-                    && (int) $allowedPort === $port) {
-                    return true;
-                }
-
+            if (strcasecmp($allowedHost, $normalizedHost) !== 0) {
                 continue;
             }
 
-            if (strcasecmp($allowed, $host) === 0) {
+            if ($allowedPort === null || ($port !== null && $allowedPort === $port)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Guzzle reports an IPv6 host with brackets; allowlists may use either form.
+     *
+     * @return array{0: string, 1: int|null}
+     */
+    private function splitAllowedHost(string $allowed): array
+    {
+        $allowed = trim($allowed);
+
+        if (preg_match('/\A\[([^\]]+)\](?::(\d{1,5}))?\z/', $allowed, $matches) === 1) {
+            return [$matches[1], isset($matches[2]) ? (int) $matches[2] : null];
+        }
+
+        // A bare IPv6 address has more than one colon, so a trailing :port would be ambiguous.
+        if (substr_count($allowed, ':') > 1) {
+            return [$this->unbracketedHost($allowed), null];
+        }
+
+        if (preg_match('/\A(.+):(\d{1,5})\z/', $allowed, $matches) === 1) {
+            return [$matches[1], (int) $matches[2]];
+        }
+
+        return [$allowed, null];
+    }
+
+    private function unbracketedHost(string $host): string
+    {
+        if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
+            return substr($host, 1, -1);
+        }
+
+        return $host;
     }
 
     private function psrHasRequestId(RequestInterface $request): bool

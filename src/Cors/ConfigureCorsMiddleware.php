@@ -53,7 +53,7 @@ final class ConfigureCorsMiddleware
      */
     private function handleWithRequestOrigins(Request $request, Closure $next): Response
     {
-        $shouldSupportCredentials = (bool) config('cors.supports_credentials');
+        $shouldSupportCredentials = config('cors.supports_credentials') === true;
         $resolvedOrigins = $this->origins->origins($request);
         $didOverride = $resolvedOrigins !== null;
 

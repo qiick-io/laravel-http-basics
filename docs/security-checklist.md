@@ -15,7 +15,7 @@ of it.
 | H5 | Error responses 401–503 carry the id | `AssignRequestIdMiddlewareTest` › H5 carries the id across authentication, authorization, session, validation and throttling errors (401, 403, 419, 422, 429); separate cases cover 404, 405, 500 and 503 | Covered |
 | H6 | Queued jobs inherit the id | `RequestIdJobInheritanceTest` › inherits the visible request_id into a database-queued job after serialisation | Covered |
 | H7 | Empty outbound allowlist → no header | `RequestIdPropagatorTest` › does not propagate when the allowlist is empty | Covered |
-| H8 | Allowlist, `*`, caller wins, no leak on redirect | `RequestIdPropagatorTest` › propagates to an allowlisted host; › propagates to every host when allowlist is *; › lets a caller-supplied X-Request-Id win and never duplicates; › strips the header when a redirect lands on a host outside the allowlist | Covered |
+| H8 | Allowlist, `*`, caller wins, no leak on redirect | `RequestIdPropagatorTest` › propagates to an allowlisted host; › matches IPv6 allowlist entries with or without brackets and a port; › propagates to every host when allowlist is *; › lets a caller-supplied X-Request-Id win and never duplicates; › strips the header when a redirect lands on a host outside the allowlist | Covered |
 | L1 | q-values honoured, `q=0` ignored | `LocaleNegotiatorTest` › honours q-values and ignores q=0 on API routes | Covered |
 | L2 | Oversize Accept-Language falls through | `LocaleNegotiatorTest` › treats an oversize Accept-Language as absent but still marks it read; › treats too many language ranges as absent | Covered |
 | L3 | `de-DE` matches `de`; `EN` does not match `en` | `LocaleNegotiatorTest` › matches de-DE to available de and rejects case-folded EN | Covered |

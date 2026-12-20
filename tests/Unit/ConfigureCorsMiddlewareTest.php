@@ -70,12 +70,12 @@ it('drops non-string and duplicate resolver origins and keeps the list order', f
     ]);
 });
 
-it('treats a truthy non-boolean supports_credentials as credentialed', function (): void {
-    config()->set('cors.supports_credentials', 1);
+it('does not treat a non-boolean supports_credentials as credentialed', function (): void {
+    config()->set('cors.supports_credentials', 'false');
 
     corsMiddlewareResponse(corsMiddlewareReturning(['https://*', 'https://app.example.com']), seenConfiguration: $seenConfiguration);
 
-    expect($seenConfiguration['origins'])->toBe(['https://app.example.com']);
+    expect($seenConfiguration['origins'])->toBe(['https://*', 'https://app.example.com']);
 });
 
 it('re-normalises configured origins on credentialed requests without a resolver override', function (): void {

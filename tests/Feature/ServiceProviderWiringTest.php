@@ -344,6 +344,12 @@ it('refuses idempotency config that cannot work, at boot', function (array $conf
     'anon no component' => [['http-basics.idempotency.anonymous.enabled' => true, 'http-basics.idempotency.anonymous.secret' => str_repeat('s', 32), 'http-basics.idempotency.anonymous.components' => ['']], 'must contain at least one valid component.'],
     'unknown error format' => [['http-basics.errors.format' => 'xml'], 'http-basics.errors.format must be fleet or problem_details.'],
     'migration loading not boolean' => [['http-basics.migrations.load' => 'false'], 'http-basics.migrations.load must be a boolean or null.'],
+    'wildcard trust string false' => [['http-basics.request_id.trust_wildcard_proxies' => 'false'], 'http-basics.request_id.trust_wildcard_proxies must be a boolean.'],
+    'locale header cap zero' => [['http-basics.locale.max_header_bytes' => 0], 'http-basics.locale.max_header_bytes must be greater than 0.'],
+    'locale language cap zero' => [['http-basics.locale.max_languages' => 0], 'http-basics.locale.max_languages must be greater than 0.'],
+    'frame options with a header break' => [['http-basics.security.x_frame_options' => "DENY\r\nX-Injected: yes"], 'http-basics.security.x_frame_options must not contain control characters.'],
+    'csp report-uri directive injection' => [['http-basics.security.csp.report_uri' => 'https://example.test/r; script-src *'], 'http-basics.security.csp.report_uri must be a URI without control characters or semicolons.'],
+    'replay header with a space' => [['http-basics.idempotency.replay_header' => 'Idempotent Replayed'], 'http-basics.idempotency.replay_header must be an HTTP header name.'],
 ]);
 
 it('accepts the smallest valid idempotency config, and skips anonymous checks when it is off', function (): void {

@@ -8,6 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Boolean config keys no longer treat the string `'false'` as true. A present
+  non-boolean value stops boot and `http-basics:check`. `(bool) 'false'` had
+  enabled `request_id.trust_wildcard_proxies` and CORS credentials.
+- `cors.supports_credentials` must be a real boolean at boot; the CORS
+  middleware treats only `true` as credentialed.
+- Outbound request-id allowlists match IPv6 hosts from Guzzle (`[::1]`) and
+  bracketed `host:port` entries.
+- Pagination `Link` headers accept a bracketed IPv6 trusted origin.
+- Security header values and CSP `report-uri` refuse control characters; a
+  `report-uri` cannot append a second CSP directive with `;`.
+- `locale.max_header_bytes` and `locale.max_languages` must be greater than 0.
+- `idempotency.replay_header` must be an HTTP header name.
+
+### Upgrade notes
+
+- Set every boolean `http-basics.*` key and `cors.supports_credentials` to a
+  real `true` or `false`, not the strings `'true'` / `'false'` or `0` / `1`.
+- Locale caps must stay positive. See [UPGRADING](./UPGRADING.md#unreleased).
+
 ## [1.0.0-rc.2] - 2026-12-17
 
 ### Added

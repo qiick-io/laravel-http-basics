@@ -5,7 +5,19 @@ Check these notes before upgrading between betas.
 
 ## Unreleased
 
-Nothing yet.
+From `1.0.0-rc.2`, run `composer update qiick/laravel-http-basics`.
+
+- Boolean keys (`request_id.trust_wildcard_proxies`, `security.csp.nonce`,
+  `security.hsts.include_subdomains`, `security.hsts.preload`,
+  `security.baseline_on_api_routes`, `idempotency.schedule`,
+  `idempotency.require_json`, `idempotency.anonymous.enabled`) and
+  `cors.supports_credentials` must be PHP `true` or `false`. The strings
+  `'false'` and `'true'` now fail boot: PHP casts `'false'` to `true`.
+- `locale.max_header_bytes` and `locale.max_languages` must be greater than 0.
+- Security header strings cannot contain CR, LF or other controls. CSP
+  `report_uri` also cannot contain `;`.
+- Outbound `allowed_hosts` may list IPv6 as `::1`, `[::1]` or `[::1]:8443`.
+- Pagination helpers accept `config('app.url')` with a bracketed IPv6 host.
 
 ## 1.0.0-rc.2
 
