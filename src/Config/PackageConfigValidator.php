@@ -36,6 +36,11 @@ final class PackageConfigValidator
             yield new InvalidArgumentException('http-basics.migrations.load must be a boolean or null.');
         }
 
+        yield from $this->booleanProblems();
+        yield from $this->typedScalarProblems();
+        yield from $this->localeProblems();
+        yield from $this->headerValueProblems();
+        yield from $this->documentationUriProblems();
         yield from $this->idempotencyProblems();
 
         if (! in_array($this->settings->value('errors.format'), ['fleet', 'problem_details'], true)) {
@@ -84,30 +89,37 @@ final class PackageConfigValidator
             'ttl_seconds', 'lock_ttl_seconds', 'stale_after_seconds', 'max_handler_seconds',
             'max_key_length', 'max_body_bytes', 'max_response_bytes',
         ] as $positiveKey) {
-            if ($settings->int('idempotency.'.$positiveKey) <= 0) {
+            $configured = $this->configuredInteger('idempotency.'.$positiveKey);
+
+            if ($configured !== null && $configured <= 0) {
                 yield new InvalidArgumentException("http-basics.idempotency.{$positiveKey} must be greater than 0.");
             }
         }
 
-        if (max($settings->int('idempotency.ttl_seconds'), $settings->int('idempotency.lock_ttl_seconds')) > 86400) {
+        $ttlSeconds = $this->configuredInteger('idempotency.ttl_seconds');
+        $lockTtlSeconds = $this->configuredInteger('idempotency.lock_ttl_seconds');
+        $maxHandlerSeconds = $this->configuredInteger('idempotency.max_handler_seconds');
+        $staleAfterSeconds = $this->configuredInteger('idempotency.stale_after_seconds');
+
+        if ($ttlSeconds !== null && $lockTtlSeconds !== null && max($ttlSeconds, $lockTtlSeconds) > 86400) {
             yield new InvalidArgumentException('Idempotency records and locks must expire within 24 hours.');
         }
 
         // An expired record can be pruned, so it must outlive its claim lock.
-        if ($settings->int('idempotency.ttl_seconds') <= $settings->int('idempotency.lock_ttl_seconds')) {
+        if ($ttlSeconds !== null && $lockTtlSeconds !== null && $ttlSeconds <= $lockTtlSeconds) {
             yield new InvalidArgumentException(
                 'http-basics.idempotency.ttl_seconds must be greater than http-basics.idempotency.lock_ttl_seconds.',
             );
         }
 
         // Equal budgets leave no margin: the lock can expire while the handler is still allowed to run.
-        if ($settings->int('idempotency.lock_ttl_seconds') <= $settings->int('idempotency.max_handler_seconds')) {
+        if ($lockTtlSeconds !== null && $maxHandlerSeconds !== null && $lockTtlSeconds <= $maxHandlerSeconds) {
             yield new InvalidArgumentException(
                 'http-basics.idempotency.lock_ttl_seconds must be greater than max_handler_seconds.',
             );
         }
 
-        if ($settings->int('idempotency.stale_after_seconds') < $settings->int('idempotency.max_handler_seconds')) {
+        if ($staleAfterSeconds !== null && $maxHandlerSeconds !== null && $staleAfterSeconds < $maxHandlerSeconds) {
             yield new InvalidArgumentException(
                 'http-basics.idempotency.stale_after_seconds must be at least max_handler_seconds.',
             );
@@ -127,7 +139,8 @@ final class PackageConfigValidator
             yield new InvalidArgumentException('http-basics.idempotency.store must be cache or database.');
         }
 
-        if (! $settings->bool('idempotency.anonymous.enabled')) {
+        // Null takes the default (off). Invalid booleans are already reported separately.
+        if ($settings->value('idempotency.anonymous.enabled') !== true) {
             return;
         }
 
@@ -146,6 +159,201 @@ final class PackageConfigValidator
             self::normalizeAnonymousComponents(is_array($components) ? $settings->stringList('idempotency.anonymous.components') : []);
         } catch (InvalidArgumentException $exception) {
             yield $exception;
+        }
+    }
+
+    /** @return Generator<int, InvalidArgumentException> */
+    private function booleanProblems(): Generator
+    {
+        foreach ([
+            'request_id.trust_wildcard_proxies',
+            'security.csp.nonce',
+            'security.hsts.include_subdomains',
+            'security.hsts.preload',
+            'security.baseline_on_api_routes',
+            'idempotency.schedule',
+            'idempotency.require_json',
+            'idempotency.anonymous.enabled',
+        ] as $booleanKey) {
+            $configured = $this->settings->value($booleanKey);
+
+            if ($configured !== null && ! is_bool($configured)) {
+                yield new InvalidArgumentException("http-basics.{$booleanKey} must be a boolean.");
+            }
+        }
+    }
+
+    /** @return Generator<int, InvalidArgumentException> */
+    private function typedScalarProblems(): Generator
+    {
+        foreach ([
+            'locale.cookie',
+            'locale.fallback',
+            'security.x_frame_options',
+            'security.referrer_policy',
+            'security.permissions_policy',
+        ] as $stringKey) {
+            try {
+                $this->settings->string($stringKey);
+            } catch (InvalidArgumentException $exception) {
+                yield $exception;
+            }
+        }
+
+        foreach ([
+            'locale.max_header_bytes',
+            'locale.max_languages',
+            'security.hsts.max_age_seconds',
+            'idempotency.ttl_seconds',
+            'idempotency.lock_ttl_seconds',
+            'idempotency.stale_after_seconds',
+            'idempotency.max_handler_seconds',
+            'idempotency.max_key_length',
+            'idempotency.max_body_bytes',
+            'idempotency.max_response_bytes',
+        ] as $integerKey) {
+            try {
+                $this->settings->int($integerKey);
+            } catch (InvalidArgumentException $exception) {
+                yield $exception;
+            }
+        }
+
+        foreach ([
+            'security.csp.policy',
+            'security.csp.report_only_policy',
+            'security.csp.report_uri',
+            'idempotency.cache_store',
+            'idempotency.database.connection',
+            'idempotency.replay_header',
+        ] as $optionalStringKey) {
+            try {
+                $this->settings->optionalString($optionalStringKey);
+            } catch (InvalidArgumentException $exception) {
+                yield $exception;
+            }
+        }
+    }
+
+    /** @return Generator<int, InvalidArgumentException> */
+    private function localeProblems(): Generator
+    {
+        foreach (['max_header_bytes', 'max_languages'] as $positiveKey) {
+            $configured = $this->configuredInteger('locale.'.$positiveKey);
+
+            if ($configured !== null && $configured <= 0) {
+                yield new InvalidArgumentException("http-basics.locale.{$positiveKey} must be greater than 0.");
+            }
+        }
+    }
+
+    /**
+     * Problem type bases and documentation links are rendered into JSON. A
+     * `javascript:` URI would run if a client treated the field as a link.
+     *
+     * @return Generator<int, InvalidArgumentException>
+     */
+    private function documentationUriProblems(): Generator
+    {
+        foreach (['errors.problem_type_base_uri', 'idempotency.documentation_url'] as $uriKey) {
+            $configured = $this->settings->value($uriKey);
+
+            if ($configured === null || $configured === '') {
+                continue;
+            }
+
+            if (! is_string($configured)) {
+                yield new InvalidArgumentException(
+                    'http-basics.'.$uriKey.' must be an absolute https URI, or an http URI when APP_ENV is local.',
+                );
+
+                continue;
+            }
+
+            $uri = trim($configured);
+
+            if ($uri !== '' && ! $this->isAllowedDocumentationUri($uri)) {
+                yield new InvalidArgumentException(
+                    'http-basics.'.$uriKey.' must be an absolute https URI, or an http URI when APP_ENV is local.',
+                );
+            }
+        }
+    }
+
+    private function isAllowedDocumentationUri(string $uri): bool
+    {
+        if (preg_match('/[\x00-\x1F\x7F]/', $uri) === 1) {
+            return false;
+        }
+
+        // parse_url accepts hosts and paths that are not URI syntax, such as a space.
+        // FILTER_VALIDATE_URL still accepts a `%` that is not two hex digits.
+        if (filter_var($uri, FILTER_VALIDATE_URL) === false || preg_match('/%(?![0-9A-Fa-f]{2})/', $uri) === 1) {
+            return false;
+        }
+
+        $parts = parse_url($uri);
+
+        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        if (isset($parts['port']) && ($parts['port'] < 1 || $parts['port'] > 65535)) {
+            return false;
+        }
+
+        $scheme = strtolower($parts['scheme']);
+        $shouldAllowHttp = $this->config->get('app.env') === 'local';
+
+        return $scheme === 'https' || ($shouldAllowHttp && $scheme === 'http');
+    }
+
+    /** Null when the value is present and not an integer; typedScalarProblems already reports that. */
+    private function configuredInteger(string $key): ?int
+    {
+        try {
+            return $this->settings->int($key);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
+    /** @return Generator<int, InvalidArgumentException> */
+    private function headerValueProblems(): Generator
+    {
+        foreach ([
+            'security.x_frame_options',
+            'security.referrer_policy',
+            'security.permissions_policy',
+            'security.csp.policy',
+            'security.csp.report_only_policy',
+        ] as $headerKey) {
+            $configured = $this->settings->value($headerKey);
+
+            if (is_string($configured) && preg_match('/[\x00-\x1F\x7F]/', $configured) === 1) {
+                yield new InvalidArgumentException("http-basics.{$headerKey} must not contain control characters.");
+            }
+        }
+
+        try {
+            $reportUri = $this->settings->optionalString('security.csp.report_uri');
+        } catch (InvalidArgumentException) {
+            $reportUri = null;
+        }
+
+        // A semicolon starts a new directive; a comma starts a new policy in a CSP list.
+        if ($reportUri !== null && preg_match('/[\x00-\x1F\x7F;,]/', $reportUri) === 1) {
+            yield new InvalidArgumentException('http-basics.security.csp.report_uri must be a URI without control characters, semicolons, or commas.');
+        }
+
+        try {
+            $replayHeader = $this->settings->optionalString('idempotency.replay_header');
+        } catch (InvalidArgumentException) {
+            $replayHeader = null;
+        }
+
+        if ($replayHeader !== null && preg_match('/\A[!#$%&\'*+.^_`|~0-9A-Za-z-]+\z/D', $replayHeader) !== 1) {
+            yield new InvalidArgumentException('http-basics.idempotency.replay_header must be an HTTP header name.');
         }
     }
 
@@ -183,7 +391,13 @@ final class PackageConfigValidator
         }
 
         foreach (['policy', 'report_only_policy'] as $overrideKey) {
-            if ($this->settings->optionalString('security.csp.'.$overrideKey) !== null) {
+            try {
+                $override = $this->settings->optionalString('security.csp.'.$overrideKey);
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+
+            if ($override !== null) {
                 throw new InvalidArgumentException("http-basics.security.csp.{$overrideKey} cannot be set with http-basics.security.csp.profile strict: it would replace the strict policy on every route. Relax one route with SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE instead.");
             }
         }

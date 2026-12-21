@@ -65,7 +65,7 @@ final class CheckHttpBasicsCommand extends Command
 
     private function warnIfBucketUnavailable(PackageConfig $settings): void
     {
-        if ($settings->bool('idempotency.anonymous.enabled')) {
+        if ($settings->value('idempotency.anonymous.enabled') === true) {
             return;
         }
 
@@ -84,7 +84,13 @@ final class CheckHttpBasicsCommand extends Command
 
     private function cacheProblem(PackageConfig $settings, CacheFactory $cacheFactory): ?string
     {
-        $storeName = $settings->optionalString('idempotency.cache_store');
+        try {
+            $storeName = $settings->optionalString('idempotency.cache_store');
+        } catch (\InvalidArgumentException) {
+            // The validator already reported the type error.
+            return null;
+        }
+
         $resource = 'http-basics.idempotency.cache_store ('.($storeName ?? 'default').')';
 
         try {
@@ -110,7 +116,13 @@ final class CheckHttpBasicsCommand extends Command
             return [];
         }
 
-        $connection = $settings->optionalString('idempotency.database.connection');
+        try {
+            $connection = $settings->optionalString('idempotency.database.connection');
+        } catch (\InvalidArgumentException) {
+            // The validator already reported the type error.
+            return [];
+        }
+
         $table = IdempotencyRecord::TABLE_NAME;
 
         try {

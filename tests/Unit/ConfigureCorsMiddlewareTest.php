@@ -30,7 +30,7 @@ function corsMiddlewareReturning(?array $resolvedOrigins): ConfigureCorsMiddlewa
  * Captures the configuration HandleCors reads before the middleware restores it.
  *
  * @param  list<string|null>  $varyLines
- * @param  array{origins: mixed, patterns: mixed}|null  $seenConfiguration
+ * @param  array{origins: mixed, patterns: mixed, credentials: mixed, camelCaseCredentials: mixed}|null  $seenConfiguration
  */
 function corsMiddlewareResponse(ConfigureCorsMiddleware $middleware, array $varyLines = [], ?array &$seenConfiguration = null): Response
 {
@@ -40,6 +40,8 @@ function corsMiddlewareResponse(ConfigureCorsMiddleware $middleware, array $vary
             $seenConfiguration = [
                 'origins' => config('cors.allowed_origins'),
                 'patterns' => config('cors.allowed_origins_patterns'),
+                'credentials' => config('cors.supports_credentials'),
+                'camelCaseCredentials' => config('cors.supportsCredentials'),
             ];
             $response = response('ok');
 
@@ -70,12 +72,28 @@ it('drops non-string and duplicate resolver origins and keeps the list order', f
     ]);
 });
 
-it('treats a truthy non-boolean supports_credentials as credentialed', function (): void {
-    config()->set('cors.supports_credentials', 1);
+it('does not treat a non-boolean supports_credentials as credentialed', function (): void {
+    config()->set('cors.supports_credentials', 'false');
 
     corsMiddlewareResponse(corsMiddlewareReturning(['https://*', 'https://app.example.com']), seenConfiguration: $seenConfiguration);
 
-    expect($seenConfiguration['origins'])->toBe(['https://app.example.com']);
+    expect($seenConfiguration['origins'])->toBe(['https://*', 'https://app.example.com'])
+        ->and($seenConfiguration['credentials'])->toBeFalse()
+        ->and(config('cors.supports_credentials'))->toBe('false');
+});
+
+it('hides the camelCase credentials alias from HandleCors and restores it afterwards', function (): void {
+    config()->set('cors.supports_credentials', false);
+    config()->set('cors.supportsCredentials', true);
+    config()->set('cors.allowed_origins', ['https://*', 'https://app.example.com']);
+
+    corsMiddlewareResponse(corsMiddlewareReturning(null), seenConfiguration: $seenConfiguration);
+
+    expect($seenConfiguration['credentials'])->toBeFalse()
+        ->and($seenConfiguration['camelCaseCredentials'])->toBeNull()
+        ->and($seenConfiguration['origins'])->toBe(['https://*', 'https://app.example.com'])
+        ->and(config('cors.supportsCredentials'))->toBeTrue()
+        ->and(config('cors.supports_credentials'))->toBeFalse();
 });
 
 it('re-normalises configured origins on credentialed requests without a resolver override', function (): void {

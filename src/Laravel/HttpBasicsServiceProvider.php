@@ -393,7 +393,10 @@ final class HttpBasicsServiceProvider extends ServiceProvider
 
             $settings = $this->settings($this->app);
 
-            if ($settings->value('idempotency.store') === 'database' && $settings->bool('idempotency.schedule')) {
+            $schedule = $settings->value('idempotency.schedule');
+            $shouldSchedulePrune = $schedule === null || $schedule === true;
+
+            if ($settings->value('idempotency.store') === 'database' && $shouldSchedulePrune) {
                 $this->callAfterResolving(Schedule::class, static function (Schedule $schedule): void {
                     $schedule->command(PruneIdempotencyRecordsCommand::class)
                         ->hourly()

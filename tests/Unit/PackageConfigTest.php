@@ -19,8 +19,12 @@ it('reads a non-empty string, else the default', function (mixed $configured, st
     'set' => ['lang', 'lang'],
     'empty' => ['', 'locale'],
     'null' => [null, 'locale'],
-    'not a string' => [['lang'], 'locale'],
 ]);
+
+it('refuses a string key that is present and not a string', function (): void {
+    expect(fn () => packageConfig(['locale' => ['cookie' => ['lang']]])->string('locale.cookie'))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.locale.cookie must be a string.');
+});
 
 it('reads the default string of a missing key', function (): void {
     expect(packageConfig(['locale' => []])->string('locale.cookie'))->toBe('locale');
@@ -31,29 +35,41 @@ it('refuses a string key with no string default', function (): void {
         ->toThrow(LogicException::class, 'No string default for http-basics.locale.max_languages.');
 });
 
-it('reads an optional string trimmed, or null when blank, null or not a string', function (mixed $configured, ?string $expected): void {
+it('reads an optional string trimmed, or null when blank or null', function (mixed $configured, ?string $expected): void {
     expect(packageConfig(['idempotency' => ['replay_header' => $configured]])->optionalString('idempotency.replay_header'))->toBe($expected);
 })->with([
     'set' => ['  X-Replayed  ', 'X-Replayed'],
     'blank' => ['   ', null],
     'null' => [null, null],
-    'not a string' => [5, null],
 ]);
+
+it('refuses an optional string that is present and not a string', function (): void {
+    expect(fn () => packageConfig(['idempotency' => ['replay_header' => 5]])->optionalString('idempotency.replay_header'))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.idempotency.replay_header must be a string or null.');
+});
 
 it('reads the default of a missing optional string, or null without one', function (): void {
     expect(packageConfig([])->optionalString('idempotency.replay_header'))->toBe('Idempotent-Replayed')
         ->and(packageConfig([])->optionalString('idempotency.documentation_url'))->toBeNull();
 });
 
-it('reads an integer or a numeric string, else the default', function (mixed $configured, int $expected): void {
+it('reads an integer or a decimal integer string, else the default when null', function (mixed $configured, int $expected): void {
     expect(packageConfig(['locale' => ['max_languages' => $configured]])->int('locale.max_languages'))->toBe($expected);
 })->with([
     'int' => [30, 30],
     'numeric string' => ['45', 45],
     'zero' => [0, 0],
-    'float' => [12.9, 20],
-    'not numeric' => ['abc', 20],
     'null' => [null, 20],
+]);
+
+it('refuses an integer key that is not an integer', function (mixed $configured): void {
+    expect(fn () => packageConfig(['locale' => ['max_languages' => $configured]])->int('locale.max_languages'))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.locale.max_languages must be an integer.');
+})->with([
+    'float' => [12.9],
+    'decimal string' => ['12.9'],
+    'scientific string' => ['1e2'],
+    'not numeric' => ['abc'],
 ]);
 
 it('refuses an integer key with no integer default', function (): void {
@@ -66,8 +82,16 @@ it('reads a boolean, taking the default only when null or missing', function (mi
 })->with([
     'false over the default true' => [false, false],
     'true' => [true, true],
-    'zero' => [0, false],
     'null takes the default true' => [null, true],
+]);
+
+it('refuses a boolean key that is not a real bool', function (mixed $configured): void {
+    expect(fn () => packageConfig(['request_id' => ['trust_wildcard_proxies' => $configured]])->bool('request_id.trust_wildcard_proxies'))
+        ->toThrow(InvalidArgumentException::class, 'http-basics.request_id.trust_wildcard_proxies must be a boolean.');
+})->with([
+    'string false' => ['false'],
+    'zero' => [0],
+    'one' => [1],
 ]);
 
 it('reads false for a boolean with no default', function (): void {

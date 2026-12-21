@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Security;
 
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -120,13 +121,23 @@ final class SecurityHeaderBuilder
         return $this->withReportUri($this->cspPolicyBuilder->build($request), $reportUri);
     }
 
+    /**
+     * @throws InvalidArgumentException when the report URI could start another CSP directive or policy
+     */
     private function withReportUri(string $policy, ?string $reportUri): string
     {
         if ($reportUri === null || trim($reportUri) === '') {
             return $policy;
         }
 
-        return rtrim($policy, '; ').'; report-uri '.trim($reportUri);
+        $reportUri = trim($reportUri);
+
+        // Boot already refuses this; a direct caller of the builder must not inject either.
+        if (preg_match('/[\x00-\x1F\x7F;,]/', $reportUri) === 1) {
+            throw new InvalidArgumentException('A CSP report-uri must be a URI without control characters, semicolons, or commas.');
+        }
+
+        return rtrim($policy, '; ').'; report-uri '.$reportUri;
     }
 
     /**

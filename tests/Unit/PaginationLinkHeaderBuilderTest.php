@@ -82,6 +82,24 @@ it('refuses a paginator path it cannot parse', function (): void {
     PaginationLinkHeaderBuilder::build(new LengthAwarePaginator([], 0, 10, 1, ['path' => 'http:///broken']), PAGINATION_TEST_ORIGIN);
 })->throws(InvalidArgumentException::class, 'cannot be parsed');
 
+it('accepts a bracketed IPv6 trusted origin and keeps its port', function (): void {
+    $paginator = new LengthAwarePaginator(range(1, 10), 20, 10, 1, ['path' => PAGINATION_TEST_PATH]);
+
+    expect(PaginationLinkHeaderBuilder::build($paginator, 'HTTP://[::1]:8000'))
+        ->toStartWith('<http://[::1]:8000/api/v1/users?page=1>; rel="first"')
+        ->and(PaginationLinkHeaderBuilder::build($paginator, 'http://[2001:db8::1]'))
+        ->toStartWith('<http://[2001:db8::1]/api/v1/users?page=1>; rel="first"');
+});
+
+it('lower-cases a DNS trusted origin and keeps ports 1 and 65535', function (): void {
+    $paginator = new LengthAwarePaginator(range(1, 10), 20, 10, 1, ['path' => PAGINATION_TEST_PATH]);
+
+    expect(PaginationLinkHeaderBuilder::build($paginator, 'HTTPS://API.EXAMPLE.TEST:1'))
+        ->toStartWith('<https://api.example.test:1/api/v1/users?page=1>; rel="first"')
+        ->and(PaginationLinkHeaderBuilder::build($paginator, 'https://api.example.test:65535'))
+        ->toStartWith('<https://api.example.test:65535/api/v1/users?page=1>; rel="first"');
+});
+
 it('rejects a trusted origin that is not an absolute http(s) URL', function (string $trustedOrigin): void {
     PaginationLinkHeaderBuilder::build(new LengthAwarePaginator([], 0, 10, 1), $trustedOrigin);
 })->throws(InvalidArgumentException::class)->with([
@@ -90,6 +108,12 @@ it('rejects a trusted origin that is not an absolute http(s) URL', function (str
     'other scheme' => ['ftp://api.example.test'],
     'host with a header break' => ["https://api.example.test\r\nX: y"],
     'unparseable' => ['https:///api'],
+    'userinfo' => ['https://user:pass@api.example.test'],
+    'invalid ipv6' => ['http://[not-an-ip]'],
+    'bracketed address that is not ipv6' => ['http://[1.2.3.4]'],
+    'ipv6 missing bracket' => ['http://[::1'],
+    'port zero' => ['https://api.example.test:0'],
+    'port too large' => ['https://api.example.test:65536'],
 ]);
 
 it('appends to a Link header the response already has, and adds nothing without links', function (): void {
