@@ -3,9 +3,10 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
-## Unreleased
+## 1.0.0-rc.3
 
 From `1.0.0-rc.2`, run `composer update qiick/laravel-http-basics`.
+No database migration is required.
 
 - Boolean keys (`request_id.trust_wildcard_proxies`, `security.csp.nonce`,
   `security.hsts.include_subdomains`, `security.hsts.preload`,
