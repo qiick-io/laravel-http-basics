@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-21
+
 ### Fixed
 
 - Boolean config keys no longer treat the string `'false'` as true. A present
@@ -59,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `javascript:` documentation and problem-type URIs now fail boot.
 - `idempotency.replay_header` must be a valid HTTP header name, or blank to
   disable it.
-- Locale caps must stay positive. See [UPGRADING](./UPGRADING.md#unreleased).
+- Locale caps must stay positive. See [UPGRADING](./UPGRADING.md#100-rc3).
 
 ## [1.0.0-rc.2] - 2026-12-17
 
@@ -501,7 +503,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.2...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.3...HEAD
+[1.0.0-rc.3]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-beta.2]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-beta.1...v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/qiick-io/laravel-http-basics/compare/55a3690750baca3d6468a7465d606d8fe8a4e6c0...v1.0.0-beta.1
