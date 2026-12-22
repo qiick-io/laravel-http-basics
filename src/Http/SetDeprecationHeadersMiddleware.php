@@ -92,11 +92,32 @@ final class SetDeprecationHeadersMiddleware
             throw new InvalidArgumentException('The sunset must not be earlier than the deprecation (RFC 9745 §4).');
         }
 
-        // The URL lands inside `<…>` of a header value: only an absolute http(s) URI
-        // (RFC 3986 characters, no controls, spaces or non-ASCII bytes) fits.
-        if ($documentationUrl !== '' && preg_match('#\Ahttps?://[^\x00-\x20\x7F-\xFF<>"\\\\^`{|}]+\z#i', $documentationUrl) !== 1) {
+        if ($documentationUrl !== '' && ! self::isDocumentationUrl($documentationUrl)) {
             throw new InvalidArgumentException('The deprecation documentation link must be an absolute http(s) URL.');
         }
+    }
+
+    private static function isDocumentationUrl(string $url): bool
+    {
+        // The URL goes inside `<…>` and may only contain URI characters.
+        if (preg_match('#\Ahttps?://[^\x00-\x20\x7F-\xFF<>"\\\\^`{|}]+\z#i', $url) !== 1
+            || preg_match('/%(?![0-9A-Fa-f]{2})/', $url) === 1) {
+            return false;
+        }
+
+        // PHP's URL filter rejects underscores in host labels used by existing installations.
+        $urlForValidation = preg_replace_callback(
+            '#\Ahttps?://[^/?\#]+#i',
+            static fn (array $authority): string => str_replace('_', 'a', $authority[0]),
+            $url,
+        );
+
+        if ($urlForValidation === null) {
+            return false;
+        }
+
+        return filter_var($urlForValidation, FILTER_VALIDATE_URL) !== false
+            && parse_url($urlForValidation, PHP_URL_PORT) !== 0;
     }
 
     /**

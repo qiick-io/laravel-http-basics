@@ -58,6 +58,9 @@ it('reads an integer or a decimal integer string, else the default when null', f
 })->with([
     'int' => [30, 30],
     'numeric string' => ['45', 45],
+    'padded decimal string' => ['0045', 45],
+    'signed padded decimal string' => [' -0045 ', -45],
+    'padded zero' => ['000', 0],
     'zero' => [0, 0],
     'null' => [null, 20],
 ]);
@@ -69,6 +72,8 @@ it('refuses an integer key that is not an integer', function (mixed $configured)
     'float' => [12.9],
     'decimal string' => ['12.9'],
     'scientific string' => ['1e2'],
+    'padded scientific string' => ['001e2'],
+    'out of range' => ['00'.PHP_INT_MAX.'0'],
     'not numeric' => ['abc'],
 ]);
 

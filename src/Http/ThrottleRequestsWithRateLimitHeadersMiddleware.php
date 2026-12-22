@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Qiick\HttpBasics\Http;
 
 use Closure;
+use Illuminate\Cache\RateLimiting\Unlimited;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
@@ -40,9 +41,8 @@ final class ThrottleRequestsWithRateLimitHeadersMiddleware extends ThrottleReque
     private const int STRUCTURED_INTEGER_MAX = 999_999_999_999_999;
 
     /**
-     * The named limiter the current request is going through. Set just before
-     * `handleRequest()` runs: Laravel resolves middleware per request, so it is never
-     * shared between two requests.
+     * Passed from Laravel's named limiter callback into `handleRequest()`,
+     * where the name is consumed before downstream middleware can run.
      */
     private string $policyName = self::UNNAMED_POLICY;
 
@@ -52,9 +52,20 @@ final class ThrottleRequestsWithRateLimitHeadersMiddleware extends ThrottleReque
      */
     protected function handleRequestUsingNamedLimiter($request, Closure $next, $limiterName, Closure $limiter)
     {
-        $this->policyName = $limiterName;
+        try {
+            return parent::handleRequestUsingNamedLimiter($request, $next, $limiterName, function (Request $request) use ($limiter, $limiterName): mixed {
+                $limits = $limiter($request);
 
-        return parent::handleRequestUsingNamedLimiter($request, $next, $limiterName, $limiter);
+                // An unlimited limiter calls the next middleware without running handleRequest().
+                if (! $limits instanceof Unlimited) {
+                    $this->policyName = $limiterName;
+                }
+
+                return $limits;
+            });
+        } finally {
+            $this->policyName = self::UNNAMED_POLICY;
+        }
     }
 
     /**

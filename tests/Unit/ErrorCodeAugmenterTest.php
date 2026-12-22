@@ -8,7 +8,10 @@ use Qiick\HttpBasics\Errors\ApiRouteJson;
 use Qiick\HttpBasics\Errors\ErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\FrameworkErrorCodeResolver;
+use Qiick\HttpBasics\Errors\JsonErrorRenderer;
+use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
+use Symfony\Component\HttpFoundation\JsonResponse as SymfonyJsonResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 
@@ -64,7 +67,7 @@ it('augments only API route JSON through the exception callback', function (): v
     $response = new JsonResponse(['message' => 'missing'], 404);
     $augmented = $callback($response, new NotFoundHttpException, $request);
 
-    expect($augmented)->toBeInstanceOf(JsonResponse::class)
+    expect($augmented)->toBe($response)
         ->and($augmented->getData(true)['error'])->toBe('not_found');
 
     $web = Request::create('/settings', 'GET');
@@ -81,3 +84,46 @@ it('E3 builds a machine-door JSON gate callback without an Accept header', funct
         ->and($when($request))->toBeTrue()
         ->and($when(Request::create('/home', 'GET')))->toBeFalse();
 });
+
+it('keeps the Symfony JSON exception body and headers in either error format', function (bool $shouldRenderProblem): void {
+    $callback = ExceptionErrorCodeAugmenter::callback(
+        new FrameworkErrorCodeResolver,
+        new ApiRouteClassifier(['api/*']),
+        $shouldRenderProblem ? new ProblemDetailsErrorRenderer(new JsonErrorRenderer) : null,
+    );
+    $response = new SymfonyJsonResponse(['message' => 'Try again later.', 'reference' => 'retry-1'], 429, ['Retry-After' => '60']);
+    $response->headers->set('Content-Length', (string) strlen((string) $response->getContent()));
+
+    $augmented = $callback($response, new TooManyRequestsHttpException, Request::create('/api/widgets'));
+
+    expect($augmented)->toBeInstanceOf(JsonResponse::class)
+        ->and($augmented->getStatusCode())->toBe(429)
+        ->and($augmented->headers->get('Retry-After'))->toBe('60')
+        ->and($augmented->headers->has('Content-Length'))->toBeFalse()
+        ->and($augmented->getData(true))->toMatchArray([
+            $shouldRenderProblem ? 'detail' : 'message' => 'Try again later.',
+            'reference' => 'retry-1',
+            'error' => 'too_many_requests',
+        ]);
+})->with(['fleet' => [false], 'problem details' => [true]]);
+
+it('falls back to a bodyless problem when the Symfony JSON exception body is unreadable', function (bool $hasContent): void {
+    $callback = ExceptionErrorCodeAugmenter::callback(
+        new FrameworkErrorCodeResolver,
+        new ApiRouteClassifier(['api/*']),
+        new ProblemDetailsErrorRenderer(new JsonErrorRenderer),
+    );
+    $response = $hasContent
+        ? SymfonyJsonResponse::fromJsonString('{"message":', 404)
+        : new class(status: 404) extends SymfonyJsonResponse
+        {
+            public function getContent(): string|false
+            {
+                return false;
+            }
+        };
+
+    $augmented = $callback($response, new NotFoundHttpException, Request::create('/api/widgets'));
+
+    expect($augmented->getData(true))->toMatchArray(['detail' => 'Not Found', 'error' => 'not_found']);
+})->with(['invalid JSON' => [true], 'absent body' => [false]]);
