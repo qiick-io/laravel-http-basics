@@ -55,6 +55,8 @@ final class HttpBasicsExporter
         }
 
         $query = $this->connection->table(IdempotencyRecord::TABLE_NAME)
+            // A lagging read replica can omit newly written subject records.
+            ->useWritePdo()
             ->where(static fn (Builder $builder): Builder => $builder->where('user_id', $userId)->orWhereIn('credential_public_id', $credentialPublicIds))
             // PostgreSQL returns rows in no guaranteed order; an export must be reproducible.
             ->orderBy('id');

@@ -101,6 +101,19 @@ it('uses the default policy when a reused throttle runs inside an unlimited name
     expect($response->headers->get('RateLimit-Policy'))->toBe('"default";q=5;w=60');
 });
 
+it('keeps a named limiter response intact and resets the policy for the next request', function (): void {
+    $limiterResponse = response('Paused', 503);
+    RateLimiter::for('paused', fn () => $limiterResponse);
+    $middleware = app(ThrottleRequestsWithRateLimitHeadersMiddleware::class);
+    $request = Request::create('/api/v1/ping');
+    $request->setUserResolver(fn () => new GenericUser(['id' => 1]));
+    $next = fn () => response('pong');
+
+    expect($middleware->handle($request, $next, 'paused'))->toBe($limiterResponse)
+        ->and($limiterResponse->headers->has('RateLimit-Policy'))->toBeFalse()
+        ->and($middleware->handle($request, $next, 5)->headers->get('RateLimit-Policy'))->toBe('"default";q=5;w=60');
+});
+
 it('reduces a limiter name to a Structured Field String that needs no escaping', function (): void {
     // A comma cannot travel through a route's middleware string, so the middleware is called directly.
     RateLimiter::for("a\"b\\c,d;e\u{e9}", fn () => Limit::perMinute(2));

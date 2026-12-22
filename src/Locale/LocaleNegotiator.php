@@ -180,16 +180,18 @@ final class LocaleNegotiator
             return null;
         }
 
-        // Empty ordered ranges fall through to null after both match loops.
-        $ranges = $this->orderLanguageRanges($rangeParts);
+        $ranges = $this->languageRangeQualities($rangeParts);
+        $wildcardQuality = $ranges['*'] ?? 0.0;
+        unset($ranges['*']);
+        arsort($ranges, SORT_NUMERIC);
+
         $available = $this->supported->all();
 
-        if ($available === []) {
-            return null;
-        }
+        foreach ($ranges as $tag => $quality) {
+            if ($quality <= 0.0) {
+                continue;
+            }
 
-        foreach ($ranges as $tag) {
-            // '*' never matches via matchAvailable; handled in the pass below.
             $match = $this->matchAvailable($tag, $available);
 
             if ($match !== null) {
@@ -197,14 +199,10 @@ final class LocaleNegotiator
             }
         }
 
-        // '*' only wins when nothing else matched and it was present.
-        foreach ($ranges as $tag) {
-            if ($tag === '*') {
-                return $available[0];
-            }
-        }
-
-        return null;
+        // A wildcard only wins when no explicit range matched.
+        return $wildcardQuality > 0.0
+            ? $this->matchWildcard($available, array_keys($ranges, 0.0, true))
+            : null;
     }
 
     /**
@@ -230,14 +228,13 @@ final class LocaleNegotiator
     }
 
     /**
-     * Parse Accept-Language parts into tags ordered by quality (desc). Drops
-     * quality=0 and malformed quality values. Duplicate tags keep the highest
-     * quality across case and separator variants. '*' is appended last (lowest priority among remaining).
+     * Keep zero-quality ranges for wildcard exclusions and discard malformed ranges.
+     * Duplicate tags keep the highest quality across case and separator variants.
      *
      * @param  list<string>  $rangeParts
-     * @return list<string>
+     * @return array<string, float>
      */
-    private function orderLanguageRanges(array $rangeParts): array
+    private function languageRangeQualities(array $rangeParts): array
     {
         /** @var array<string, float> $scores */
         $scores = [];
@@ -252,7 +249,7 @@ final class LocaleNegotiator
 
             $quality = $this->parseQuality($pieces);
 
-            if ($quality === null || $quality <= 0.0) {
+            if ($quality === null) {
                 continue;
             }
 
@@ -265,19 +262,35 @@ final class LocaleNegotiator
             $scores[$tag] = max($quality, $scores[$tag] ?? $quality);
         }
 
-        $star = array_key_exists('*', $scores);
-        unset($scores['*']);
+        return $scores;
+    }
 
-        arsort($scores, SORT_NUMERIC);
+    /**
+     * @param  list<string>  $available
+     * @param  list<string>  $excludedRanges
+     */
+    private function matchWildcard(array $available, array $excludedRanges): ?string
+    {
+        $default = $this->default->resolve();
+        $firstMatch = null;
 
-        /** @var list<string> $ordered */
-        $ordered = array_keys($scores);
+        foreach ($available as $locale) {
+            $tag = $this->normalizeTag($locale);
 
-        if ($star) {
-            $ordered[] = '*';
+            foreach ($excludedRanges as $range) {
+                if ($tag === $range || str_starts_with($tag, $range.'-')) {
+                    continue 2;
+                }
+            }
+
+            if ($locale === $default) {
+                return $locale;
+            }
+
+            $firstMatch ??= $locale;
         }
 
-        return $ordered;
+        return $firstMatch;
     }
 
     /**

@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Read data-subject exports from the writer so replica lag cannot omit recent records.
+- Preserve Symfony JSON exception payloads in fleet and Problem Details responses.
+- Combine repeated `Accept-Language` field lines. A wildcard prefers the supported
+  default locale and skips locales explicitly excluded with `q=0`.
+- Keep the correct rate-limit policy name when middleware is reused after an
+  unlimited named limiter or a named limiter that returns a response.
+- Accept existing underscore hosts in deprecation documentation links. Reject
+  malformed links, including port zero and incomplete percent escapes.
+- Preserve zero-padded decimal config values when upgrading from earlier release candidates.
+
 ## [1.0.0-rc.3] - 2026-12-21
 
 ### Fixed

@@ -90,9 +90,18 @@ it('rejects malformed absolute deprecation documentation URLs', function (string
     SetDeprecationHeadersMiddleware::using(new DateTimeImmutable('@1795132800'), documentationUrl: $documentationUrl);
 })->throws(InvalidArgumentException::class, 'absolute http(s) URL')->with([
     'missing authority' => ['https:///upgrade'],
+    'port zero' => ['https://docs.example.test:0/upgrade'],
     'invalid port' => ['https://docs.example.test:65536/upgrade'],
     'incomplete percent escape' => ['https://docs.example.test/upgrade%2'],
 ]);
+
+it('keeps a legacy underscore host in a deprecation link', function (): void {
+    $documentationUrl = 'https://docs_internal.example.test:8443/guide_v2';
+    Route::middleware(SetDeprecationHeadersMiddleware::using(new DateTimeImmutable('@1795132800'), documentationUrl: $documentationUrl))
+        ->get('/api/v1/legacy-docs', fn () => 'ok');
+
+    $this->get('/api/v1/legacy-docs')->assertHeader('Link', '<'.$documentationUrl.'>; rel="deprecation"');
+});
 
 it('accepts the widest representable dates', function (): void {
     Route::middleware(SetDeprecationHeadersMiddleware::class.':-999999999999999,253402300799')->get('/api/v1/edge', fn () => 'ok');

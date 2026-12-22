@@ -207,18 +207,32 @@ it('does not let * outrank an explicit language', function (): void {
     expect($resolution->locale)->toBe('de');
 });
 
-it('uses the first supported locale when only * remains', function (): void {
-    $negotiator = makeNegotiator(['fr', 'en']);
-    $request = machineRequest(headers: ['Accept-Language' => '*']);
+it('chooses a supported locale that the wildcard allows', function (array $supported, string $default, string $header, string $expected): void {
+    $resolution = makeNegotiator($supported, $default)->resolve(machineRequest(headers: ['Accept-Language' => $header]));
 
-    expect($negotiator->resolve($request)->locale)->toBe('fr');
+    expect($resolution->locale)->toBe($expected)
+        ->and($resolution->source)->toBe(LocaleSourceEnum::Header);
+})->with([
+    'prefers the supported default' => [['fr', 'en'], 'en', '*', 'en'],
+    'default is unsupported' => [['fr', 'de'], 'en', '*', 'fr'],
+    'default and its variants are excluded' => [['de_CH', 'de-AT', 'fr', 'en'], 'de_CH', 'DE;q=0,*;q=0.8', 'fr'],
+    'specific exclusion leaves other variants available' => [['de_CH', 'de-AT', 'fr'], 'de_CH', 'de-CH;q=0,*', 'de-AT'],
+    'exclusions match whole language subtags' => [['den', 'fr'], 'de', 'de;q=0,*', 'den'],
+]);
+
+it('uses the application fallback when every wildcard candidate is excluded', function (): void {
+    $request = machineRequest(headers: ['Accept-Language' => 'en;q=0,fr;q=0,*']);
+
+    expect(makeNegotiator(['en', 'fr'])->resolve($request)->source)->toBe(LocaleSourceEnum::Default);
 });
 
 it('drops malformed and out-of-range q-values', function (string $header, string $expected): void {
     $negotiator = makeNegotiator(['en', 'de']);
     $request = machineRequest(headers: ['Accept-Language' => $header]);
+    $resolution = $negotiator->resolve($request);
 
-    expect($negotiator->resolve($request)->locale)->toBe($expected);
+    expect($resolution->locale)->toBe($expected)
+        ->and($resolution->source)->toBe(LocaleSourceEnum::Header);
 })->with([
     'non-numeric' => ['de;q=abc,en;q=0.8', 'en'],
     'empty q' => ['de;q=,en;q=0.8', 'en'],
