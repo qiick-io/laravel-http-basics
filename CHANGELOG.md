@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `conventions.adopted` lists F43 now that the governance files are merged, and drops F38 until `SECURITY.md` records the 2028-03-17 support date at the 1.0.0 tag.
+
 ## [1.0.0-rc.4] - 2026-12-22
 
 ### Fixed
