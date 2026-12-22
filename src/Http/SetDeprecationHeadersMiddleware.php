@@ -94,7 +94,11 @@ final class SetDeprecationHeadersMiddleware
 
         // The URL lands inside `<…>` of a header value: only an absolute http(s) URI
         // (RFC 3986 characters, no controls, spaces or non-ASCII bytes) fits.
-        if ($documentationUrl !== '' && preg_match('#\Ahttps?://[^\x00-\x20\x7F-\xFF<>"\\\\^`{|}]+\z#i', $documentationUrl) !== 1) {
+        if ($documentationUrl !== '' && (
+            preg_match('#\Ahttps?://[^\x00-\x20\x7F-\xFF<>"\\\\^`{|}]+\z#i', $documentationUrl) !== 1
+            || filter_var($documentationUrl, FILTER_VALIDATE_URL) === false
+            || preg_match('/%(?![0-9A-Fa-f]{2})/', $documentationUrl) === 1
+        )) {
             throw new InvalidArgumentException('The deprecation documentation link must be an absolute http(s) URL.');
         }
     }

@@ -70,6 +70,14 @@ it('honours q-values and ignores q=0 on API routes', function (): void {
         ->and($resolution->didReadAcceptLanguage)->toBeTrue();
 });
 
+it('negotiates repeated Accept-Language fields as one list within both caps', function (): void {
+    $request = machineRequest(headers: ['Accept-Language' => ['de;q=0.5', 'fr']]);
+
+    expect(makeNegotiator()->resolve($request)->locale)->toBe('fr')
+        ->and(makeNegotiator(maxHeaderBytes: 9)->resolve($request)->source)->toBe(LocaleSourceEnum::Default)
+        ->and(makeNegotiator(maxLanguages: 1)->resolve($request)->source)->toBe(LocaleSourceEnum::Default);
+});
+
 it('keeps the highest q when a tag is duplicated', function (): void {
     $negotiator = makeNegotiator(['en', 'de']);
     $request = machineRequest(headers: ['Accept-Language' => 'de;q=0.2,en;q=0.5,de;q=0.9']);

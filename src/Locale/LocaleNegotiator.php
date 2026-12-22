@@ -94,10 +94,11 @@ final class LocaleNegotiator
 
     private function resolveApiRoute(Request $request): LocaleResolutionData
     {
-        $raw = $request->headers->get('Accept-Language');
-        $didReadAcceptLanguage = is_string($raw);
+        // Accept-Language is a comma-separated field, including across field lines.
+        $headerLines = $request->headers->all('Accept-Language');
+        $didReadAcceptLanguage = $headerLines !== [];
 
-        $fromHeader = $this->negotiateAcceptLanguage($raw);
+        $fromHeader = $this->negotiateAcceptLanguage($didReadAcceptLanguage ? implode(',', $headerLines) : null);
 
         if ($fromHeader !== null) {
             return new LocaleResolutionData($fromHeader, LocaleSourceEnum::Header, true);

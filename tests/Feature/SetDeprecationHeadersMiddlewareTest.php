@@ -86,6 +86,14 @@ it('rejects a hand-written middleware string with a malformed or unrepresentable
     'sunset trailing line break' => ["1795132800,1826668800\n"],
 ]);
 
+it('rejects malformed absolute deprecation documentation URLs', function (string $documentationUrl): void {
+    SetDeprecationHeadersMiddleware::using(new DateTimeImmutable('@1795132800'), documentationUrl: $documentationUrl);
+})->throws(InvalidArgumentException::class, 'absolute http(s) URL')->with([
+    'missing authority' => ['https:///upgrade'],
+    'invalid port' => ['https://docs.example.test:65536/upgrade'],
+    'incomplete percent escape' => ['https://docs.example.test/upgrade%2'],
+]);
+
 it('accepts the widest representable dates', function (): void {
     Route::middleware(SetDeprecationHeadersMiddleware::class.':-999999999999999,253402300799')->get('/api/v1/edge', fn () => 'ok');
 
