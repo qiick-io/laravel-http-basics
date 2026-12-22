@@ -12,8 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Read data-subject exports from the writer so replica lag cannot omit recent records.
 - Preserve Symfony JSON exception payloads in fleet and Problem Details responses.
-- Combine repeated `Accept-Language` field lines. A wildcard prefers the supported
-  default locale and skips locales explicitly excluded with `q=0`.
+- Combine repeated `Accept-Language` field lines and respect `q=0` exclusions
+  in explicit and wildcard matching. A wildcard prefers an eligible default locale.
 - Keep the correct rate-limit policy name when middleware is reused after an
   unlimited named limiter or a named limiter that returns a response.
 - Accept existing underscore hosts in deprecation documentation links. Reject

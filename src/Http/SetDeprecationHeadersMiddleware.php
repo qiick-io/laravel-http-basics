@@ -112,6 +112,10 @@ final class SetDeprecationHeadersMiddleware
             $url,
         );
 
+        if ($urlForValidation === null) {
+            return false;
+        }
+
         return filter_var($urlForValidation, FILTER_VALIDATE_URL) !== false
             && parse_url($urlForValidation, PHP_URL_PORT) !== 0;
     }

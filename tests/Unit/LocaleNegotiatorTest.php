@@ -198,6 +198,22 @@ it('matches when the available locale is more specific than the tag', function (
         ->toBe('de-DE');
 });
 
+it('skips an excluded locale when an explicit language prefix matches', function (): void {
+    $negotiator = makeNegotiator(['de-CH', 'de-AT'], 'de-CH');
+    $request = machineRequest(headers: ['Accept-Language' => 'de-CH;q=0, de;q=0.9']);
+
+    expect($negotiator->resolve($request)->locale)->toBe('de-AT')
+        ->and($negotiator->current($request)->source)->toBe(LocaleSourceEnum::Header);
+});
+
+it('does not use a zero-quality range to select a less specific locale', function (): void {
+    $request = machineRequest(headers: ['Accept-Language' => 'de-CH;q=0']);
+    $resolution = makeNegotiator(['de', 'en'])->resolve($request);
+
+    expect($resolution->locale)->toBe('en')
+        ->and($resolution->source)->toBe(LocaleSourceEnum::Default);
+});
+
 it('does not let * outrank an explicit language', function (): void {
     $negotiator = makeNegotiator(['en', 'de']);
     $request = machineRequest(headers: ['Accept-Language' => '*,de;q=0.1']);

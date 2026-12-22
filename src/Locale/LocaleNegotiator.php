@@ -185,7 +185,7 @@ final class LocaleNegotiator
         unset($ranges['*']);
         arsort($ranges, SORT_NUMERIC);
 
-        $available = $this->supported->all();
+        $available = $this->withoutExcludedLocales($this->supported->all(), array_keys($ranges, 0.0, true));
 
         foreach ($ranges as $tag => $quality) {
             if ($quality <= 0.0) {
@@ -200,9 +200,13 @@ final class LocaleNegotiator
         }
 
         // A wildcard only wins when no explicit range matched.
-        return $wildcardQuality > 0.0
-            ? $this->matchWildcard($available, array_keys($ranges, 0.0, true))
-            : null;
+        if ($wildcardQuality <= 0.0) {
+            return null;
+        }
+
+        $default = $this->default->resolve();
+
+        return in_array($default, $available, true) ? $default : ($available[0] ?? null);
     }
 
     /**
@@ -228,7 +232,7 @@ final class LocaleNegotiator
     }
 
     /**
-     * Keep zero-quality ranges for wildcard exclusions and discard malformed ranges.
+     * Keep zero-quality ranges for exclusions and discard malformed ranges.
      * Duplicate tags keep the highest quality across case and separator variants.
      *
      * @param  list<string>  $rangeParts
@@ -266,13 +270,15 @@ final class LocaleNegotiator
     }
 
     /**
+     * Apply exclusions before either exact or prefix matching, including wildcard selection.
+     *
      * @param  list<string>  $available
      * @param  list<string>  $excludedRanges
+     * @return list<string>
      */
-    private function matchWildcard(array $available, array $excludedRanges): ?string
+    private function withoutExcludedLocales(array $available, array $excludedRanges): array
     {
-        $default = $this->default->resolve();
-        $firstMatch = null;
+        $eligible = [];
 
         foreach ($available as $locale) {
             $tag = $this->normalizeTag($locale);
@@ -283,14 +289,10 @@ final class LocaleNegotiator
                 }
             }
 
-            if ($locale === $default) {
-                return $locale;
-            }
-
-            $firstMatch ??= $locale;
+            $eligible[] = $locale;
         }
 
-        return $firstMatch;
+        return $eligible;
     }
 
     /**
