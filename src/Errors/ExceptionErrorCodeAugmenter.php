@@ -6,8 +6,10 @@ namespace Qiick\HttpBasics\Errors;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use JsonException;
 use Qiick\HttpBasics\Contracts\ErrorCodeResolverContract;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
+use Symfony\Component\HttpFoundation\JsonResponse as SymfonyJsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -44,8 +46,14 @@ final class ExceptionErrorCodeAugmenter
 
         $errorCode = $this->resolver->forException($exception);
 
-        if ($response instanceof JsonResponse) {
-            $fleetResponse = $this->augmentor->augment($response, $errorCode);
+        $fleetResponse = match (true) {
+            $response instanceof JsonResponse => $response,
+            $response instanceof SymfonyJsonResponse => $this->decodeSymfonyJsonResponse($response),
+            default => null,
+        };
+
+        if ($fleetResponse !== null) {
+            $fleetResponse = $this->augmentor->augment($fleetResponse, $errorCode);
 
             return $this->problemDetails?->fromFleetJson($fleetResponse, $errorCode, $request) ?? $fleetResponse;
         }
@@ -54,10 +62,27 @@ final class ExceptionErrorCodeAugmenter
             return $response;
         }
 
-        // An HTML or plain-text error page keeps only its status and headers.
+        // An unreadable or non-JSON body keeps only its status and headers.
         $bodylessResponse = new JsonResponse([], $response->getStatusCode(), $this->headersWithoutBodyFraming($response));
 
         return $this->problemDetails->fromFleetJson($bodylessResponse, $errorCode, $request);
+    }
+
+    /** Reuse the fleet JSON pipeline without carrying the original body's length. */
+    private function decodeSymfonyJsonResponse(SymfonyJsonResponse $response): ?JsonResponse
+    {
+        try {
+            $payload = json_decode((string) $response->getContent(), flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+
+        $converted = new JsonResponse(status: $response->getStatusCode());
+        $converted->setData($payload);
+        $converted->headers = clone $response->headers;
+        $converted->headers->remove('Content-Length');
+
+        return $converted;
     }
 
     /**

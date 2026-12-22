@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\GenericUser;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -83,6 +84,34 @@ it('names the policy default for throttle:max,minutes', function (): void {
     $this->get('/api/v1/ping')
         ->assertHeader('RateLimit-Policy', '"default";q=5;w=60')
         ->assertHeader('RateLimit', '"default";a=4;w=60');
+});
+
+it('uses the default policy when a reused throttle runs inside an unlimited named limiter', function (): void {
+    RateLimiter::for('unlimited', fn () => Limit::none());
+    $middleware = app(ThrottleRequestsWithRateLimitHeadersMiddleware::class);
+    $request = Request::create('/api/v1/ping');
+    $request->setUserResolver(fn () => new GenericUser(['id' => 1]));
+
+    $response = $middleware->handle(
+        $request,
+        fn (Request $request) => $middleware->handle($request, fn () => response('pong'), 5),
+        'unlimited',
+    );
+
+    expect($response->headers->get('RateLimit-Policy'))->toBe('"default";q=5;w=60');
+});
+
+it('keeps a named limiter response intact and resets the policy for the next request', function (): void {
+    $limiterResponse = response('Paused', 503);
+    RateLimiter::for('paused', fn () => $limiterResponse);
+    $middleware = app(ThrottleRequestsWithRateLimitHeadersMiddleware::class);
+    $request = Request::create('/api/v1/ping');
+    $request->setUserResolver(fn () => new GenericUser(['id' => 1]));
+    $next = fn () => response('pong');
+
+    expect($middleware->handle($request, $next, 'paused'))->toBe($limiterResponse)
+        ->and($limiterResponse->headers->has('RateLimit-Policy'))->toBeFalse()
+        ->and($middleware->handle($request, $next, 5)->headers->get('RateLimit-Policy'))->toBe('"default";q=5;w=60');
 });
 
 it('reduces a limiter name to a Structured Field String that needs no escaping', function (): void {

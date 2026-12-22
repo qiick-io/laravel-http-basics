@@ -42,7 +42,7 @@ installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADIN
 ## Install the release candidate
 
 ```bash
-composer require qiick/laravel-http-basics:1.0.0-rc.3
+composer require qiick/laravel-http-basics:1.0.0-rc.4
 php artisan vendor:publish --tag=http-basics-config
 ```
 

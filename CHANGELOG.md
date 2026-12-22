@@ -8,6 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-22
+
+### Fixed
+
+- Read data-subject exports from the writer so replica lag cannot omit recent records.
+- Preserve Symfony JSON exception payloads in fleet and Problem Details responses.
+- Combine repeated `Accept-Language` field lines and respect `q=0` exclusions
+  in explicit and wildcard matching. A wildcard prefers an eligible default locale.
+- Keep the correct rate-limit policy name when middleware is reused after an
+  unlimited named limiter or a named limiter that returns a response.
+- Accept existing underscore hosts in deprecation documentation links. Reject
+  malformed links, including port zero and incomplete percent escapes.
+- Preserve zero-padded decimal config values when upgrading from earlier release candidates.
+
+### Upgrade notes
+
+- From `1.0.0-rc.3`: no schema change. Review locale matching, rate-limit
+  policy names, deprecation documentation links and zero-padded decimal
+  config values. See [UPGRADING](./UPGRADING.md#100-rc4).
+
 ## [1.0.0-rc.3] - 2026-12-21
 
 ### Fixed
@@ -503,7 +523,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.3...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.4...HEAD
+[1.0.0-rc.4]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-beta.2]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-beta.1...v1.0.0-beta.2

@@ -104,6 +104,22 @@ it('exports only the subject rows, using the fixed table name', function (): voi
         ->and($export['cache:array'])->toBe(['basis' => 'observed', 'rows' => []]);
 });
 
+it('exports a freshly written subject row when the read replica is behind', function (): void {
+    $row = seedExportRow();
+    $replica = new PDO('sqlite::memory:');
+    $replica->exec('CREATE TABLE idempotency_records (id INTEGER PRIMARY KEY, user_id TEXT, credential_public_id TEXT)');
+
+    $connection = clone DB::connection();
+    $connection->setReadPdo($replica);
+    $connection->setRecordModificationState(false);
+
+    expect($connection->table('idempotency_records')->count())->toBe(0);
+
+    $export = (new HttpBasicsExporter($connection, 'array'))->export('user-1', (string) Str::uuid());
+
+    expect(array_column($export['idempotency_records']['rows'], 'public_id'))->toBe([$row['public_id']]);
+});
+
 it('exports a credential-only match as a reference without the other subject values', function (): void {
     $subjectPublicId = (string) Str::uuid();
     $seeded = seedExportRow([

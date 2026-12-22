@@ -3,6 +3,26 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## 1.0.0-rc.4
+
+From `1.0.0-rc.3`, run `composer update qiick/laravel-http-basics`.
+No database migration is required.
+
+- Zero-padded decimal config values that earlier candidates accepted stay
+  valid.
+- `Accept-Language` negotiation combines every field line and applies both
+  configured limits to the combined value. A wildcard prefers an eligible
+  default locale and honours `q=0` exclusions.
+- Rate-limit middleware keeps the numeric policy name when reused after an
+  unlimited named limiter or a named limiter that returns a response.
+- Deprecation documentation links accept existing underscore hosts and
+  reject malformed URLs, including port zero and incomplete percent
+  escapes.
+- Data-subject exports read from the writer so replica lag cannot omit
+  recent rows.
+- Fleet and Problem Details responses keep Symfony JSON exception payloads.
+  When the JSON is unreadable the existing bodyless fallback still applies.
+
 ## 1.0.0-rc.3
 
 From `1.0.0-rc.2`, run `composer update qiick/laravel-http-basics`.

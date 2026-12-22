@@ -94,10 +94,11 @@ final class LocaleNegotiator
 
     private function resolveApiRoute(Request $request): LocaleResolutionData
     {
-        $raw = $request->headers->get('Accept-Language');
-        $didReadAcceptLanguage = is_string($raw);
+        // Accept-Language is a comma-separated field, including across field lines.
+        $headerLines = $request->headers->all('Accept-Language');
+        $didReadAcceptLanguage = $headerLines !== [];
 
-        $fromHeader = $this->negotiateAcceptLanguage($raw);
+        $fromHeader = $this->negotiateAcceptLanguage($didReadAcceptLanguage ? implode(',', $headerLines) : null);
 
         if ($fromHeader !== null) {
             return new LocaleResolutionData($fromHeader, LocaleSourceEnum::Header, true);
@@ -179,16 +180,18 @@ final class LocaleNegotiator
             return null;
         }
 
-        // Empty ordered ranges fall through to null after both match loops.
-        $ranges = $this->orderLanguageRanges($rangeParts);
-        $available = $this->supported->all();
+        $ranges = $this->languageRangeQualities($rangeParts);
+        $wildcardQuality = $ranges['*'] ?? 0.0;
+        unset($ranges['*']);
+        arsort($ranges, SORT_NUMERIC);
 
-        if ($available === []) {
-            return null;
-        }
+        $available = $this->withoutExcludedLocales($this->supported->all(), array_keys($ranges, 0.0, true));
 
-        foreach ($ranges as $tag) {
-            // '*' never matches via matchAvailable; handled in the pass below.
+        foreach ($ranges as $tag => $quality) {
+            if ($quality <= 0.0) {
+                continue;
+            }
+
             $match = $this->matchAvailable($tag, $available);
 
             if ($match !== null) {
@@ -196,14 +199,14 @@ final class LocaleNegotiator
             }
         }
 
-        // '*' only wins when nothing else matched and it was present.
-        foreach ($ranges as $tag) {
-            if ($tag === '*') {
-                return $available[0];
-            }
+        // A wildcard only wins when no explicit range matched.
+        if ($wildcardQuality <= 0.0) {
+            return null;
         }
 
-        return null;
+        $default = $this->default->resolve();
+
+        return in_array($default, $available, true) ? $default : ($available[0] ?? null);
     }
 
     /**
@@ -229,14 +232,13 @@ final class LocaleNegotiator
     }
 
     /**
-     * Parse Accept-Language parts into tags ordered by quality (desc). Drops
-     * quality=0 and malformed quality values. Duplicate tags keep the highest
-     * quality across case and separator variants. '*' is appended last (lowest priority among remaining).
+     * Keep zero-quality ranges for exclusions and discard malformed ranges.
+     * Duplicate tags keep the highest quality across case and separator variants.
      *
      * @param  list<string>  $rangeParts
-     * @return list<string>
+     * @return array<string, float>
      */
-    private function orderLanguageRanges(array $rangeParts): array
+    private function languageRangeQualities(array $rangeParts): array
     {
         /** @var array<string, float> $scores */
         $scores = [];
@@ -251,7 +253,7 @@ final class LocaleNegotiator
 
             $quality = $this->parseQuality($pieces);
 
-            if ($quality === null || $quality <= 0.0) {
+            if ($quality === null) {
                 continue;
             }
 
@@ -264,19 +266,33 @@ final class LocaleNegotiator
             $scores[$tag] = max($quality, $scores[$tag] ?? $quality);
         }
 
-        $star = array_key_exists('*', $scores);
-        unset($scores['*']);
+        return $scores;
+    }
 
-        arsort($scores, SORT_NUMERIC);
+    /**
+     * Apply exclusions before either exact or prefix matching, including wildcard selection.
+     *
+     * @param  list<string>  $available
+     * @param  list<string>  $excludedRanges
+     * @return list<string>
+     */
+    private function withoutExcludedLocales(array $available, array $excludedRanges): array
+    {
+        $eligible = [];
 
-        /** @var list<string> $ordered */
-        $ordered = array_keys($scores);
+        foreach ($available as $locale) {
+            $tag = $this->normalizeTag($locale);
 
-        if ($star) {
-            $ordered[] = '*';
+            foreach ($excludedRanges as $range) {
+                if ($tag === $range || str_starts_with($tag, $range.'-')) {
+                    continue 2;
+                }
+            }
+
+            $eligible[] = $locale;
         }
 
-        return $ordered;
+        return $eligible;
     }
 
     /**
