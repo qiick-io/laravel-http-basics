@@ -305,7 +305,10 @@ final class PackageConfig
         }
 
         if (is_string($value)) {
-            $parsed = filter_var($value, FILTER_VALIDATE_INT);
+            // Earlier published configs cast values such as '0060' to decimal integers.
+            // Strip leading zeros before validation, keeping the platform integer range check.
+            $decimal = preg_replace('/\A([+-]?)0+(?=[0-9])/', '$1', trim($value));
+            $parsed = filter_var($decimal, FILTER_VALIDATE_INT);
 
             if ($parsed !== false) {
                 return $parsed;
