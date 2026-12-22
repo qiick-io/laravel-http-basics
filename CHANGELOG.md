@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `conventions.adopted` lists F43 now that the governance files are merged, and drops F38 until `SECURITY.md` records the 2028-03-17 support date at the 1.0.0 tag.
+- `conventions.adopted` drops F38 until `SECURITY.md` records the 2028-03-17 support date at the 1.0.0 tag. F43 stays unlisted until the full Contributor Covenant text and the OpenSSF Best Practices badge are done.
 
 ## [1.0.0-rc.4] - 2026-12-22
 
