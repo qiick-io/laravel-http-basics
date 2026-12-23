@@ -60,4 +60,5 @@ Follow these rules from the first task. Read the linked topics when indicated an
 Shared HTTP middleware and helpers for Laravel 12–13 on PHP 8.4 and later. Its development stack uses Testbench, Pest, Pint and PHPStan at level `max`.
 
 - Keep `composer.lock` out of git. Run a focused test with `composer test -- --filter=<name>`. Before pushing, run `composer test`, `composer lint` and `composer analyse`, and apply the source mutation gate described in the linked topic.
+- For a user-visible change, add a fragment `changelog.d/<pr-or-branch-slug>.md` (see [`changelog.d/README.md`](changelog.d/README.md)). Never add entries to `CHANGELOG.md`.
 - Read [docs/agents/laravel-http-basics.md](docs/agents/laravel-http-basics.md) before changing request IDs, localization, security headers, idempotency, HTTP error formats, schema contracts or middleware tests.
