@@ -454,7 +454,7 @@ product-owned migrations.
    isolation, error status and locale, and idempotency concurrency, replay and
    secret responses. Where adopting uploads, exercise the product's accepted
    types, archive policy and WebP MIME and signature checks. Record green CI
-   and the checklist observation window in Excubia and the second product.
+   and a week of real use in Excubia and the second product.
 
 ### Product entry points
 

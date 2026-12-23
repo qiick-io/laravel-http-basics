@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * Red-team finding 3: every cache failure inside CacheIdempotencyStore must surface
+ * Every cache failure inside CacheIdempotencyStore must surface
  * as IdempotencyStoreException (a 503 with Retry-After), and a marker the cache did
  * not store must never let the handler run.
  */

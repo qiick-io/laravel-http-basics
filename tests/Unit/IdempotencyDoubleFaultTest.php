@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * Red-team finding: when the response cannot be stored AND the seal that should
+ * When the response cannot be stored AND the seal that should
  * replace it cannot be stored either, a retry after stale_after_seconds must still
  * never run the handler again.
  */

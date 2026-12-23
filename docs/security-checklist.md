@@ -1,8 +1,7 @@
 # Security checklist: properties and the tests that cover them
 
-Design §8 lists the security properties the package must keep. Each row names the
-test that fails when the property breaks, so the 1.0 checklist ("every numbered
-security item has a red-first test that names it") can be checked line by line.
+These are the security properties the package must keep. Each row names the test
+that fails when the property breaks.
 **Gap** marks a property with no test, **Partial** one whose test covers only part
 of it.
 
