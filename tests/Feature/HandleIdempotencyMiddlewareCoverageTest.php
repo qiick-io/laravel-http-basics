@@ -1152,7 +1152,7 @@ it('rethrows the handler failure even when abandoning the claim fails too', func
 });
 
 it('rejects a replayable option that is not true or false instead of replaying secrets', function (string $option): void {
-    // Red-team finding: replayable=0 used to mean "replayable" and replayed the first secret.
+    // replayable=0 used to mean "replayable" and replayed the first secret.
     $middleware = makeIdempotencyMiddleware($this->store, new FakeCredentialBucketResolver('tenant:1'));
     $runs = 0;
 

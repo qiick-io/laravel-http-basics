@@ -40,7 +40,7 @@ return new class extends Migration
             // Versions the bucket scheme (the anonymous HMAC components).
             $table->unsignedSmallInteger('bucket_version')->default(1);
             $table->uuid('credential_public_id')->nullable()->index();
-            // string(64), not the char(64) of the standards review: PostgreSQL CHAR
+            // string(64), not char(64): PostgreSQL CHAR
             // right-pads shorter values, so equality on them breaks. Same for the
             // fingerprint and the lease below.
             $table->string('key_hash', 64);

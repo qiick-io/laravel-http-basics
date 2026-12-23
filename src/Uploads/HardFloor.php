@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\Uploads;
 /**
  * @api Always-blocked filename suffixes (every suffix is checked, not only the last).
  *
- * Seeded from externa's hard floor plus the adversarial review gaps. Mangled
+ * Seeded from externa's hard floor plus the suffixes it missed. Mangled
  * tokens (`php%00`, `php;`, `php::$DATA`) match by their leading `[a-z0-9]+` run.
  * Takes the whole client name, not a basename: a separator or NUL only adds
  * suffixes, so it can make a name stricter, never looser.
