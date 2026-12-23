@@ -9,10 +9,11 @@
 # qiick/laravel-http-basics
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/qiick-io/laravel-http-basics/badge)](https://scorecard.dev/viewer/?uri=github.com/qiick-io/laravel-http-basics)
+[![Packagist](https://img.shields.io/packagist/v/qiick/laravel-http-basics?include_prereleases)](https://packagist.org/packages/qiick/laravel-http-basics)
 
 PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Actions and JavaScript/TypeScript.
 
-> **The betas are for product integration and testing.**
+> **The 1.0 release candidates are for product integration and testing.**
 
 Shared HTTP runtime for qiick Laravel products: X-Request-Id, Accept-Language / Content-Language, security headers, and Idempotency-Key.
 
@@ -28,8 +29,8 @@ Part of the qiick fleet.
 
 ## Status
 
-The first release candidate freezes the public API and database schema. Follow the
-installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADING.md).
+The first release candidate freezes the public API and database schema. Follow
+[UPGRADING.md](./UPGRADING.md).
 
 ## Requirements
 
@@ -42,7 +43,7 @@ installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADIN
 ## Install the release candidate
 
 ```bash
-composer require qiick/laravel-http-basics:1.0.0-rc.4
+composer require qiick/laravel-http-basics:^1.0@rc
 php artisan vendor:publish --tag=http-basics-config
 ```
 
