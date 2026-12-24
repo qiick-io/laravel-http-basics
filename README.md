@@ -361,10 +361,10 @@ overwrite the replacement. Both stores require a shared cache for locks across
 workers.
 
 **4xx responses are stored and replayed too**, except 429. This includes a 403 or 422
-that the handler throws. A retry with the same key
-gets the same 403 or 422 until the record expires, 24 hours by default, even after
-access was granted or the data it was checked against changed. Clients must send a new
-key once the cause is fixed. Routes marked `replayable=false` release the key instead.
+that the handler throws. A retry with the same key gets the same response until the
+record expires, 24 hours by default, even after access was granted or the data it was
+checked against changed. Clients must send a new key once the cause is fixed. Routes
+marked `replayable=false` release the key instead.
 
 **Handlers must be atomic.** Exceptions, 429, 5xx and other unstorable
 responses outside 2xx/3xx release the claim. A retry can safely run the handler
@@ -408,8 +408,8 @@ case-insensitively. The default is `POST` and `PATCH`. The middleware lets every
 method through without looking at the key, even on a route that requires one, so add
 `PUT` or `DELETE` to the list before using it on such a route.
 
-A keyed path over 2,048 characters receives HTTP 414 before the middleware claims a key. With `idempotency.require_json = false`, retries
-must keep the same body bytes when available and preserve the order of parsed
+A keyed path over 2,048 characters receives HTTP 414 before the middleware claims a
+key. With `idempotency.require_json = false`, retries must keep the same body bytes when available and preserve the order of parsed
 fields and files. For parsed multipart POST requests, the fingerprint
 incorporates uploaded file names, MIME types and content digests and ignores
 the transport boundary.
