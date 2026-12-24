@@ -150,7 +150,7 @@ jobs:
       - name: Every shard passed
         run: test "${{ needs.mutation-shards.result }}" = "success"
 
-  # DatabaseIdempotencyStore on the four engines (checklist item 6 / M8).
+  # DatabaseIdempotencyStore and DeadlockRetryingDatabaseStore on the four engines (checklist item 6 / M8).
   database-store-sqlite:
     name: DB store (sqlite)
     needs: package-matrix
@@ -186,7 +186,7 @@ jobs:
         env:
           DB_CONNECTION: sqlite
           DB_DATABASE: ':memory:'
-        run: vendor/bin/pest --filter='DatabaseIdempotency|ForeignKeyIndexTest|PreFreezeSchemaTest|HttpBasicsExporterTest'
+        run: vendor/bin/pest --filter='DatabaseIdempotency|DeadlockRetryingDatabaseStore|ForeignKeyIndexTest|PreFreezeSchemaTest|HttpBasicsExporterTest'
 
       # Keep the required erasure proof on every PR, including docs-only PRs.
       - run: node tests/Erasure/run.mjs
@@ -247,7 +247,7 @@ jobs:
           DB_PORT: ${{ matrix.database.port }}
           DB_USERNAME: ${{ matrix.database.username }}
           DB_PASSWORD: ${{ matrix.database.password }}
-        run: vendor/bin/pest --filter='DatabaseIdempotency|ForeignKeyIndexTest|PreFreezeSchemaTest|HttpBasicsExporterTest'
+        run: vendor/bin/pest --filter='DatabaseIdempotency|DeadlockRetryingDatabaseStore|ForeignKeyIndexTest|PreFreezeSchemaTest|HttpBasicsExporterTest'
 
       - name: Pest (erasure on the server database)
         if: *run-server-database
