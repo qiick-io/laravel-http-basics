@@ -66,6 +66,8 @@ it('rejects mistyped upload config at boot and names the key', function (string 
     'context entry' => ['http-basics.uploads.contexts.files', 'not-a-policy'],
     'invalid maximum' => ['http-basics.uploads.contexts.files.max_bytes', 'unlimited'],
     'overflowing limit' => ['http-basics.uploads.contexts.files.max_bytes', (string) PHP_INT_MAX.'0'],
+    'negative maximum' => ['http-basics.uploads.contexts.files.max_bytes', -1],
+    'negative maximum string' => ['http-basics.uploads.contexts.files.max_bytes', '-1'],
     'fractional ratio' => ['http-basics.uploads.contexts.files.max_uncompressed_ratio', 5.5],
     'archive maximum' => ['http-basics.uploads.contexts.files.max_uncompressed_bytes', false],
     'extension allowlist' => ['http-basics.uploads.contexts.files.allowed_extensions', ['png' => true]],

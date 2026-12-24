@@ -194,7 +194,7 @@ application code. The package reads no environment variables for security header
 
 | Config key under `http-basics` | Default | Meaning |
 | --- | --- | --- |
-| `security.x_frame_options` | `DENY` | Default `X-Frame-Options` header for web responses. |
+| `security.x_frame_options` | `DENY` | Default `X-Frame-Options` header for web responses: `DENY` or `SAMEORIGIN`. |
 | `security.referrer_policy` | `strict-origin-when-cross-origin` | Default `Referrer-Policy` header. |
 | `security.permissions_policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | Default `Permissions-Policy` header. A header already set on the response takes precedence. |
 | `security.csp.mode` | `enforce` | `enforce` / `report-only` / `both`. |
