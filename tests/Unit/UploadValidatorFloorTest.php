@@ -640,6 +640,41 @@ it('refuses a ZIP64 record under the 56-byte minimum', function (): void {
     ))->toBeFalse();
 });
 
+it('follows the ZIP64 record when only one field of the end record is maxed', function (string $realField): void {
+    $bytes = craftedZipBytes([['name' => 'a.txt', 'data' => 'hello']], ['isZip64' => true]);
+    $directoryOffset = (int) strpos($bytes, "PK\x01\x02");
+    $directoryBytes = (int) strpos($bytes, "PK\x06\x06") - $directoryOffset;
+    $endRecordAt = strlen($bytes) - 22;
+    $patched = $realField === 'size'
+        ? substr_replace($bytes, pack('V', $directoryBytes), $endRecordAt + 12, 4)
+        : substr_replace($bytes, pack('V', $directoryOffset), $endRecordAt + 16, 4);
+
+    expect(zipLayoutCovers($patched, $bytes))->toBeTrue();
+})->with(['size', 'offset']);
+
+it('refuses a directory entry without its signature', function (): void {
+    $bytes = craftedZipBytes([['name' => 'a.txt', 'data' => 'hello']]);
+
+    expect(zipLayoutCovers(str_replace("PK\x01\x02", 'PKxx', $bytes), $bytes))->toBeFalse();
+});
+
+it('reads only the descriptor bit of the local flags', function (): void {
+    $bytes = craftedZipBytes([['name' => 'a.txt', 'data' => 'hello']]);
+
+    // Bit 0 marks an encrypted entry, which has no data descriptor for that reason.
+    expect(zipLayoutCovers(substr_replace($bytes, "\x01", 6, 1), $bytes))->toBeTrue();
+});
+
+it('counts the comment of a directory entry', function (): void {
+    $path = floorZip(['a.txt' => 'hello', 'b.txt' => 'world']);
+    $archive = new ZipArchive;
+    $archive->open($path);
+    $archive->setCommentName('a.txt', 'first entry');
+    $archive->close();
+
+    expect(zipLayoutCovers((string) file_get_contents($path)))->toBeTrue();
+});
+
 it('refuses ZIP64 end records that do not chain', function (string $signature, string $replacement): void {
     $bytes = craftedZipBytes([['name' => 'a.txt', 'data' => 'hello']], ['isZip64' => true]);
 

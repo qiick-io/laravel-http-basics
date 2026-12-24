@@ -20,9 +20,11 @@ function runGate(context, environment = {}) {
     writeFileSync(join(root, 'src/Console/DeployCheckCommand.php'), '<?php');
     writeFileSync(join(root, 'src/Contracts/StoreContract.php'), '<?php');
     copyFileSync(new URL('../../scripts/mutate-per-class.sh', import.meta.url), join(root, 'scripts/mutate-per-class.sh'));
+    copyFileSync(new URL('../../scripts/pest-mutate.sh', import.meta.url), join(root, 'scripts/pest-mutate.sh'));
     writeFileSync(join(root, 'vendor/bin/pest'), [
         '#!/usr/bin/env bash',
         'case "$*" in',
+        '  --compact*) exit "${FAKE_BASELINE_EXIT_CODE:-0}" ;;',
         '  *--path=src/Console/DeployCheckCommand.php*) printf "Score: %s%%\\n" "${FAKE_SCORE:-98.00}"; exit "${FAKE_EXIT_CODE:-0}" ;;',
         '  *--path=src/Contracts/StoreContract.php*) printf "No mutations created.\\n" ;;',
         '  *) exit 2 ;;',
@@ -32,7 +34,7 @@ function runGate(context, environment = {}) {
     return spawnSync('bash', ['scripts/mutate-per-class.sh'], {
         cwd: root,
         encoding: 'utf8',
-        env: { ...process.env, MUTATE_SCOPE: 'all', MUTATE_SHARD: '1', MUTATE_SHARDS: '1', ...environment },
+        env: { ...process.env, PEST_BINARY: 'vendor/bin/pest', MUTATE_SCOPE: 'all', MUTATE_SHARD: '1', MUTATE_SHARDS: '1', ...environment },
     });
 }
 
@@ -55,4 +57,12 @@ test('limits a PR run to changed files and propagates a failing score', (context
     assert.equal(result.status, 1);
     assert.match(result.stdout, /src\/Console\/DeployCheckCommand\.php \| 94\.00%/);
     assert.doesNotMatch(result.stdout, /StoreContract/);
+});
+
+test('runs no mutation when a test fails without one', (context) => {
+    const result = runGate(context, { FAKE_BASELINE_EXIT_CODE: '1' });
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /A test fails in every mutant process/);
+    assert.doesNotMatch(result.stdout, /Score/);
 });

@@ -12,6 +12,7 @@ use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\ServiceProvider;
+use Qiick\HttpBasics\Contracts\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Contracts\DefaultLocaleResolverContract;
 use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
@@ -27,6 +28,7 @@ use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
 use Qiick\HttpBasics\Idempotency\AnonymousBucketResolver;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
+use Qiick\HttpBasics\Idempotency\Fingerprinter;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
@@ -38,7 +40,10 @@ use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\RequestId\RequestIdPropagator;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\Security\CspModeEnum;
+use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
+use Qiick\HttpBasics\Uploads\FileNameSanitizer;
+use Qiick\HttpBasics\Uploads\HardFloor;
 use Qiick\HttpBasics\Uploads\ScanResultEnum;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 
@@ -513,3 +518,14 @@ it('refuses a cache store that is not an Illuminate repository', function (): vo
     expect(fn () => app(IdempotencyStoreContract::class))
         ->toThrow(InvalidArgumentException::class, 'The idempotency cache store must be an Illuminate cache repository.');
 });
+
+it('shares one instance of each stateless service', function (string $service): void {
+    expect(app($service))->toBe(app($service));
+})->with([
+    SecurityHeaderBuilder::class,
+    HardFloor::class,
+    FileNameSanitizer::class,
+    UploadValidator::class,
+    AllowedOriginsResolverContract::class,
+    Fingerprinter::class,
+]);
