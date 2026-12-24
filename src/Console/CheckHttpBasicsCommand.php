@@ -4,15 +4,22 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Console;
 
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\NullStore;
 use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Contracts\Cache\Store;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Routing\Route;
+use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Qiick\HttpBasics\Config\PackageConfig;
 use Qiick\HttpBasics\Config\PackageConfigValidator;
 use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
+use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
 use Qiick\HttpBasics\Idempotency\NullCredentialBucketResolver;
 use Qiick\HttpBasics\Services\IdempotencySchemaService;
@@ -30,7 +37,7 @@ final class CheckHttpBasicsCommand extends Command
     protected $description = 'Check HTTP Basics configuration and idempotency stores';
 
     /** Reads the configured stores without creating an idempotency record. */
-    public function handle(PackageConfigValidator $validator, PackageConfig $settings, CacheFactory $cacheFactory, IdempotencySchemaService $schema): int
+    public function handle(PackageConfigValidator $validator, PackageConfig $settings, CacheFactory $cacheFactory, IdempotencySchemaService $schema, Router $router): int
     {
         $problems = [];
 
@@ -39,6 +46,7 @@ final class CheckHttpBasicsCommand extends Command
         }
 
         $this->warnIfBucketUnavailable($settings);
+        $this->warnAboutIgnoredMethods($settings, $router);
 
         foreach ($validator->problems() as $problem) {
             $problems[] = $problem->getMessage();
@@ -82,6 +90,53 @@ final class CheckHttpBasicsCommand extends Command
         }
     }
 
+    /** The middleware lets every method outside `idempotency.methods` through, even when the route requires a key. */
+    private function warnAboutIgnoredMethods(PackageConfig $settings, Router $router): void
+    {
+        try {
+            $handledMethods = $settings->idempotencyMethods();
+        } catch (\InvalidArgumentException) {
+            // The validator already reported the list.
+            return;
+        }
+
+        // The HTTP kernel gives the router its middleware groups and aliases.
+        $this->getLaravel()->make(HttpKernel::class);
+
+        $ignoredRoutes = [];
+
+        foreach ($router->getRoutes()->getRoutes() as $route) {
+            // Safe methods never need a key, so a route group may cover them on purpose.
+            $ignoredMethods = array_diff($route->methods(), $handledMethods, ['GET', 'HEAD', 'OPTIONS']);
+
+            if ($ignoredMethods !== [] && $this->hasIdempotencyMiddleware($router, $route)) {
+                $ignoredRoutes[] = implode('|', $ignoredMethods).' '.$route->uri();
+            }
+        }
+
+        if ($ignoredRoutes !== []) {
+            $this->warn(OutputFormatter::escape('The idempotency middleware does nothing on these routes, because http-basics.idempotency.methods does not list their method: '.implode(', ', $ignoredRoutes).'.'));
+        }
+    }
+
+    private function hasIdempotencyMiddleware(Router $router, Route $route): bool
+    {
+        try {
+            $middlewareNames = $router->gatherRouteMiddleware($route);
+        } catch (Throwable) {
+            // A route whose controller cannot be loaded is not this command's to report.
+            return false;
+        }
+
+        foreach ($middlewareNames as $middlewareName) {
+            if (is_string($middlewareName) && explode(':', $middlewareName, 2)[0] === HandleIdempotencyMiddleware::class) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function cacheProblem(PackageConfig $settings, CacheFactory $cacheFactory): ?string
     {
         try {
@@ -100,6 +155,8 @@ final class CheckHttpBasicsCommand extends Command
                 return "{$resource} must be an Illuminate cache repository with atomic locks.";
             }
 
+            $this->warnIfCacheNotShared($cache->getStore(), $resource);
+
             // Both idempotency adapters use cache, including for locks and seals.
             $cache->get('http-basics:check:'.Str::uuid());
         } catch (Throwable) {
@@ -107,6 +164,20 @@ final class CheckHttpBasicsCommand extends Command
         }
 
         return null;
+    }
+
+    /** Both stores accept reads and locks, so only their class shows that nothing outlives the process. */
+    private function warnIfCacheNotShared(Store $store, string $resource): void
+    {
+        $isUnshared = $store instanceof NullStore
+            // Tests run in one process, where the array store works.
+            || ($store instanceof ArrayStore && ! $this->getLaravel()->environment('testing'));
+
+        if ($isUnshared) {
+            $driver = $store instanceof NullStore ? 'null' : 'array';
+
+            $this->warn(OutputFormatter::escape("{$resource} uses the {$driver} driver, which shares no locks or records between requests. Keyed requests can run twice or answer 503. Use a shared store such as redis or database."));
+        }
     }
 
     /** @return list<string> */

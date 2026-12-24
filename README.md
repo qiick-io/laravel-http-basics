@@ -64,6 +64,10 @@ idempotency stores and exits with status 1 when a check fails.
 It warns when the default credential bucket resolver is still in use and
 anonymous idempotency is disabled. Installations without keyed routes can
 ignore this warning. The warning itself leaves the check successful.
+It also warns when idempotency uses the `array` or `null` cache driver, which share
+nothing between requests, and lists routes where the idempotency middleware does
+nothing because `idempotency.methods` leaves out their method. These warnings leave
+the check successful too.
 
 ### Fleet error shape (landed)
 

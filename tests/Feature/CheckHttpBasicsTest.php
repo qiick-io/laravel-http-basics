@@ -7,18 +7,22 @@ use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository as CacheRepositoryContract;
 use Illuminate\Contracts\Cache\Store;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Schema\Builder as SchemaBuilder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
+use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Services\IdempotencySchemaService;
 use Qiick\HttpBasics\Testing\FakeCredentialBucketResolver;
 use Qiick\HttpBasics\Tests\Support\FaultyCacheRepository;
+use Qiick\HttpBasics\Tests\Support\UnresolvableController;
 
 it('reports a healthy cache-backed configuration', function (): void {
     config(['cache.default' => 'array']);
@@ -143,6 +147,62 @@ it('still fails boot when the CLI arguments do not select a valid check invocati
 })->with([
     'check name is an option value' => [['--env', 'http-basics:check', 'list']],
     'unknown option prevents command selection' => [['--unknown', 'http-basics:check']],
+]);
+
+it('warns when the idempotency cache shares nothing between requests', function (string $driver, string $environment): void {
+    $this->app->detectEnvironment(static fn (): string => $environment);
+    config(['cache.stores.unshared' => ['driver' => $driver], 'http-basics.idempotency.cache_store' => 'unshared']);
+
+    $this->artisan('http-basics:check')
+        ->expectsOutput("http-basics.idempotency.cache_store (unshared) uses the {$driver} driver, which shares no locks or records between requests. Keyed requests can run twice or answer 503. Use a shared store such as redis or database.")
+        ->assertSuccessful();
+})->with([
+    'array in production' => ['array', 'production'],
+    'null in production' => ['null', 'production'],
+    'null in tests' => ['null', 'testing'],
+]);
+
+it('does not warn about a shared cache store, or about the array store in tests', function (string $driver, string $environment): void {
+    $this->app->detectEnvironment(static fn (): string => $environment);
+    config([
+        'cache.stores.shared' => ['driver' => $driver, 'path' => sys_get_temp_dir()],
+        'http-basics.idempotency.cache_store' => 'shared',
+    ]);
+
+    $this->artisan('http-basics:check')
+        ->doesntExpectOutputToContain('shares no locks')
+        ->assertSuccessful();
+})->with([
+    'file in production' => ['file', 'production'],
+    'array in tests' => ['array', 'testing'],
+]);
+
+it('lists routes whose method the idempotency middleware ignores', function (): void {
+    // As in an app, the alias reaches the router only when something resolves the HTTP kernel.
+    $this->app->resolving(HttpKernel::class, static fn () => Route::aliasMiddleware('idempotent', HandleIdempotencyMiddleware::class));
+    Route::middlewareGroup('writes', ['idempotent:optional']);
+    $action = static fn (): string => 'done';
+    Route::delete('/unresolvable', [UnresolvableController::class, 'destroy'])->middleware(HandleIdempotencyMiddleware::class);
+    Route::put('/plain', $action);
+    Route::match(['GET', 'POST', 'PUT'], '/direct', $action)->middleware(HandleIdempotencyMiddleware::class.':replayable=false');
+    Route::delete('/grouped', $action)->middleware('writes');
+    Route::match(['GET', 'OPTIONS', 'PATCH'], '/handled', $action)->middleware(HandleIdempotencyMiddleware::class);
+
+    $this->artisan('http-basics:check')
+        ->expectsOutput('The idempotency middleware does nothing on these routes, because http-basics.idempotency.methods does not list their method: PUT direct, DELETE grouped.')
+        ->assertSuccessful();
+});
+
+it('reports no ignored routes when every method is handled or the list is invalid', function (mixed $methods, int $exitCode): void {
+    config(['http-basics.idempotency.methods' => $methods]);
+    Route::put('/direct', static fn (): string => 'done')->middleware(HandleIdempotencyMiddleware::class);
+
+    $this->artisan('http-basics:check')
+        ->doesntExpectOutputToContain('does nothing on these routes')
+        ->assertExitCode($exitCode);
+})->with([
+    'PUT is handled' => [['POST', 'put'], 0],
+    'invalid list' => [[], 1],
 ]);
 
 it('identifies a configured cache store that resolves but cannot be read', function (): void {
