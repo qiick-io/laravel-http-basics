@@ -103,19 +103,18 @@ final class ConfigUploadPolicyResolver implements UploadPolicyResolverContract
     /** Integer strings are useful for application config backed by infrastructure limits. */
     private function limit(mixed $value, string $key): ?int
     {
-        if ($value === null || is_int($value)) {
-            return $value;
+        if ($value === null) {
+            return null;
         }
 
-        if (is_string($value)) {
-            $integer = filter_var($value, FILTER_VALIDATE_INT);
+        $integer = is_string($value) ? filter_var($value, FILTER_VALIDATE_INT) : $value;
 
-            if ($integer !== false) {
-                return $integer;
-            }
+        // A negative limit would refuse every file.
+        if (! is_int($integer) || $integer < 0) {
+            throw new InvalidArgumentException("{$key} must be a non-negative integer, an integer string, or null.");
         }
 
-        throw new InvalidArgumentException("{$key} must be an integer, an integer string, or null.");
+        return $integer;
     }
 
     /** @param  array<mixed, mixed>  $config */
