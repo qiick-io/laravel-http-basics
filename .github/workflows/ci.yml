@@ -81,11 +81,16 @@ jobs:
 
   # The package matrix chooses the changed source files on a PR. Full runs
   # measure every source file, including the deploy and erasure paths.
+  # PackageConfigValidator alone takes 31 to 42 minutes: the provider boot runs
+  # it, so each of its ~300 mutants runs the whole suite. More shards cannot go
+  # below that one file, and with 45 minutes its shard was cancelled. 60 leaves
+  # headroom for runner variance; the next heaviest files (provider, config)
+  # take about 15 minutes and already sit on other shards.
   mutation-shards:
-    name: Mutation (shard ${{ matrix.shard }}/16)
+    name: Mutation (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: package-matrix
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -122,7 +127,7 @@ jobs:
         if: needs.package-matrix.outputs.mutate-scope == 'all' || needs.package-matrix.outputs.mutate-classes != '[]'
         env:
           MUTATE_SHARD: ${{ matrix.shard }}
-          MUTATE_SHARDS: 16
+          MUTATE_SHARDS: ${{ strategy.job-total }}
           MUTATE_SCOPE: ${{ needs.package-matrix.outputs.mutate-scope }}
           MUTATE_CLASSES: ${{ needs.package-matrix.outputs.mutate-classes }}
         run: |
