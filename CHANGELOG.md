@@ -8,6 +8,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2026-12-24
+
+### Added
+
+- **`http-basics:check` warnings.** The command warns when idempotency uses the `array` driver (outside tests) or the `null` cache driver. They share no locks or records between requests, so a keyed request could run twice or answer 503 while the check reported ready. It also lists the routes where `HandleIdempotencyMiddleware` does nothing because `idempotency.methods` leaves out their method, such as PUT. The exit code does not change.
+- **`deadlock-retrying-database` cache driver.** Parallel requests to throttled endpoints could answer 500 when a rate limit window expired, because Laravel's `database` cache store deadlocks on MySQL and reports a locked database on SQLite. The opt-in driver sends the refused write again. A write that keeps failing still throws, so no request passes a limit because its store is busy.
+
+### Changed
+
+- README and install docs describe the 1.0 release candidates and install with `qiick/laravel-http-basics:^1.0@rc` until `1.0.0`. The Packagist badge includes prereleases.
+- `conventions.adopted` drops F38 until `SECURITY.md` records the 2028-03-17 support date at the 1.0.0 tag. F43 stays unlisted until the full Contributor Covenant text and the OpenSSF Best Practices badge are done.
+- **Config validation.** Boot and `http-basics:check` now refuse values that used to do nothing or switch a protection off without a hint: `security.x_frame_options` other than `DENY` or `SAMEORIGIN`, `api_routes` that is not a non-empty list of strings, negative limits in `uploads.contexts`, and `request_id.outbound.allowed_hosts` entries that can never match, such as `*.example.com` or `http://api.example.com`.
+- **Erasure.** `HttpBasicsEraser` commits every 250 records instead of locking all records of a subject in one transaction. A run that fails or times out keeps the finished batches, and the next call continues with the rest. It also reads the cache in groups instead of once per record. In a local PostgreSQL test with 100,000 records, the longest transaction took 0.2 seconds.
+- **Contributing:** a pull request now records its changes in its own file in `changelog.d/` instead of `CHANGELOG.md`. The release pull request folds the files into the new version section. CI fails when a pull request adds lines under `[Unreleased]`.
+
+### Fixed
+
+- **Idempotency on PostgreSQL.** A stored text response with a NUL byte was cut at that byte, so a retry got a shorter body without an error. The database store now writes such a body as base64 (`body_encoding = 'base64'`) on every engine. No migration is needed. Earlier release candidates answer `idempotency_not_replayable` for these rows.
+- **Idempotency fingerprint.** Reordering JSON object keys or query parameters that PHP compares as equal numbers, such as `10` and `1e1`, no longer answers `422 idempotency_payload_mismatch` on a retry.
+- **README.** The `shouldRenderJsonWhen` recipe now includes `api`, so `GET /api` no longer answers an HTML 404. The README also says that 4xx responses are replayed, that `php artisan down --render` pages carry no package headers, that the idempotency middleware ignores methods outside `idempotency.methods`, and that a published migration does not run twice.
+
+### Security
+
+- **Request ID.** Trusted proxy entries too wide to name a proxy no longer bypass `request_id.trust_wildcard_proxies`: `REMOTE_ADDR`, and ranges shorter than `/8` for IPv4 or `/16` for IPv6, such as `0.0.0.0/0` or `0.0.0.0/1` with `128.0.0.0/1`. They match every client, or can together, so a client could choose its own `X-Request-Id`. Other proxies in the same list stay trusted, and so do local IPv6 ranges (`fc00::/7`, `fe80::/10`).
+
+### Upgrade notes
+
+- If the app trusts proxies with `REMOTE_ADDR` or such a range and must keep the inbound `X-Request-Id`, set `http-basics.request_id.trust_wildcard_proxies` to `true`, or list the real proxy addresses.
+- The fingerprint changes for JSON objects and query strings with numeric names, such as `{"9": 1, "10": 2}`. A retry of such a request that was first sent before the upgrade answers `422 idempotency_payload_mismatch` until its record expires (24 hours by default). It is never run twice.
+- Run `php artisan http-basics:check` before deploying. It names each value to correct. For `HTTP_BASICS_OUTBOUND_HOSTS`, list each host by name.
+- After a failed erasure, some records of the subject may already be erased. Call `erase()` again until it returns. The report and `SubjectErasedEvent` of the last run count only the records that were left.
+- If the app copied the `shouldRenderJsonWhen` recipe, add `'api'` to its list.
+- Apps that cache in their database: set the driver of that store in `config/cache.php` to `deadlock-retrying-database`. No migration is required.
+
 ## [1.0.0-rc.4] - 2026-12-22
 
 ### Fixed
@@ -523,7 +557,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.4...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.5...HEAD
+[1.0.0-rc.5]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.1...v1.0.0-rc.2

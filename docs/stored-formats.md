@@ -42,9 +42,11 @@ The prefix prevents a match with non-JSON requests fingerprinted by earlier beta
 ## Database row and body
 
 The database store writes `schema_version = 1` and `body_encoding = 'utf-8'`. A
-live row with any other version or encoding answers `idempotency_not_replayable`
-before its payload is read or its lease can be taken over. The cache store enforces
-the replay record's payload version separately.
+body that contains a NUL byte is written as base64 with `body_encoding = 'base64'`,
+because PostgreSQL text columns cannot hold that byte. A live row with any other
+version or encoding answers `idempotency_not_replayable` before its payload is read
+or its lease can be taken over. The cache store enforces the replay record's payload
+version separately.
 
 ## Rolling out a format change
 

@@ -373,6 +373,53 @@ it('refuses idempotency config that cannot work, at boot', function (array $conf
     'problem type URI with a malformed percent escape' => [['http-basics.errors.problem_type_base_uri' => 'https://errors.test/%ZZ'], 'http-basics.errors.problem_type_base_uri must be an absolute https URI'],
 ]);
 
+it('refuses values that would silently switch a protection off', function (string $key, mixed $value, string $message): void {
+    config([$key => $value]);
+
+    expect(bootProvider(...))->toThrow(InvalidArgumentException::class, $message);
+})->with([
+    'frame options browsers ignore' => ['http-basics.security.x_frame_options', 'ALLOWALL', 'http-basics.security.x_frame_options must be DENY or SAMEORIGIN.'],
+    'API routes as a string' => ['http-basics.api_routes', '*', 'http-basics.api_routes must be a non-empty list of path patterns.'],
+    'no API routes' => ['http-basics.api_routes', [], 'http-basics.api_routes must be a non-empty list of path patterns.'],
+    'blank API route' => ['http-basics.api_routes', ['api/*', ''], 'http-basics.api_routes must be a non-empty list of path patterns.'],
+    'API route of another type' => ['http-basics.api_routes', ['api/*', 5], 'http-basics.api_routes must be a non-empty list of path patterns.'],
+]);
+
+it('refuses outbound hosts that can never match', function (mixed $allowedHosts): void {
+    config(['http-basics.request_id.outbound.allowed_hosts' => $allowedHosts]);
+
+    expect(bootProvider(...))->toThrow(InvalidArgumentException::class, 'http-basics.request_id.outbound.allowed_hosts must be a list of host or host:port entries');
+})->with([
+    'not a list' => ['api.test'],
+    'entry of another type' => [['api.test', 5]],
+    'partial wildcard' => [['api.test', '*.example.com']],
+    'padded wildcard' => [[' *']],
+    'scheme' => [['http://api.test']],
+    'path' => [['api.test/v1']],
+    'port zero' => [['api.test:0']],
+    'port out of range' => [['api.test:65536']],
+    'port of a bracketed address out of range' => [['[::1]:65536']],
+    'port without a number' => [['api.test:https']],
+    'brackets around a name' => [['[api.test]']],
+    'text around a host' => [["api.test\nother.test"]],
+]);
+
+it('accepts every outbound host form the propagator matches, and other harmless values', function (string $key, mixed $value): void {
+    config([$key => $value]);
+
+    expect(bootProvider(...))->not->toThrow(InvalidArgumentException::class);
+})->with([
+    'all hosts' => ['http-basics.request_id.outbound.allowed_hosts', ['*']],
+    'hosts and ports' => ['http-basics.request_id.outbound.allowed_hosts', ['api.test', ' API.test:1 ', 'my_service:65535', '127.0.0.1:8080']],
+    'IPv6 forms' => ['http-basics.request_id.outbound.allowed_hosts', ['::1', '[::1]', '[2001:db8::1]:443']],
+    'blank host' => ['http-basics.request_id.outbound.allowed_hosts', ['']],
+    'null hosts' => ['http-basics.request_id.outbound.allowed_hosts', null],
+    'lower-case frame options' => ['http-basics.security.x_frame_options', 'sameorigin'],
+    'blank frame options' => ['http-basics.security.x_frame_options', ''],
+    'null API routes' => ['http-basics.api_routes', null],
+    'API routes with other keys' => ['http-basics.api_routes', [2 => 'v1/*']],
+]);
+
 it('accepts documentation URIs that are padded, blank, or uppercase https', function (mixed $documentationUrl): void {
     config(['http-basics.idempotency.documentation_url' => $documentationUrl]);
 

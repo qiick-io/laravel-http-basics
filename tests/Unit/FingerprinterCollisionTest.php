@@ -6,7 +6,7 @@ use Illuminate\Http\Request;
 use Qiick\HttpBasics\Idempotency\Fingerprinter;
 
 /**
- * Fingerprint collisions the adversarial review required to stay distinct.
+ * Requests that look alike but must keep distinct fingerprints.
  */
 function fingerprintRequest(string $query, string $body = '{}'): string
 {

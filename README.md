@@ -9,10 +9,11 @@
 # qiick/laravel-http-basics
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/qiick-io/laravel-http-basics/badge)](https://scorecard.dev/viewer/?uri=github.com/qiick-io/laravel-http-basics)
+[![Packagist](https://img.shields.io/packagist/v/qiick/laravel-http-basics?include_prereleases)](https://packagist.org/packages/qiick/laravel-http-basics)
 
 PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Actions and JavaScript/TypeScript.
 
-> **The betas are for product integration and testing.**
+> **The 1.0 release candidates are for product integration and testing.**
 
 Shared HTTP runtime for qiick Laravel products: X-Request-Id, Accept-Language / Content-Language, security headers, and Idempotency-Key.
 
@@ -28,8 +29,8 @@ Part of the qiick fleet.
 
 ## Status
 
-The first release candidate freezes the public API and database schema. Follow the
-installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADING.md).
+The first release candidate freezes the public API and database schema. Follow
+[UPGRADING.md](./UPGRADING.md).
 
 ## Requirements
 
@@ -42,7 +43,7 @@ installation and upgrade instructions for each beta in [UPGRADING.md](./UPGRADIN
 ## Install the release candidate
 
 ```bash
-composer require qiick/laravel-http-basics:1.0.0-rc.4
+composer require qiick/laravel-http-basics:^1.0@rc
 php artisan vendor:publish --tag=http-basics-config
 ```
 
@@ -50,7 +51,9 @@ The optional idempotency migration loads with `migrate` only when
 `HTTP_BASICS_IDEMPOTENCY_STORE=database`; `HTTP_BASICS_MIGRATIONS_LOAD=true` or
 `false` overrides that. To own it in the product, run
 `php artisan vendor:publish --tag=http-basics-migrations` and set
-`HTTP_BASICS_MIGRATIONS_LOAD=false`; leaving both on runs the table twice.
+`HTTP_BASICS_MIGRATIONS_LOAD=false`. With both on, the migration still runs once,
+because both copies have the same file name. Rename the published file only after
+setting it to `false`, or the second copy fails on the existing table.
 
 Register request-id, locale and security middleware **globally**. Idempotency is
 per-route after throttle / auth / scope / cost. Products wire
@@ -63,6 +66,10 @@ idempotency stores and exits with status 1 when a check fails.
 It warns when the default credential bucket resolver is still in use and
 anonymous idempotency is disabled. Installations without keyed routes can
 ignore this warning. The warning itself leaves the check successful.
+It also warns when idempotency uses the `array` or `null` cache driver, which share
+nothing between requests, and lists routes where the idempotency middleware does
+nothing because `idempotency.methods` leaves out their method. These warnings leave
+the check successful too.
 
 ### Fleet error shape (landed)
 
@@ -71,7 +78,7 @@ use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\ApiRouteJson;
 
 // shouldRenderJsonWhen — API routes only
-$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
+$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api', 'api/*', 'mcp', 'mcp/*']));
 
 // respond() — add top-level `error` on API route JSON ≥400, never overwrite.
 $exceptions->respond(fn ($response, $exception, $request) => app(ExceptionErrorCodeAugmenter::class)
@@ -105,10 +112,15 @@ $middleware->prepend(AssignRequestIdMiddleware::class);
 app(RequestIdPropagator::class)->applyTo($pending, $url);
 ```
 
+`php artisan down --render=...` is the exception: Laravel sends that pre-rendered page
+before any middleware runs, so it carries no `X-Request-Id`, `Content-Language` or
+security headers. Use `php artisan down` without `--render`, or set the headers in the
+web server.
+
 | Config / env | Default | Meaning |
 | --- | --- | --- |
 | `request_id.accept_from` | `trusted_proxy` | Keep inbound id only from a trusted proxy hop (`any` / `never` also valid). |
-| `request_id.trust_wildcard_proxies` | `false` | When TrustProxies is `*` / `**` (Cloud/Forge/Vapor), still reject client ids unless true. |
+| `request_id.trust_wildcard_proxies` | `false` | When TrustProxies is too wide to name a proxy (`*` / `**` on Cloud/Forge/Vapor, `REMOTE_ADDR`, or a range shorter than `/8` for IPv4 or `/16` for IPv6), still reject client ids unless true. Local IPv6 ranges (`fc00::/7`, `fe80::/10`) stay trusted. |
 | `HTTP_BASICS_OUTBOUND_HOSTS` | empty | Comma-separated `host` or `host:port`; empty = never propagate; `*` = all hosts. |
 | `http-basics.request_id.accept_pattern` | `RequestIdData::PATTERN` | Boot checks compilation and absolute anchors `\A` and `\z`. Keep the alphanumeric requirement in custom patterns. |
 | `http-basics.request_id.hidden_context_keys` | `['http_basics.request_id']` | Hidden Context aliases for product code that reads the bound ID. |
@@ -173,7 +185,7 @@ use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
 
 // bootstrap/app.php — prepend globally so 401/404/405/419/429/503 and
 // maintenance responses carry nosniff / Referrer / Permissions (and web XFO +
-// CSP). API routes stay baseline-only.
+// CSP), except with `php artisan down --render`. API routes stay baseline-only.
 $middleware->prepend(SetSecurityHeadersMiddleware::class);
 ```
 
@@ -182,7 +194,7 @@ application code. The package reads no environment variables for security header
 
 | Config key under `http-basics` | Default | Meaning |
 | --- | --- | --- |
-| `security.x_frame_options` | `DENY` | Default `X-Frame-Options` header for web responses. |
+| `security.x_frame_options` | `DENY` | Default `X-Frame-Options` header for web responses: `DENY` or `SAMEORIGIN`. |
 | `security.referrer_policy` | `strict-origin-when-cross-origin` | Default `Referrer-Policy` header. |
 | `security.permissions_policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | Default `Permissions-Policy` header. A header already set on the response takes precedence. |
 | `security.csp.mode` | `enforce` | `enforce` / `report-only` / `both`. |
@@ -352,6 +364,12 @@ stale claim is taken over between those operations, an old claimant can
 overwrite the replacement. Both stores require a shared cache for locks across
 workers.
 
+**4xx responses are stored and replayed too**, except 429. This includes a 403 or 422
+that the handler throws. A retry with the same key gets the same response until the
+record expires, 24 hours by default, even after access was granted or the data it was
+checked against changed. Clients must send a new key once the cause is fixed. Routes
+marked `replayable=false` release the key instead.
+
 **Handlers must be atomic.** Exceptions, 429, 5xx and other unstorable
 responses outside 2xx/3xx release the claim. A retry can safely run the handler
 again only if a failing handler leaves nothing behind: wrap its writes in one database transaction, make no external call (payment,
@@ -390,9 +408,12 @@ JSON and JSON Merge Patch represent distinct operations. A known limit of
 and a JSON string containing the same digits have the same fingerprint.
 
 `idempotency.methods` accepts a non-empty list of method tokens, compared
-case-insensitively. A keyed path over 2,048 characters receives HTTP 414 before
-the middleware claims a key. With `idempotency.require_json = false`, retries
-must keep the same body bytes when available and preserve the order of parsed
+case-insensitively. The default is `POST` and `PATCH`. The middleware lets every other
+method through without looking at the key, even on a route that requires one, so add
+`PUT` or `DELETE` to the list before using it on such a route.
+
+A keyed path over 2,048 characters receives HTTP 414 before the middleware claims a
+key. With `idempotency.require_json = false`, retries must keep the same body bytes when available and preserve the order of parsed
 fields and files. For parsed multipart POST requests, the fingerprint
 incorporates uploaded file names, MIME types and content digests and ignores
 the transport boundary.
@@ -437,6 +458,12 @@ predicts the counts. Real runs forget matching database fallback seals and dispa
 the caller has a transaction on Laravel's default connection. The user's own row
 belongs to the product.
 
+The database adapter erases 250 records per transaction. If a run fails or a queue job
+times out, the committed batches stay erased and calling `erase()` again finishes the
+rest. The report and event of that second run count only the records that were left.
+Call it outside a transaction for a subject with many records: a transaction of the
+caller keeps every lock until it ends.
+
 Database records with neither a user key nor a credential UUID can contain
 personal data from requests such as sign-up or guest checkout. The database section
 of the erasure report counts only records linked to the subject by user key or
@@ -466,7 +493,7 @@ In an application with Laravel Boost, run `php artisan boost:install` and select
 | --- | --- |
 | Log injection / header smuggling | Charset + single-value `X-Request-Id` (≥1 alphanumeric); provenance in hidden Context only (`generated` / `trusted_proxy` / `client`). |
 | Correlation spoofing | Default inbound `accept_from=trusted_proxy`; outbound host allowlist empty by default (no propagation). |
-| Wildcard TrustProxies (`*` / `**`) | Common on Cloud/Forge/Vapor. Client ids are **not** trusted under `*` unless `trust_wildcard_proxies=true` (default false). |
+| Wildcard TrustProxies (`*` / `**`, `REMOTE_ADDR`, ranges shorter than `/8` or IPv6 `/16`) | Common on Cloud/Forge/Vapor. Client ids are **not** trusted under any of them unless `trust_wildcard_proxies=true` (default false). |
 | Outbound leak | Allowlist decides at send time from the real URI; cross-host/port redirects strip `X-Request-Id`; caller-supplied header wins (no duplicate). |
 | Cross-credential replay | Server-side credential bucket + owner lease; unique `(bucket, key_hash)`; never a request-controlled bucket. |
 | Digest change | `key_hash` and fingerprints name their version and algorithm (`v2:sha256:…`); a form this release cannot read is never replayed nor re-run, and an erased key keeps a tombstone until it expires ([docs/stored-formats.md](docs/stored-formats.md)). |
@@ -567,6 +594,38 @@ deprecated: they are still sent in 1.0 and removed in 1.1 (an announced exceptio
 to the major-only removal rule, see [the public API](docs/public-api.md#wire-formats)).
 `Retry-After` stays. Products that use `ThrottleRequestsWithRedis` keep it until
 they switch; this middleware works with any cache store.
+
+## Database cache store for rate limits (opt-in)
+
+On MySQL, Laravel's `database` cache store deadlocks when parallel requests meet an expired
+rate limit window, and throttled endpoints answer 500. On SQLite the same burst answers
+"database is locked". The `deadlock-retrying-database` driver sends such a write again. It takes
+the same settings and tables as the `database` driver, so in `config/cache.php` only the driver
+changes:
+
+```php
+'database' => [
+    'driver' => 'deadlock-retrying-database',
+    'connection' => env('DB_CACHE_CONNECTION'),
+    'table' => env('DB_CACHE_TABLE', 'cache'),
+    'lock_connection' => env('DB_CACHE_LOCK_CONNECTION'),
+    'lock_table' => env('DB_CACHE_LOCK_TABLE'),
+],
+```
+
+To change only the rate limiter, add a second store with this driver and name it in
+`cache.limiter`.
+
+- The refused write was rolled back, so an attempt is never counted twice.
+- It never fails open. A write that still fails after 20 attempts, or after 5 seconds, throws, and
+  the request is refused.
+- Inside a transaction on the same connection nothing is retried: the deadlock rolled the whole
+  transaction back, and only its owner can start it again.
+- Cache locks and `Cache::touch()` behave as in Laravel's store.
+
+Laravel's limiter checks the limit before it counts, and can reset the count when several requests
+open a window at the same moment. A parallel burst can therefore pass more requests than the limit
+on every cache store. This driver does not change that.
 
 ## CORS (fleet)
 

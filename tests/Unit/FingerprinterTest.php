@@ -151,6 +151,22 @@ it('sorts nested objects and preserves list order', function (): void {
         ->toBe('v2:sha256:'.hash('sha256', "POST\n/items\napplication/x-www-form-urlencoded\n\n{\"a\":true,\"z\":[{\"a\":2,\"b\":1},{\"c\":3}]}\n"));
 });
 
+it('ignores the order of keys that PHP compares as numbers', function (string $firstKey, string $secondKey): void {
+    $fingerprint = static fn (string $query, string $body): string => (new Fingerprinter)->fingerprint(
+        Request::create('/items?'.$query, 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: $body),
+        1024,
+    );
+
+    expect($fingerprint('', "{\"{$firstKey}\":1,\"{$secondKey}\":2}"))
+        ->toBe($fingerprint('', "{\"{$secondKey}\":2,\"{$firstKey}\":1}"))
+        ->and($fingerprint("{$firstKey}=1&{$secondKey}=2", '{}'))
+        ->toBe($fingerprint("{$secondKey}=2&{$firstKey}=1", '{}'));
+})->with([
+    'exponent' => ['10', '1e1'],
+    'fraction' => ['1', '1.0'],
+    'leading zero' => ['7', '07'],
+]);
+
 it('preserves zero fractions in encoded json', function (): void {
     $fingerprinter = new Fingerprinter;
     $request = Request::create('/items', 'POST', [], [], [], [], '{"n":1.0}');

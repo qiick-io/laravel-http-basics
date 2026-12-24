@@ -1,6 +1,6 @@
 ## Qiick Laravel HTTP Basics
 
-Shared request IDs, locale negotiation, security headers, error responses and write-route idempotency. Install with `composer require qiick/laravel-http-basics:1.0.0-beta.2` and publish `http-basics-config`. Run `php artisan http-basics:check` after any required migrations.
+Shared request IDs, locale negotiation, security headers, error responses and write-route idempotency. Install with `composer require qiick/laravel-http-basics:^1.0@rc` and publish `http-basics-config`. Run `php artisan http-basics:check` after any required migrations.
 
 - Register the request ID, locale and security headers middleware globally so they also cover error responses.
 - Apply `Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware` per write route after throttle, authentication, scope and cost checks. Leave anonymous idempotency disabled unless deliberately configured.

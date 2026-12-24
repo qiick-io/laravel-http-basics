@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Laravel;
 
+use Illuminate\Cache\CacheManager;
 use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
@@ -11,6 +12,7 @@ use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
+use Qiick\HttpBasics\Cache\DeadlockRetryingDatabaseStore;
 use Qiick\HttpBasics\Config\PackageConfig;
 use Qiick\HttpBasics\Config\PackageConfigValidator;
 use Qiick\HttpBasics\Console\CheckHttpBasicsCommand;
@@ -80,12 +82,27 @@ final class HttpBasicsServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(__DIR__.'/../../config/http-basics.php', 'http-basics');
 
+        $this->registerCacheDriver();
         $this->registerRequestId();
         $this->registerLocale();
         $this->registerSecurityHeaders();
         $this->registerUploads();
         $this->registerErrors();
         $this->registerIdempotency();
+    }
+
+    /**
+     * The opt-in cache driver behind DeadlockRetryingDatabaseStore. Laravel builds its own
+     * database store first, so every setting of the `database` driver keeps its meaning.
+     */
+    private function registerCacheDriver(): void
+    {
+        $this->callAfterResolving('cache', static function (CacheManager $cacheManager): void {
+            $cacheManager->extend(DeadlockRetryingDatabaseStore::DRIVER, fn (Application $app, array $config): CacheRepository => $cacheManager->repository(
+                DeadlockRetryingDatabaseStore::fromDatabaseStore($cacheManager->build(['driver' => 'database'] + $config)->getStore()),
+                $config,
+            ));
+        });
     }
 
     private function registerRequestId(): void

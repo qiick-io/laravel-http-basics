@@ -81,11 +81,16 @@ jobs:
 
   # The package matrix chooses the changed source files on a PR. Full runs
   # measure every source file, including the deploy and erasure paths.
+  # PackageConfigValidator alone takes 31 to 42 minutes: the provider boot runs
+  # it, so each of its ~300 mutants runs the whole suite. More shards cannot go
+  # below that one file, and with 45 minutes its shard was cancelled. 60 leaves
+  # headroom for runner variance; the next heaviest files (provider, config)
+  # take about 15 minutes and already sit on other shards.
   mutation-shards:
-    name: Mutation (shard ${{ matrix.shard }}/16)
+    name: Mutation (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: package-matrix
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -122,7 +127,7 @@ jobs:
         if: needs.package-matrix.outputs.mutate-scope == 'all' || needs.package-matrix.outputs.mutate-classes != '[]'
         env:
           MUTATE_SHARD: ${{ matrix.shard }}
-          MUTATE_SHARDS: 16
+          MUTATE_SHARDS: ${{ strategy.job-total }}
           MUTATE_SCOPE: ${{ needs.package-matrix.outputs.mutate-scope }}
           MUTATE_CLASSES: ${{ needs.package-matrix.outputs.mutate-classes }}
         run: |
@@ -145,7 +150,7 @@ jobs:
       - name: Every shard passed
         run: test "${{ needs.mutation-shards.result }}" = "success"
 
-  # DatabaseIdempotencyStore on the four engines (checklist item 6 / M8).
+  # DatabaseIdempotencyStore and DeadlockRetryingDatabaseStore on the four engines (checklist item 6 / M8).
   database-store-sqlite:
     name: DB store (sqlite)
     needs: package-matrix
@@ -181,7 +186,7 @@ jobs:
         env:
           DB_CONNECTION: sqlite
           DB_DATABASE: ':memory:'
-        run: vendor/bin/pest --filter='DatabaseIdempotency|ForeignKeyIndexTest|PreFreezeSchemaTest|HttpBasicsExporterTest'
+        run: vendor/bin/pest --filter='DatabaseIdempotency|DeadlockRetryingDatabaseStore|ForeignKeyIndexTest|PreFreezeSchemaTest|HttpBasicsExporterTest'
 
       # Keep the required erasure proof on every PR, including docs-only PRs.
       - run: node tests/Erasure/run.mjs
@@ -242,7 +247,7 @@ jobs:
           DB_PORT: ${{ matrix.database.port }}
           DB_USERNAME: ${{ matrix.database.username }}
           DB_PASSWORD: ${{ matrix.database.password }}
-        run: vendor/bin/pest --filter='DatabaseIdempotency|ForeignKeyIndexTest|PreFreezeSchemaTest|HttpBasicsExporterTest'
+        run: vendor/bin/pest --filter='DatabaseIdempotency|DeadlockRetryingDatabaseStore|ForeignKeyIndexTest|PreFreezeSchemaTest|HttpBasicsExporterTest'
 
       - name: Pest (erasure on the server database)
         if: *run-server-database
@@ -349,7 +354,7 @@ jobs:
 
   app-ui-drift:
     # qiick-io/app-ui@v0.15.0
-    uses: qiick-io/app-ui/.github/workflows/drift-check.yml@7b508f81e9c12b4b1156dc11901090b7703e8b0f # app-ui #360
+    uses: qiick-io/app-ui/.github/workflows/drift-check.yml@94a9bb9d3948f8f07d472854e0a58002745d18cd # app-ui develop after #503
     with:
       standards: true
       registry: false
