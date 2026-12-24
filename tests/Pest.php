@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Qiick\HttpBasics\Tests\Support\PackageTestCase;
 
+require __DIR__.'/mutant-process.php';
+
 require_once __DIR__.'/Support/cache-helpers.php';
 require_once __DIR__.'/Support/idempotency-hrtime-shim.php';
 require_once __DIR__.'/Support/idempotency-helpers.php';

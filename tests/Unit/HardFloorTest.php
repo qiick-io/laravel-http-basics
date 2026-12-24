@@ -45,6 +45,54 @@ const HARD_FLOOR_BLOCKED_MIMES = [
     'application/vnd.microsoft.portable-executable',
 ];
 
+const HARD_FLOOR_ARCHIVE_EXTENSIONS = [
+    'zip', 'zipx', '7z', 'rar', 'tar', 'gz', 'tgz', 'bz2', 'tbz', 'tbz2', 'xz', 'txz',
+    'zst', 'lz', 'lzma', 'z', 'cab', 'cpio', 'arj', 'lzh', 'ace', 'xar', 'dmg', 'pkg',
+    'ear', 'apk', 'aab', 'ipa', 'xpi', 'crx', 'whl', 'nupkg', 'vsix', 'epub',
+    'deb', 'rpm', 'lz4', 'lzo', 'lha', 'wim', 'warc', 'sqsh', 'squashfs',
+    'docx', 'dotx', 'xlsx', 'xltx', 'pptx', 'potx', 'ppsx',
+    'odt', 'ott', 'ods', 'ots', 'odp', 'otp', 'odg',
+];
+
+const HARD_FLOOR_ARCHIVE_MIMES = [
+    'application/zip',
+    'application/x-zip-compressed',
+    'application/x-7z-compressed',
+    'application/x-rar',
+    'application/vnd.rar',
+    'application/x-tar',
+    'application/gzip',
+    'application/x-gzip',
+    'application/x-bzip2',
+    'application/x-xz',
+    'application/zstd',
+    'application/x-lzip',
+    'application/x-lzma',
+    'application/x-compress',
+    'application/vnd.ms-cab-compressed',
+    'application/x-cpio',
+    'application/x-archive',
+    'application/x-xar',
+    'application/x-apple-diskimage',
+    'application/epub+zip',
+    'application/vnd.android.package-archive',
+    'application/vnd.debian.binary-package',
+    'application/x-rpm',
+    'application/x-iso9660-image',
+    'application/x-lzh-compressed',
+    'application/x-lz4',
+    'application/x-lzop',
+    'application/x-arj',
+    'application/x-ms-wim',
+    'application/x-squashfs',
+    'application/warc',
+];
+
+it('keeps the archive catalogues intact', function (): void {
+    expect(HardFloor::archiveExtensions())->toBe(HARD_FLOOR_ARCHIVE_EXTENSIONS)
+        ->and(HardFloor::archiveMimeTypes())->toBe(HARD_FLOOR_ARCHIVE_MIMES);
+});
+
 it('keeps the seeded hard-floor extension catalogue intact', function (): void {
     expect(HardFloor::extensions())->toBe(HARD_FLOOR_EXTENSIONS)
         ->and(HardFloor::svgExtensions())->toBe(HARD_FLOOR_SVG)
