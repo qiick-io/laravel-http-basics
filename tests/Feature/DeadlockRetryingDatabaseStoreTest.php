@@ -123,6 +123,14 @@ it('retries every kind of write', function (string $statementStart, Closure $wri
     'read of an expired key' => ['delete', fn (DeadlockRetryingDatabaseStore $store): mixed => $store->get('expired'), true],
 ]);
 
+it('forgets an expired key under the prefix of the store', function (): void {
+    $store = new DeadlockRetryingDatabaseStore($this->connection, 'cache', 'app:');
+    $store->put('expired', 1, -10);
+    $store->forgetIfExpired('expired');
+
+    expect(DB::table('cache')->count())->toBe(0);
+});
+
 it('recognises the deadlocks of every engine', function (string $state, string $message): void {
     $failures = failCacheStatements($this->connection, 'insert', times: 1, state: $state, message: $message);
 

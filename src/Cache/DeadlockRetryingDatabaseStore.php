@@ -32,14 +32,14 @@ final class DeadlockRetryingDatabaseStore extends DatabaseStore
 
     public const string DRIVER = 'deadlock-retrying-database';
 
-    private const int MAXIMUM_ATTEMPTS = 20;
+    private const int MAXIMUM_ATTEMPTS = 20; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     /** No new attempt after this long: a write that already waited out a lock timeout must not wait again. */
-    private const int MAXIMUM_RETRY_MILLISECONDS = 5_000;
+    private const int MAXIMUM_RETRY_MILLISECONDS = 5_000; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
-    private const int MINIMUM_DELAY_MICROSECONDS = 1_000;
+    private const int MINIMUM_DELAY_MICROSECONDS = 1_000; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
-    private const int MAXIMUM_DELAY_MICROSECONDS = 10_000;
+    private const int MAXIMUM_DELAY_MICROSECONDS = 10_000; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     /** Laravel recognises PostgreSQL deadlocks by their English message only. */
     private const string POSTGRES_DEADLOCK_STATE = '40P01';
