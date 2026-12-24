@@ -25,16 +25,6 @@ use Symfony\Component\HttpFoundation\IpUtils;
  */
 final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
 {
-    /**
-     * First and last address of IPv4, IPv6 and IPv4-mapped IPv6. A range that holds
-     * both ends of a family holds every client of it, however the range is spelled.
-     */
-    private const array ADDRESS_FAMILY_BOUNDS = [
-        ['0.0.0.0', '255.255.255.255'],
-        ['::', 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
-        ['::ffff:0.0.0.0', '::ffff:255.255.255.255'],
-    ];
-
     /** @param  ReflectionClass<object>|null  $proxyReflection  Defaults to the installed Laravel middleware. */
     public function __construct(
         private ConfigRepository $config,
@@ -143,7 +133,9 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
             return true;
         }
 
-        foreach (self::ADDRESS_FAMILY_BOUNDS as [$firstAddress, $lastAddress]) {
+        // A range that holds the first and last IPv4 address holds every IPv4 client, however it
+        // is spelled. The IPv4-mapped pair covers IPv6 ranges, `::/0` included.
+        foreach ([['0.0.0.0', '255.255.255.255'], ['::ffff:0.0.0.0', '::ffff:255.255.255.255']] as [$firstAddress, $lastAddress]) {
             if (IpUtils::checkIp($firstAddress, $trustedIp) && IpUtils::checkIp($lastAddress, $trustedIp)) {
                 return true;
             }
