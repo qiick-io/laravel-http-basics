@@ -51,7 +51,9 @@ The optional idempotency migration loads with `migrate` only when
 `HTTP_BASICS_IDEMPOTENCY_STORE=database`; `HTTP_BASICS_MIGRATIONS_LOAD=true` or
 `false` overrides that. To own it in the product, run
 `php artisan vendor:publish --tag=http-basics-migrations` and set
-`HTTP_BASICS_MIGRATIONS_LOAD=false`; leaving both on runs the table twice.
+`HTTP_BASICS_MIGRATIONS_LOAD=false`. With both on, the migration still runs once,
+because both copies have the same file name. Rename the published file only after
+setting it to `false`, or the second copy fails on the existing table.
 
 Register request-id, locale and security middleware **globally**. Idempotency is
 per-route after throttle / auth / scope / cost. Products wire
@@ -76,7 +78,7 @@ use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\ApiRouteJson;
 
 // shouldRenderJsonWhen — API routes only
-$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
+$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api', 'api/*', 'mcp', 'mcp/*']));
 
 // respond() — add top-level `error` on API route JSON ≥400, never overwrite.
 $exceptions->respond(fn ($response, $exception, $request) => app(ExceptionErrorCodeAugmenter::class)
@@ -109,6 +111,11 @@ $middleware->prepend(AssignRequestIdMiddleware::class);
 // Outbound (only when http-basics.request_id.outbound.allowed_hosts is set)
 app(RequestIdPropagator::class)->applyTo($pending, $url);
 ```
+
+`php artisan down --render=...` is the exception: Laravel sends that pre-rendered page
+before any middleware runs, so it carries no `X-Request-Id`, `Content-Language` or
+security headers. Use `php artisan down` without `--render`, or set the headers in the
+web server.
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
@@ -178,7 +185,7 @@ use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
 
 // bootstrap/app.php — prepend globally so 401/404/405/419/429/503 and
 // maintenance responses carry nosniff / Referrer / Permissions (and web XFO +
-// CSP). API routes stay baseline-only.
+// CSP), except with `php artisan down --render`. API routes stay baseline-only.
 $middleware->prepend(SetSecurityHeadersMiddleware::class);
 ```
 
@@ -357,6 +364,12 @@ stale claim is taken over between those operations, an old claimant can
 overwrite the replacement. Both stores require a shared cache for locks across
 workers.
 
+**4xx responses are stored and replayed too**, except 429. This includes a 403 or 422
+that the handler throws. A retry with the same key gets the same response until the
+record expires, 24 hours by default, even after access was granted or the data it was
+checked against changed. Clients must send a new key once the cause is fixed. Routes
+marked `replayable=false` release the key instead.
+
 **Handlers must be atomic.** Exceptions, 429, 5xx and other unstorable
 responses outside 2xx/3xx release the claim. A retry can safely run the handler
 again only if a failing handler leaves nothing behind: wrap its writes in one database transaction, make no external call (payment,
@@ -395,9 +408,12 @@ JSON and JSON Merge Patch represent distinct operations. A known limit of
 and a JSON string containing the same digits have the same fingerprint.
 
 `idempotency.methods` accepts a non-empty list of method tokens, compared
-case-insensitively. A keyed path over 2,048 characters receives HTTP 414 before
-the middleware claims a key. With `idempotency.require_json = false`, retries
-must keep the same body bytes when available and preserve the order of parsed
+case-insensitively. The default is `POST` and `PATCH`. The middleware lets every other
+method through without looking at the key, even on a route that requires one, so add
+`PUT` or `DELETE` to the list before using it on such a route.
+
+A keyed path over 2,048 characters receives HTTP 414 before the middleware claims a
+key. With `idempotency.require_json = false`, retries must keep the same body bytes when available and preserve the order of parsed
 fields and files. For parsed multipart POST requests, the fingerprint
 incorporates uploaded file names, MIME types and content digests and ignores
 the transport boundary.
@@ -572,6 +588,38 @@ deprecated: they are still sent in 1.0 and removed in 1.1 (an announced exceptio
 to the major-only removal rule, see [the public API](docs/public-api.md#wire-formats)).
 `Retry-After` stays. Products that use `ThrottleRequestsWithRedis` keep it until
 they switch; this middleware works with any cache store.
+
+## Database cache store for rate limits (opt-in)
+
+On MySQL, Laravel's `database` cache store deadlocks when parallel requests meet an expired
+rate limit window, and throttled endpoints answer 500. On SQLite the same burst answers
+"database is locked". The `deadlock-retrying-database` driver sends such a write again. It takes
+the same settings and tables as the `database` driver, so in `config/cache.php` only the driver
+changes:
+
+```php
+'database' => [
+    'driver' => 'deadlock-retrying-database',
+    'connection' => env('DB_CACHE_CONNECTION'),
+    'table' => env('DB_CACHE_TABLE', 'cache'),
+    'lock_connection' => env('DB_CACHE_LOCK_CONNECTION'),
+    'lock_table' => env('DB_CACHE_LOCK_TABLE'),
+],
+```
+
+To change only the rate limiter, add a second store with this driver and name it in
+`cache.limiter`.
+
+- The refused write was rolled back, so an attempt is never counted twice.
+- It never fails open. A write that still fails after 20 attempts, or after 5 seconds, throws, and
+  the request is refused.
+- Inside a transaction on the same connection nothing is retried: the deadlock rolled the whole
+  transaction back, and only its owner can start it again.
+- Cache locks and `Cache::touch()` behave as in Laravel's store.
+
+Laravel's limiter checks the limit before it counts, and can reset the count when several requests
+open a window at the same moment. A parallel burst can therefore pass more requests than the limit
+on every cache store. This driver does not change that.
 
 ## CORS (fleet)
 
