@@ -25,6 +25,8 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
 
     private const string BODY_ENCODING = 'utf-8';
 
+    private const string NUL_SAFE_BODY_ENCODING = 'base64';
+
     private const string LOCK_SUFFIX = ':lock';
 
     private LockProvider $locks;
@@ -234,11 +236,15 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
     ): void {
         $lease = $this->leaseToFinish($claim, 'Cannot complete a claim that is not new.');
 
+        // pdo_pgsql cuts a text parameter at its first NUL byte without an error.
+        $hasNulByte = str_contains($response->body, "\0");
+
         try {
             $updated = $this->finishInProgressRow($claim, $lease, $now, [
                 'status_code' => $response->status,
                 'headers_json' => json_encode($response->headers, JSON_THROW_ON_ERROR),
-                'body' => $response->body,
+                'body' => $hasNulByte ? base64_encode($response->body) : $response->body,
+                'body_encoding' => $hasNulByte ? self::NUL_SAFE_BODY_ENCODING : self::BODY_ENCODING,
             ]);
         } catch (QueryException $exception) {
             try {
@@ -427,7 +433,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      * Completes the row only while it is still in progress under this lease, so a
      * request whose stale row was taken over can never overwrite the new owner.
      *
-     * @param  array{status_code: int|null, headers_json: string|null, body: string|null}  $payloadColumns
+     * @param  array{status_code: int|null, headers_json: string|null, body: string|null, body_encoding?: string}  $payloadColumns
      * @return int rows updated
      */
     private function finishInProgressRow(
@@ -498,7 +504,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         $version = $row['schema_version'] ?? null;
 
         if (($version !== self::SCHEMA_VERSION && $version !== (string) self::SCHEMA_VERSION)
-            || ($row['body_encoding'] ?? null) !== self::BODY_ENCODING) {
+            || ! in_array($row['body_encoding'] ?? null, [self::BODY_ENCODING, self::NUL_SAFE_BODY_ENCODING], true)) {
             return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
@@ -528,12 +534,20 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
 
         $headersJson = $row['headers_json'] ?? null;
         $decodedHeaders = is_string($headersJson) ? json_decode($headersJson, true) : null;
-        $body = $row['body'] ?? null;
+        $body = is_string($row['body'] ?? null) ? $row['body'] : '';
+
+        if ($row['body_encoding'] === self::NUL_SAFE_BODY_ENCODING) {
+            $body = base64_decode($body, true);
+
+            if ($body === false) {
+                return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+            }
+        }
 
         $replay = new ReplayableResponseData(
             (int) $status,
             is_array($decodedHeaders) ? $this->headersValue($decodedHeaders) : [],
-            is_string($body) ? $body : '',
+            $body,
         );
 
         return new IdempotencyClaimData(ClaimOutcomeEnum::Replay, $replay, null, $scope, $key);

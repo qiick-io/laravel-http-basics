@@ -61,7 +61,8 @@ it('fails closed independently on unknown row versions and body encodings', func
         ->assertHeader('Idempotent-Replayed', 'true');
 })->with([
     'version' => [['schema_version' => 2]],
-    'encoding' => [['body_encoding' => 'base64']],
+    'encoding' => [['body_encoding' => 'gzip']],
+    'body that is not valid base64' => [['body_encoding' => 'base64']],
 ]);
 
 it('uses the immutable organisation id to isolate claims and replays', function (string $store): void {
