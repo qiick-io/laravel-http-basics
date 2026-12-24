@@ -99,8 +99,8 @@ return [
          */
         'accept_from' => 'trusted_proxy',
         /*
-         * When TrustProxies is `*` / `**` (Cloud/Forge/Vapor), client ids are
-         * still rejected unless this is true.
+         * When TrustProxies matches every client (`*` / `**` on Cloud/Forge/Vapor,
+         * `REMOTE_ADDR`, or a `/0` range), client ids are still rejected unless this is true.
          */
         'trust_wildcard_proxies' => false,
         'outbound' => [

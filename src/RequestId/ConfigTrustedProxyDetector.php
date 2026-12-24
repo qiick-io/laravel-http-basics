@@ -18,12 +18,23 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * without reading Request static state set by middleware order.
  *
  * Wildcard `*` / `**` / `['*']` never trusts client ids unless
- * `http-basics.request_id.trust_wildcard_proxies` is true (default false).
+ * `http-basics.request_id.trust_wildcard_proxies` is true (default false). The same
+ * opt-in gates list entries that match every client: `REMOTE_ADDR` and `/0` ranges.
  * On Laravel Cloud / Forge / Vapor, a null proxy config is treated as `*`
  * (same as TrustProxies), still gated by that opt-in.
  */
 final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
 {
+    /**
+     * First and last address of IPv4, IPv6 and IPv4-mapped IPv6. A range that holds
+     * both ends of a family holds every client of it, however the range is spelled.
+     */
+    private const array ADDRESS_FAMILY_BOUNDS = [
+        ['0.0.0.0', '255.255.255.255'],
+        ['::', 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
+        ['::ffff:0.0.0.0', '::ffff:255.255.255.255'],
+    ];
+
     /** @param  ReflectionClass<object>|null  $proxyReflection  Defaults to the installed Laravel middleware. */
     public function __construct(
         private ConfigRepository $config,
@@ -55,6 +66,11 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
         $resolved = [];
 
         foreach ($trustedProxies as $trustedIp) {
+            // A named hop in the same list stays trusted.
+            if (! $this->shouldTrustWildcardProxies && $this->matchesEveryClient($trustedIp)) {
+                continue;
+            }
+
             $resolved[] = $trustedIp === 'REMOTE_ADDR' ? $remote : $trustedIp;
         }
 
@@ -118,6 +134,22 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
         }
 
         return $proxies === ['*'] || $proxies === ['**'];
+    }
+
+    private function matchesEveryClient(string $trustedIp): bool
+    {
+        // TrustProxies replaces this token with the address of whoever connects.
+        if ($trustedIp === 'REMOTE_ADDR') {
+            return true;
+        }
+
+        foreach (self::ADDRESS_FAMILY_BOUNDS as [$firstAddress, $lastAddress]) {
+            if (IpUtils::checkIp($firstAddress, $trustedIp) && IpUtils::checkIp($lastAddress, $trustedIp)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
