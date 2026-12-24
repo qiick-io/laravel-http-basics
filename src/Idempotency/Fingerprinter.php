@@ -252,7 +252,8 @@ final class Fingerprinter
         usort(
             $indexed,
             static function (array $left, array $right): int {
-                return $left[0] <=> $right[0] ?: $left[1] <=> $right[1];
+                // `<=>` reads `10` and `1e1` as equal numbers.
+                return strcmp($left[0], $right[0]) ?: $left[1] <=> $right[1];
             },
         );
 
@@ -342,7 +343,8 @@ final class Fingerprinter
     {
         if (is_object($value)) {
             $properties = get_object_vars($value);
-            ksort($properties);
+            // The default flag compares `10` and `1e1` as equal numbers and keeps their input order.
+            ksort($properties, SORT_STRING);
             $sorted = new \stdClass;
 
             foreach ($properties as $key => $item) {
