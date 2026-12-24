@@ -51,7 +51,9 @@ The optional idempotency migration loads with `migrate` only when
 `HTTP_BASICS_IDEMPOTENCY_STORE=database`; `HTTP_BASICS_MIGRATIONS_LOAD=true` or
 `false` overrides that. To own it in the product, run
 `php artisan vendor:publish --tag=http-basics-migrations` and set
-`HTTP_BASICS_MIGRATIONS_LOAD=false`; leaving both on runs the table twice.
+`HTTP_BASICS_MIGRATIONS_LOAD=false`. With both on, the migration still runs once,
+because both copies have the same file name. Rename the published file only after
+setting it to `false`, or the second copy fails on the existing table.
 
 Register request-id, locale and security middleware **globally**. Idempotency is
 per-route after throttle / auth / scope / cost. Products wire
@@ -72,7 +74,7 @@ use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\ApiRouteJson;
 
 // shouldRenderJsonWhen — API routes only
-$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
+$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api', 'api/*', 'mcp', 'mcp/*']));
 
 // respond() — add top-level `error` on API route JSON ≥400, never overwrite.
 $exceptions->respond(fn ($response, $exception, $request) => app(ExceptionErrorCodeAugmenter::class)
@@ -105,6 +107,11 @@ $middleware->prepend(AssignRequestIdMiddleware::class);
 // Outbound (only when http-basics.request_id.outbound.allowed_hosts is set)
 app(RequestIdPropagator::class)->applyTo($pending, $url);
 ```
+
+`php artisan down --render=...` is the exception: Laravel sends that pre-rendered page
+before any middleware runs, so it carries no `X-Request-Id`, `Content-Language` or
+security headers. Use `php artisan down` without `--render`, or set the headers in the
+web server.
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
@@ -174,7 +181,7 @@ use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
 
 // bootstrap/app.php — prepend globally so 401/404/405/419/429/503 and
 // maintenance responses carry nosniff / Referrer / Permissions (and web XFO +
-// CSP). API routes stay baseline-only.
+// CSP), except with `php artisan down --render`. API routes stay baseline-only.
 $middleware->prepend(SetSecurityHeadersMiddleware::class);
 ```
 
@@ -353,6 +360,12 @@ stale claim is taken over between those operations, an old claimant can
 overwrite the replacement. Both stores require a shared cache for locks across
 workers.
 
+**4xx responses are stored and replayed too**, except 429. This includes a 403 or 422
+that the handler throws. A retry with the same key gets the same response until the
+record expires, 24 hours by default, even after access was granted or the data it was
+checked against changed. Clients must send a new key once the cause is fixed. Routes
+marked `replayable=false` release the key instead.
+
 **Handlers must be atomic.** Exceptions, 429, 5xx and other unstorable
 responses outside 2xx/3xx release the claim. A retry can safely run the handler
 again only if a failing handler leaves nothing behind: wrap its writes in one database transaction, make no external call (payment,
@@ -391,9 +404,12 @@ JSON and JSON Merge Patch represent distinct operations. A known limit of
 and a JSON string containing the same digits have the same fingerprint.
 
 `idempotency.methods` accepts a non-empty list of method tokens, compared
-case-insensitively. A keyed path over 2,048 characters receives HTTP 414 before
-the middleware claims a key. With `idempotency.require_json = false`, retries
-must keep the same body bytes when available and preserve the order of parsed
+case-insensitively. The default is `POST` and `PATCH`. The middleware lets every other
+method through without looking at the key, even on a route that requires one, so add
+`PUT` or `DELETE` to the list before using it on such a route.
+
+A keyed path over 2,048 characters receives HTTP 414 before the middleware claims a
+key. With `idempotency.require_json = false`, retries must keep the same body bytes when available and preserve the order of parsed
 fields and files. For parsed multipart POST requests, the fingerprint
 incorporates uploaded file names, MIME types and content digests and ignores
 the transport boundary.
