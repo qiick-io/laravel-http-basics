@@ -3,10 +3,37 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
-## Unreleased
+## 1.0.0-rc.5
 
-No database migration is required.
+From `1.0.0-rc.4`, run `composer update qiick/laravel-http-basics`.
+No database migration is required. Run `php artisan http-basics:check` before
+you deploy.
 
+- Boot and `http-basics:check` now refuse these values, which earlier candidates
+  ignored: `security.x_frame_options` other than `DENY` or `SAMEORIGIN`,
+  `api_routes` that is not a non-empty list of strings, negative limits in
+  `uploads.contexts`, and `request_id.outbound.allowed_hosts` entries that can
+  never match, such as `*.example.com` or `http://api.example.com`. List each
+  host in `HTTP_BASICS_OUTBOUND_HOSTS` by name.
+- If the app trusts proxies with `REMOTE_ADDR`, or with a range shorter than
+  `/8` for IPv4 or `/16` for IPv6, inbound `X-Request-Id` values are no longer
+  accepted from them. List the real proxy addresses, or set
+  `http-basics.request_id.trust_wildcard_proxies` to `true`. Local IPv6 ranges
+  (`fc00::/7`, `fe80::/10`) stay trusted.
+- The idempotency fingerprint changes for JSON objects and query strings with
+  numeric names, such as `{"9": 1, "10": 2}`. A retry of such a request that was
+  first sent before the upgrade answers `422 idempotency_payload_mismatch` until
+  its record expires (24 hours by default). It is never run twice.
+- On the database store, a response body with a NUL byte is now stored as base64.
+  Earlier release candidates answer `idempotency_not_replayable` for these rows,
+  for example during a rolling deploy or after a rollback.
+- `HttpBasicsEraser` commits every 250 records. After a failed erasure, some
+  records of the subject may already be erased: call `erase()` again until it
+  returns. The report and `SubjectErasedEvent` of the last run count only the
+  records that were left. Call it outside a transaction for a subject with many
+  records.
+- If the app copied the `shouldRenderJsonWhen` recipe from the README, add
+  `'api'` to its list. Without it, `GET /api` answers an HTML 404.
 - If your app caches in its database, set the driver of that store in
   `config/cache.php` from `database` to `deadlock-retrying-database`. Without
   it, throttled endpoints can answer 500 under parallel requests on MySQL and
