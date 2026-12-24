@@ -125,7 +125,7 @@ it('ignores blank and non-string entries in a proxy array', function (): void {
         ->and($detector->isTrusted(Request::create('/', 'GET', server: ['REMOTE_ADDR' => '10.0.0.9'])))->toBeFalse();
 });
 
-it('gates proxy entries that match every client behind the wildcard opt-in', function (string|array $proxies, string $client): void {
+it('gates proxy entries too wide to name a proxy behind the wildcard opt-in', function (string|array $proxies, string $client): void {
     TrustProxies::at($proxies);
     $denied = new ConfigTrustedProxyDetector(Config::getFacadeRoot(), shouldTrustWildcardProxies: false);
     $allowed = new ConfigTrustedProxyDetector(Config::getFacadeRoot(), shouldTrustWildcardProxies: true);
@@ -140,6 +140,17 @@ it('gates proxy entries that match every client behind the wildcard opt-in', fun
     'every IPv4 address through another base address' => ['10.0.0.0/0', '203.0.113.9'],
     'every IPv6 address' => [['0.0.0.0/0', '::/0'], '2001:db8::9'],
     'every IPv4-mapped address' => ['::ffff:0:0/96', '::ffff:203.0.113.9'],
+    'IPv4 halves, client in the first' => [['0.0.0.0/1', '128.0.0.0/1'], '8.8.8.8'],
+    'IPv4 halves, client in the second' => [['0.0.0.0/1', '128.0.0.0/1'], '203.0.113.9'],
+    'IPv4 halves as a string' => ['0.0.0.0/1, 128.0.0.0/1', '203.0.113.9'],
+    'IPv6 halves, client in the first' => [['::/1', '8000::/1'], '2001:db8::9'],
+    'IPv6 halves, client in the second' => [['::/1', '8000::/1'], 'fd00::9'],
+    'IPv4-mapped halves' => [['::ffff:0:0/97', '::ffff:128.0.0.0/97'], '::ffff:203.0.113.9'],
+    'IPv4 range just too wide' => ['202.0.0.0/7', '203.0.113.9'],
+    'IPv6 range just too wide' => ['2000::/15', '2001:db8::9'],
+    'IPv4-mapped range just too wide' => ['::ffff:202.0.0.0/103', '::ffff:203.0.113.9'],
+    'IPv6 range around every IPv4-mapped address' => ['::/16', '::ffff:203.0.113.9'],
+    'range wider than the local IPv6 addresses' => ['fc00::/6', 'fd00::9'],
 ]);
 
 it('keeps a named proxy trusted next to an entry that matches every client', function (string $entry): void {
@@ -150,16 +161,19 @@ it('keeps a named proxy trusted next to an entry that matches every client', fun
         ->and($detector->isTrusted(Request::create('/', 'GET', server: ['REMOTE_ADDR' => '203.0.113.9'])))->toBeFalse();
 })->with(['REMOTE_ADDR', '0.0.0.0/0']);
 
-it('keeps wide ranges that leave some clients out', function (string $range, string $proxy): void {
+it('keeps the widest ranges that can name a proxy', function (string $range, string $proxy): void {
     TrustProxies::at([$range]);
     $detector = new ConfigTrustedProxyDetector(Config::getFacadeRoot(), shouldTrustWildcardProxies: false);
 
     expect($detector->isTrusted(Request::create('/', 'GET', server: ['REMOTE_ADDR' => $proxy])))->toBeTrue();
 })->with([
-    'from the first IPv4 address' => ['0.0.0.0/1', '10.0.0.1'],
-    'up to the last IPv4 address' => ['128.0.0.0/1', '203.0.113.9'],
-    'from the first IPv6 address' => ['::/96', '::1'],
-    'up to the last IPv6 address' => ['8000::/1', 'fd00::9'],
+    'IPv4' => ['10.0.0.0/8', '10.1.2.3'],
+    'IPv6' => ['2001::/16', '2001:db8::9'],
+    'IPv4-mapped' => ['::ffff:10.0.0.0/104', '::ffff:10.1.2.3'],
+    'IPv6 below the IPv4-mapped block' => ['::/96', '::1'],
+    'unique local' => ['fc00::/7', 'fd00::9'],
+    'half of unique local' => ['fd00::/8', 'fd00::9'],
+    'link local' => ['fe80::/10', 'fe80::9'],
 ]);
 
 it('does not trust double-star wildcard without the opt-in', function (): void {
