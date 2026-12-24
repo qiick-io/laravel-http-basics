@@ -113,7 +113,7 @@ app(RequestIdPropagator::class)->applyTo($pending, $url);
 | Config / env | Default | Meaning |
 | --- | --- | --- |
 | `request_id.accept_from` | `trusted_proxy` | Keep inbound id only from a trusted proxy hop (`any` / `never` also valid). |
-| `request_id.trust_wildcard_proxies` | `false` | When TrustProxies is `*` / `**` (Cloud/Forge/Vapor), still reject client ids unless true. |
+| `request_id.trust_wildcard_proxies` | `false` | When TrustProxies is too wide to name a proxy (`*` / `**` on Cloud/Forge/Vapor, `REMOTE_ADDR`, or a range shorter than `/8` for IPv4 or `/16` for IPv6), still reject client ids unless true. Local IPv6 ranges (`fc00::/7`, `fe80::/10`) stay trusted. |
 | `HTTP_BASICS_OUTBOUND_HOSTS` | empty | Comma-separated `host` or `host:port`; empty = never propagate; `*` = all hosts. |
 | `http-basics.request_id.accept_pattern` | `RequestIdData::PATTERN` | Boot checks compilation and absolute anchors `\A` and `\z`. Keep the alphanumeric requirement in custom patterns. |
 | `http-basics.request_id.hidden_context_keys` | `['http_basics.request_id']` | Hidden Context aliases for product code that reads the bound ID. |
@@ -471,7 +471,7 @@ In an application with Laravel Boost, run `php artisan boost:install` and select
 | --- | --- |
 | Log injection / header smuggling | Charset + single-value `X-Request-Id` (≥1 alphanumeric); provenance in hidden Context only (`generated` / `trusted_proxy` / `client`). |
 | Correlation spoofing | Default inbound `accept_from=trusted_proxy`; outbound host allowlist empty by default (no propagation). |
-| Wildcard TrustProxies (`*` / `**`) | Common on Cloud/Forge/Vapor. Client ids are **not** trusted under `*` unless `trust_wildcard_proxies=true` (default false). |
+| Wildcard TrustProxies (`*` / `**`, `REMOTE_ADDR`, ranges shorter than `/8` or IPv6 `/16`) | Common on Cloud/Forge/Vapor. Client ids are **not** trusted under any of them unless `trust_wildcard_proxies=true` (default false). |
 | Outbound leak | Allowlist decides at send time from the real URI; cross-host/port redirects strip `X-Request-Id`; caller-supplied header wins (no duplicate). |
 | Cross-credential replay | Server-side credential bucket + owner lease; unique `(bucket, key_hash)`; never a request-controlled bucket. |
 | Digest change | `key_hash` and fingerprints name their version and algorithm (`v2:sha256:…`); a form this release cannot read is never replayed nor re-run, and an erased key keeps a tombstone until it expires ([docs/stored-formats.md](docs/stored-formats.md)). |

@@ -18,12 +18,26 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * without reading Request static state set by middleware order.
  *
  * Wildcard `*` / `**` / `['*']` never trusts client ids unless
- * `http-basics.request_id.trust_wildcard_proxies` is true (default false).
+ * `http-basics.request_id.trust_wildcard_proxies` is true (default false). The same
+ * opt-in gates list entries too wide to name a proxy: `REMOTE_ADDR`, and ranges shorter
+ * than /8 (IPv4) or /16 (IPv6), which a short list could combine to match every client.
  * On Laravel Cloud / Forge / Vapor, a null proxy config is treated as `*`
  * (same as TrustProxies), still gated by that opt-in.
  */
 final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
 {
+    // Line coverage never reaches a constant declaration, so Pest reports its mutants
+    // as uncovered; the tests cover each limit.
+    private const int MIN_IPV4_PREFIX = 8; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int MIN_IPV6_PREFIX = 16; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    /** An IPv4-mapped range keeps the IPv4 limit after its 96 fixed bits. */
+    private const int MIN_IPV4_MAPPED_PREFIX = 104; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    /** `fc00::/7` and `fe80::/10` are never routed on the internet, so no outside client has such an address. */
+    private const int MIN_LOCAL_IPV6_PREFIX = 7; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
     /** @param  ReflectionClass<object>|null  $proxyReflection  Defaults to the installed Laravel middleware. */
     public function __construct(
         private ConfigRepository $config,
@@ -55,6 +69,11 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
         $resolved = [];
 
         foreach ($trustedProxies as $trustedIp) {
+            // A named hop in the same list stays trusted.
+            if (! $this->shouldTrustWildcardProxies && $this->isTooWide($trustedIp)) {
+                continue;
+            }
+
             $resolved[] = $trustedIp === 'REMOTE_ADDR' ? $remote : $trustedIp;
         }
 
@@ -118,6 +137,30 @@ final class ConfigTrustedProxyDetector implements TrustedProxyDetectorContract
         }
 
         return $proxies === ['*'] || $proxies === ['**'];
+    }
+
+    private function isTooWide(string $trustedIp): bool
+    {
+        // TrustProxies replaces this token with the address of whoever connects.
+        if ($trustedIp === 'REMOTE_ADDR') {
+            return true;
+        }
+
+        if (! str_contains($trustedIp, '/')) {
+            return false;
+        }
+
+        [$address, $prefix] = explode('/', $trustedIp, 2);
+
+        $minimumPrefix = match (true) {
+            ! str_contains($address, ':') => self::MIN_IPV4_PREFIX,
+            // Inside the IPv4-mapped block, or around it like `::/16`.
+            IpUtils::checkIp($address, '::ffff:0:0/96'), IpUtils::checkIp('::ffff:0:0', $trustedIp) => self::MIN_IPV4_MAPPED_PREFIX,
+            IpUtils::checkIp($address, ['fc00::/7', 'fe80::/10']) => self::MIN_LOCAL_IPV6_PREFIX,
+            default => self::MIN_IPV6_PREFIX,
+        };
+
+        return (int) $prefix < $minimumPrefix;
     }
 
     /**
