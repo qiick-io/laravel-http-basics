@@ -458,6 +458,12 @@ predicts the counts. Real runs forget matching database fallback seals and dispa
 the caller has a transaction on Laravel's default connection. The user's own row
 belongs to the product.
 
+The database adapter erases 250 records per transaction. If a run fails or a queue job
+times out, the committed batches stay erased and calling `erase()` again finishes the
+rest. The report and event of that second run count only the records that were left.
+Call it outside a transaction for a subject with many records: a transaction of the
+caller keeps every lock until it ends.
+
 Database records with neither a user key nor a credential UUID can contain
 personal data from requests such as sign-up or guest checkout. The database section
 of the erasure report counts only records linked to the subject by user key or

@@ -24,6 +24,10 @@ use Throwable;
  * columns because an opaque bucket cannot safely identify its subject or organisation.
  * Both modes leave a non-personal tombstone until the row expires, so a retry of an
  * erased key that still reaches the store is refused instead of run again.
+ *
+ * Rows are erased in batches with one transaction each, so a large subject never holds
+ * its locks for the whole run. When a run stops part way, the committed batches stay
+ * erased and the next run continues with the rows that are left.
  */
 final class HttpBasicsEraser
 {
@@ -34,6 +38,9 @@ final class HttpBasicsEraser
     // Line coverage never reaches a constant declaration, so Pest reports its mutants
     // as uncovered; the tests cover the code that uses them.
     private const int CHUNK_SIZE = 250; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    // DynamoDB refuses to read more keys than this at once.
+    private const int SEAL_READ_SIZE = 100; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     private const int SEAL_FORGET_ATTEMPTS = 2; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
@@ -48,6 +55,8 @@ final class HttpBasicsEraser
 
     /**
      * A caller-owned transaction gets provisional seal counts. The post-commit event carries the final counts.
+     * It also keeps every batch's locks until it ends, so call this outside a transaction for a large subject.
+     * After a failed run, the next report and event count only the rows that were left.
      *
      * @param  array<array-key, mixed>  $publicIds  principal and credential UUIDs from the product snapshot
      * @param  array<array-key, mixed>  $identifiers  free-text identifiers, validated but never searched across owners
@@ -125,38 +134,46 @@ final class HttpBasicsEraser
         bool $dryRun,
     ): ErasureReport {
         $committedReport = null;
+        $changedRows = 0;
+        $sealCount = 0;
+        $deletedSeals = 0;
+        $lastId = 0;
 
         try {
-            $report = $connection->transaction(function () use ($connection, $userId, $credentialPublicIds, $organisationId, $mode, $dryRun, &$committedReport): ErasureReport {
-                $subjectRows = $this->subjectRows($connection, $userId, $credentialPublicIds, $organisationId, $dryRun);
-                $changedRows = 0;
-                $sealedKeys = [];
+            do {
+                $isLastChunk = $connection->transaction(function () use ($connection, $userId, $credentialPublicIds, $organisationId, $mode, $dryRun, &$committedReport, &$changedRows, &$sealCount, &$deletedSeals, &$lastId): bool {
+                    $rows = $this->subjectRows($connection, $userId, $credentialPublicIds, $organisationId, $dryRun)
+                        ->select(['id', 'bucket', 'key_hash'])
+                        ->forPageAfterId(self::CHUNK_SIZE, $lastId)
+                        ->get();
+                    $isLastChunk = $rows->count() < self::CHUNK_SIZE;
+                    $sealedKeys = $this->eraseChunk($connection, $rows, $dryRun, $changedRows, $lastId);
+                    $sealCount += count($sealedKeys);
 
-                $subjectRows->select(['id', 'bucket', 'key_hash'])->chunkById(
-                    self::CHUNK_SIZE,
-                    function ($rows) use ($connection, $dryRun, &$changedRows, &$sealedKeys): void {
-                        $this->eraseChunk($connection, $rows, $dryRun, $changedRows, $sealedKeys);
-                    },
-                );
+                    if (! $dryRun) {
+                        // Registered inside this transaction: outside it, the callback would attach to
+                        // a transaction the caller may have open on another connection.
+                        $connection->afterCommit(function () use ($mode, $sealedKeys, $isLastChunk, &$committedReport, &$changedRows, &$sealCount, &$deletedSeals): void {
+                            // An erased row no longer leads to its seal, so a later run could not forget it.
+                            $deletedSeals += $this->forgetSeals($sealedKeys);
 
-                $report = $this->report($mode, $dryRun, $changedRows, count($sealedKeys));
+                            if ($isLastChunk) {
+                                $committedReport = $this->report($mode, false, $changedRows, $deletedSeals, $sealCount - $deletedSeals);
 
-                if (! $dryRun) {
-                    $connection->afterCommit(function () use ($mode, $changedRows, $sealedKeys, &$committedReport): void {
-                        $committedReport = $this->finalizeSealCleanup($mode, $changedRows, $sealedKeys);
+                                $this->dispatchErased($committedReport);
+                            }
+                        });
+                    }
 
-                        $this->dispatchErased($committedReport);
-                    });
-                }
-
-                return $report;
-            });
+                    return $isLastChunk;
+                });
+            } while (! $isLastChunk);
         } catch (PDOException) {
             // Query exceptions embed the bindings. Never chain or report those values.
             throw new RuntimeException('Failed to erase database idempotency records.');
         }
 
-        return $committedReport ?? $report;
+        return $committedReport ?? $this->report($mode, $dryRun, $changedRows, $sealCount);
     }
 
     /**
@@ -185,16 +202,17 @@ final class HttpBasicsEraser
 
     /**
      * @param  iterable<\stdClass>  $rows
-     * @param  list<string>  $sealedKeys
+     * @return list<string> the cache keys of the seals these rows still have
      */
     private function eraseChunk(
         Connection $connection,
         iterable $rows,
         bool $dryRun,
         int &$changedRows,
-        array &$sealedKeys,
-    ): void {
+        int &$lastId,
+    ): array {
         $tombstoneHashesById = [];
+        $sealKeys = [];
 
         foreach ($rows as $row) {
             $record = (array) $row;
@@ -219,20 +237,23 @@ final class HttpBasicsEraser
                 throw new RuntimeException('Erasing idempotency records requires APP_KEY.');
             }
 
-            $tombstoneHashesById[(int) $recordId] = $tombstoneHashes[0];
+            $lastId = (int) $recordId;
+            $tombstoneHashesById[$lastId] = $tombstoneHashes[0];
 
             // Null for a key_hash form this release does not know: the row is still erased, its seal expires with cache_ttl.
-            $sealedKey = SealedKeyMarker::key($bucket, $keyHash);
+            $sealKey = SealedKeyMarker::key($bucket, $keyHash);
 
-            if ($sealedKey !== null && $this->hasSeal($sealedKey)) {
-                $sealedKeys[] = $sealedKey;
+            if ($sealKey !== null) {
+                $sealKeys[] = $sealKey;
             }
         }
+
+        $sealedKeys = $this->existingSeals($sealKeys);
 
         if ($dryRun) {
             $changedRows += count($tombstoneHashesById);
 
-            return;
+            return $sealedKeys;
         }
 
         // Both modes keep a tombstone until expires_at instead of the row: without
@@ -260,12 +281,15 @@ final class HttpBasicsEraser
                 'metadata' => null,
             ]);
         }
+
+        return $sealedKeys;
     }
 
     /**
      * @param  list<string>  $sealedKeys
+     * @return int how many of them the cache forgot
      */
-    private function finalizeSealCleanup(string $mode, int $changedRows, array $sealedKeys): ErasureReport
+    private function forgetSeals(array $sealedKeys): int
     {
         $deletedSeals = 0;
 
@@ -275,7 +299,7 @@ final class HttpBasicsEraser
             }
         }
 
-        return $this->report($mode, false, $changedRows, $deletedSeals, count($sealedKeys) - $deletedSeals);
+        return $deletedSeals;
     }
 
     /**
@@ -308,14 +332,28 @@ final class HttpBasicsEraser
         return $credentialPublicIds;
     }
 
-    private function hasSeal(string $sealedKey): bool
+    /**
+     * @param  list<string>  $sealKeys
+     * @return list<string> the keys that hold a seal
+     */
+    private function existingSeals(array $sealKeys): array
     {
+        $sealedKeys = [];
+
         try {
-            // Going through the repository would dispatch cache events carrying the key.
-            return $this->cache->get($sealedKey) === true;
+            foreach (array_chunk($sealKeys, self::SEAL_READ_SIZE) as $keysToRead) {
+                // Going through the repository would dispatch cache events carrying the key.
+                foreach ($this->cache->many($keysToRead) as $sealKey => $seal) {
+                    if ($seal === true) {
+                        $sealedKeys[] = (string) $sealKey;
+                    }
+                }
+            }
         } catch (Throwable) {
             throw new RuntimeException('Failed to inspect idempotency seals for erasure.');
         }
+
+        return $sealedKeys;
     }
 
     /** Attempts to delete the seal from the configured cache after the database commits. */
@@ -323,7 +361,7 @@ final class HttpBasicsEraser
     {
         for ($attempt = 0; $attempt < self::SEAL_FORGET_ATTEMPTS; $attempt++) {
             try {
-                if ($this->cache->forget($sealedKey) || ! $this->hasSeal($sealedKey)) {
+                if ($this->cache->forget($sealedKey) || $this->cache->get($sealedKey) !== true) {
                     return true;
                 }
             } catch (Throwable) {
