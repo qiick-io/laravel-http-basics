@@ -3,6 +3,16 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## Unreleased
+
+No database migration is required.
+
+- If your app caches in its database, set the driver of that store in
+  `config/cache.php` from `database` to `deadlock-retrying-database`. Without
+  it, throttled endpoints can answer 500 under parallel requests on MySQL and
+  SQLite. Tables, keys and `CACHE_STORE` stay the same. See
+  [the README](./README.md#database-cache-store-for-rate-limits-opt-in).
+
 ## 1.0.0-rc.4
 
 From `1.0.0-rc.3`, run `composer update qiick/laravel-http-basics`.

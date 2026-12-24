@@ -49,7 +49,7 @@
     },
     "suggest": {
         "ext-zip": "Required for upload contexts with an archive expansion limit, including the shipped default.",
-        "illuminate/database": "Required for the optional DatabaseIdempotencyStore adapter."
+        "illuminate/database": "Required for the optional DatabaseIdempotencyStore adapter and the deadlock-retrying-database cache driver."
     },
     "extra": {
         "laravel": {

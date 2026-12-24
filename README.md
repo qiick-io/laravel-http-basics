@@ -569,6 +569,38 @@ to the major-only removal rule, see [the public API](docs/public-api.md#wire-for
 `Retry-After` stays. Products that use `ThrottleRequestsWithRedis` keep it until
 they switch; this middleware works with any cache store.
 
+## Database cache store for rate limits (opt-in)
+
+On MySQL, Laravel's `database` cache store deadlocks when parallel requests meet an expired
+rate limit window, and throttled endpoints answer 500. On SQLite the same burst answers
+"database is locked". The `deadlock-retrying-database` driver sends such a write again. It takes
+the same settings and tables as the `database` driver, so in `config/cache.php` only the driver
+changes:
+
+```php
+'database' => [
+    'driver' => 'deadlock-retrying-database',
+    'connection' => env('DB_CACHE_CONNECTION'),
+    'table' => env('DB_CACHE_TABLE', 'cache'),
+    'lock_connection' => env('DB_CACHE_LOCK_CONNECTION'),
+    'lock_table' => env('DB_CACHE_LOCK_TABLE'),
+],
+```
+
+To change only the rate limiter, add a second store with this driver and name it in
+`cache.limiter`.
+
+- The refused write was rolled back, so an attempt is never counted twice.
+- It never fails open. A write that still fails after 20 attempts, or after 5 seconds, throws, and
+  the request is refused.
+- Inside a transaction on the same connection nothing is retried: the deadlock rolled the whole
+  transaction back, and only its owner can start it again.
+- Cache locks and `Cache::touch()` behave as in Laravel's store.
+
+Laravel's limiter checks the limit before it counts, and can reset the count when several requests
+open a window at the same moment. A parallel burst can therefore pass more requests than the limit
+on every cache store. This driver does not change that.
+
 ## CORS (fleet)
 
 Use Laravel's `HandleCors` (Fruitcake). Prepend

@@ -11,6 +11,10 @@ The public contract covers class names, public methods and enum cases with their
 backing values. Constructors used by the provider for container wiring are
 internal unless this documentation explicitly supports direct construction.
 
+### `Qiick\HttpBasics\Cache`
+
+- `DeadlockRetryingDatabaseStore` (class)
+
 ### `Qiick\HttpBasics\Contracts`
 
 - `AllowedOriginsResolverContract` (interface)
@@ -254,6 +258,12 @@ own `cors.*` config at boot.
 
 `idempotency.max_handler_seconds` sets the elapsed budget for saving a replayable
 response. See the [handler budget decision](decisions/2026-11-27-idempotency-handler-budget.md).
+
+## Cache drivers
+
+- `deadlock-retrying-database`: opt-in, for a store in `config/cache.php`. It takes the settings
+  of Laravel's `database` driver and builds a `DeadlockRetryingDatabaseStore`. The number of
+  attempts and the pauses between them are not part of the contract.
 
 ## Environment variables
 
