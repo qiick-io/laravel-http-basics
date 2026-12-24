@@ -51,7 +51,9 @@ The optional idempotency migration loads with `migrate` only when
 `HTTP_BASICS_IDEMPOTENCY_STORE=database`; `HTTP_BASICS_MIGRATIONS_LOAD=true` or
 `false` overrides that. To own it in the product, run
 `php artisan vendor:publish --tag=http-basics-migrations` and set
-`HTTP_BASICS_MIGRATIONS_LOAD=false`; leaving both on runs the table twice.
+`HTTP_BASICS_MIGRATIONS_LOAD=false`. With both on, the migration still runs once,
+because both copies have the same file name. Rename the published file only after
+setting it to `false`, or the second copy fails on the existing table.
 
 Register request-id, locale and security middleware **globally**. Idempotency is
 per-route after throttle / auth / scope / cost. Products wire
@@ -72,7 +74,7 @@ use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\ApiRouteJson;
 
 // shouldRenderJsonWhen — API routes only
-$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api/*', 'mcp', 'mcp/*']));
+$exceptions->shouldRenderJsonWhen(ApiRouteJson::whenCallback(['api', 'api/*', 'mcp', 'mcp/*']));
 
 // respond() — add top-level `error` on API route JSON ≥400, never overwrite.
 $exceptions->respond(fn ($response, $exception, $request) => app(ExceptionErrorCodeAugmenter::class)
@@ -106,10 +108,15 @@ $middleware->prepend(AssignRequestIdMiddleware::class);
 app(RequestIdPropagator::class)->applyTo($pending, $url);
 ```
 
+`php artisan down --render=...` is the exception: Laravel sends that pre-rendered page
+before any middleware runs, so it carries no `X-Request-Id`, `Content-Language` or
+security headers. Use `php artisan down` without `--render`, or set the headers in the
+web server.
+
 | Config / env | Default | Meaning |
 | --- | --- | --- |
 | `request_id.accept_from` | `trusted_proxy` | Keep inbound id only from a trusted proxy hop (`any` / `never` also valid). |
-| `request_id.trust_wildcard_proxies` | `false` | When TrustProxies is `*` / `**` (Cloud/Forge/Vapor), still reject client ids unless true. |
+| `request_id.trust_wildcard_proxies` | `false` | When TrustProxies is too wide to name a proxy (`*` / `**` on Cloud/Forge/Vapor, `REMOTE_ADDR`, or a range shorter than `/8` for IPv4 or `/16` for IPv6), still reject client ids unless true. Local IPv6 ranges (`fc00::/7`, `fe80::/10`) stay trusted. |
 | `HTTP_BASICS_OUTBOUND_HOSTS` | empty | Comma-separated `host` or `host:port`; empty = never propagate; `*` = all hosts. |
 | `http-basics.request_id.accept_pattern` | `RequestIdData::PATTERN` | Boot checks compilation and absolute anchors `\A` and `\z`. Keep the alphanumeric requirement in custom patterns. |
 | `http-basics.request_id.hidden_context_keys` | `['http_basics.request_id']` | Hidden Context aliases for product code that reads the bound ID. |
@@ -174,7 +181,7 @@ use Qiick\HttpBasics\Security\SetSecurityHeadersMiddleware;
 
 // bootstrap/app.php — prepend globally so 401/404/405/419/429/503 and
 // maintenance responses carry nosniff / Referrer / Permissions (and web XFO +
-// CSP). API routes stay baseline-only.
+// CSP), except with `php artisan down --render`. API routes stay baseline-only.
 $middleware->prepend(SetSecurityHeadersMiddleware::class);
 ```
 
@@ -353,6 +360,12 @@ stale claim is taken over between those operations, an old claimant can
 overwrite the replacement. Both stores require a shared cache for locks across
 workers.
 
+**4xx responses are stored and replayed too**, except 429. This includes a 403 or 422
+that the handler throws. A retry with the same key gets the same response until the
+record expires, 24 hours by default, even after access was granted or the data it was
+checked against changed. Clients must send a new key once the cause is fixed. Routes
+marked `replayable=false` release the key instead.
+
 **Handlers must be atomic.** Exceptions, 429, 5xx and other unstorable
 responses outside 2xx/3xx release the claim. A retry can safely run the handler
 again only if a failing handler leaves nothing behind: wrap its writes in one database transaction, make no external call (payment,
@@ -391,9 +404,12 @@ JSON and JSON Merge Patch represent distinct operations. A known limit of
 and a JSON string containing the same digits have the same fingerprint.
 
 `idempotency.methods` accepts a non-empty list of method tokens, compared
-case-insensitively. A keyed path over 2,048 characters receives HTTP 414 before
-the middleware claims a key. With `idempotency.require_json = false`, retries
-must keep the same body bytes when available and preserve the order of parsed
+case-insensitively. The default is `POST` and `PATCH`. The middleware lets every other
+method through without looking at the key, even on a route that requires one, so add
+`PUT` or `DELETE` to the list before using it on such a route.
+
+A keyed path over 2,048 characters receives HTTP 414 before the middleware claims a
+key. With `idempotency.require_json = false`, retries must keep the same body bytes when available and preserve the order of parsed
 fields and files. For parsed multipart POST requests, the fingerprint
 incorporates uploaded file names, MIME types and content digests and ignores
 the transport boundary.
@@ -467,7 +483,7 @@ In an application with Laravel Boost, run `php artisan boost:install` and select
 | --- | --- |
 | Log injection / header smuggling | Charset + single-value `X-Request-Id` (≥1 alphanumeric); provenance in hidden Context only (`generated` / `trusted_proxy` / `client`). |
 | Correlation spoofing | Default inbound `accept_from=trusted_proxy`; outbound host allowlist empty by default (no propagation). |
-| Wildcard TrustProxies (`*` / `**`) | Common on Cloud/Forge/Vapor. Client ids are **not** trusted under `*` unless `trust_wildcard_proxies=true` (default false). |
+| Wildcard TrustProxies (`*` / `**`, `REMOTE_ADDR`, ranges shorter than `/8` or IPv6 `/16`) | Common on Cloud/Forge/Vapor. Client ids are **not** trusted under any of them unless `trust_wildcard_proxies=true` (default false). |
 | Outbound leak | Allowlist decides at send time from the real URI; cross-host/port redirects strip `X-Request-Id`; caller-supplied header wins (no duplicate). |
 | Cross-credential replay | Server-side credential bucket + owner lease; unique `(bucket, key_hash)`; never a request-controlled bucket. |
 | Digest change | `key_hash` and fingerprints name their version and algorithm (`v2:sha256:…`); a form this release cannot read is never replayed nor re-run, and an erased key keeps a tombstone until it expires ([docs/stored-formats.md](docs/stored-formats.md)). |
