@@ -43,7 +43,7 @@ column. [SQLite generated columns](https://www.sqlite.org/gencol.html#compatibil
 | `status_code` | `smallint` null | Completed replayable responses only |
 | `headers_json` | `text` null | Allowlisted replay headers (`Idempotent-Replayed` is never stored) |
 | `body` | `longText` null | Capped by `max_response_bytes` (request bodies use `max_body_bytes`) |
-| `body_encoding` | `varchar(16)`, default `utf-8` | The store writes `utf-8` and rejects unknown encodings on live rows |
+| `body_encoding` | `varchar(16)`, default `utf-8` | `utf-8`, or `base64` for a body that contains a NUL byte. The store rejects unknown encodings on live rows |
 | `request_id` | `varchar(128)` null | `X-Request-Id` of the claiming request; null when the id does not match the request-id pattern |
 | `trace_id` | `char(32)` null, indexed | W3C trace-id, lowercase hex; empty until a trace-context module fills it (indexed now so 1.0 needs no later index on a hot table) |
 | `metadata` | Laravel `json()` null | Namespaced keys with plain values, up to 4 KiB. Limited to non-secret values and excludes `tracestate`. |
