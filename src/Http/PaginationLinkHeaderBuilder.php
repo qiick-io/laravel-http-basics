@@ -9,6 +9,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Pagination\AbstractCursorPaginator;
 use Illuminate\Pagination\AbstractPaginator;
+use Illuminate\Support\Arr;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -48,7 +49,7 @@ final class PaginationLinkHeaderBuilder
         $origin = self::origin($trustedOrigin);
 
         if ($paginator instanceof AbstractPaginator) {
-            $keptQueryParameters = [...$allowedQueryParameters, $paginator->getPageName()];
+            $positionParameter = $paginator->getPageName();
             $targetsByRelation = [
                 'first' => $paginator->url(1),
                 'prev' => $paginator->previousPageUrl(),
@@ -56,7 +57,7 @@ final class PaginationLinkHeaderBuilder
                 'last' => $paginator instanceof LengthAwarePaginator ? $paginator->url($paginator->lastPage()) : null,
             ];
         } else {
-            $keptQueryParameters = [...$allowedQueryParameters, $paginator->getCursorName()];
+            $positionParameter = $paginator->getCursorName();
             $targetsByRelation = [
                 'prev' => $paginator->previousPageUrl(),
                 'next' => $paginator->nextPageUrl(),
@@ -67,7 +68,7 @@ final class PaginationLinkHeaderBuilder
 
         foreach ($targetsByRelation as $relation => $target) {
             if ($target !== null) {
-                $linkValues[] = '<'.self::trustedTarget($target, $origin, $keptQueryParameters).'>; rel="'.$relation.'"';
+                $linkValues[] = '<'.self::trustedTarget($target, $origin, $positionParameter, $allowedQueryParameters).'>; rel="'.$relation.'"';
             }
         }
 
@@ -130,16 +131,21 @@ final class PaginationLinkHeaderBuilder
     /**
      * The paginator always puts its page or cursor in the query, so the query is never empty.
      *
-     * @param  list<string>  $keptQueryParameters
+     * @param  list<string>  $allowedQueryParameters
      */
-    private static function trustedTarget(string $paginatorUrl, string $origin, array $keptQueryParameters): string
+    private static function trustedTarget(string $paginatorUrl, string $origin, string $positionParameter, array $allowedQueryParameters): string
     {
         $targetParts = self::urlParts($paginatorUrl);
         parse_str($targetParts['query'] ?? '', $queryParameters);
+        $keptParameters = array_intersect_key($queryParameters, array_flip($allowedQueryParameters));
+
+        // `page[number]` arrives as a nested key. Its siblings, such as `page[size]`, still need the allowlist.
+        $positionPath = str_replace(['[', ']'], ['.', ''], $positionParameter);
+        Arr::set($keptParameters, $positionPath, Arr::get($queryParameters, $positionPath));
 
         return $origin
             .self::escapePath('/'.ltrim($targetParts['path'] ?? '', '/'))
-            .'?'.http_build_query(array_intersect_key($queryParameters, array_flip($keptQueryParameters)), encoding_type: PHP_QUERY_RFC3986);
+            .'?'.http_build_query($keptParameters, encoding_type: PHP_QUERY_RFC3986);
     }
 
     /**

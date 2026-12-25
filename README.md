@@ -541,7 +541,8 @@ Each target is rebuilt on the trusted origin you pass (`config('app.url')`; only
 its scheme, host and port are used), never on the request's `Host`. Its query keeps
 the page or cursor parameter and only the parameters you allow. List your filter
 and sort keys, never `withQueryString()` alone: that copies every incoming
-parameter, including signatures and tokens.
+parameter, including signatures and tokens. A nested page name such as
+`page[number]` works too; add `page` to the list to keep `page[size]`.
 
 ```php
 use Qiick\HttpBasics\Http\PaginationLinkHeaderBuilder;
