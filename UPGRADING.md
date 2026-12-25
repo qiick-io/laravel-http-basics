@@ -9,6 +9,11 @@ Check these notes before upgrading between betas.
   is now stored with `schema_version = 2` and replayed. No migration is needed.
   Earlier release candidates answer `idempotency_not_replayable` for these rows,
   for example during a rolling deploy or after a rollback.
+- Boot and `http-basics:check` now also refuse an `api_routes` entry of spaces
+  only and a `request_id.outbound.allowed_hosts` entry with a trailing dot, such
+  as `example.com.`. Remove blank entries from `api_routes` and the trailing dot
+  from hosts in `HTTP_BASICS_OUTBOUND_HOSTS`, or the app does not boot. Run
+  `php artisan http-basics:check` before you deploy: it names the key.
 
 ## 1.0.0-rc.5
 
