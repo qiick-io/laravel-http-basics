@@ -394,6 +394,10 @@ with a `Z` suffix. Fractional seconds are truncated and absent timestamps are
 The `metadata` member is therefore one compact JSON string (the stored object,
 nested objects and arrays included) or `null`: decode it to read its keys.
 
+The exporter reads 500 records at a time and never reads replay headers or bodies.
+It still returns every row in one array, so its memory use grows with the number of
+stored records of the subject: about 250 MB for 100,000 of them.
+
 Every store is `observed`: this package stores operational metadata, not data the
 person provided under consent or contract. Rows come in `id` order. Full rows are
 returned when the record's `user_id` is the subject, or when it has no `user_id`

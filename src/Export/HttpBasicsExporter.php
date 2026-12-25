@@ -25,6 +25,8 @@ use stdClass;
  */
 final class HttpBasicsExporter
 {
+    private const int CHUNK_SIZE = 500;
+
     public function __construct(
         private readonly ?Connection $connection,
         private readonly string $cacheName,
@@ -57,9 +59,14 @@ final class HttpBasicsExporter
         $query = $this->connection->table(IdempotencyRecord::TABLE_NAME)
             // A lagging read replica can omit newly written subject records.
             ->useWritePdo()
-            ->where(static fn (Builder $builder): Builder => $builder->where('user_id', $userId)->orWhereIn('credential_public_id', $credentialPublicIds))
-            // PostgreSQL returns rows in no guaranteed order; an export must be reproducible.
-            ->orderBy('id');
+            // Only what a row can show: reading replay bodies and headers just to drop them could exhaust the memory.
+            ->select([
+                'id', 'public_id', 'bucket', 'user_id', 'organisation_id', 'credential_public_id',
+                'key_format', 'method', 'path', 'fingerprint_version', 'status', 'status_code',
+                'body_encoding', 'request_id', 'trace_id', 'schema_version',
+                'completed_at', 'created_at', 'updated_at', 'expires_at', 'metadata',
+            ])
+            ->where(static fn (Builder $builder): Builder => $builder->where('user_id', $userId)->orWhereIn('credential_public_id', $credentialPublicIds));
 
         if ($organisationId !== null) {
             $query->where('organisation_id', $organisationId);
@@ -67,7 +74,8 @@ final class HttpBasicsExporter
 
         $rows = [];
 
-        foreach ($query->get() as $row) {
+        // Pages follow the id, so the order is reproducible on every engine.
+        foreach ($query->lazyById(self::CHUNK_SIZE) as $row) {
             $values = $this->rowValues($row);
             $rows[] = $this->isOwnedBySubject($values, $userId)
                 ? $this->exportRow($values)
