@@ -27,14 +27,6 @@ final class HttpBasicsExporter
 {
     private const int CHUNK_SIZE = 500;
 
-    /** Everything a row can show. Reading replay bodies and headers only to drop them could exhaust the memory. */
-    private const array COLUMNS = [
-        'id', 'public_id', 'bucket', 'user_id', 'organisation_id', 'credential_public_id',
-        'key_format', 'method', 'path', 'fingerprint_version', 'status', 'status_code',
-        'body_encoding', 'request_id', 'trace_id', 'schema_version',
-        'completed_at', 'created_at', 'updated_at', 'expires_at', 'metadata',
-    ];
-
     public function __construct(
         private readonly ?Connection $connection,
         private readonly string $cacheName,
@@ -67,7 +59,13 @@ final class HttpBasicsExporter
         $query = $this->connection->table(IdempotencyRecord::TABLE_NAME)
             // A lagging read replica can omit newly written subject records.
             ->useWritePdo()
-            ->select(self::COLUMNS)
+            // Only what a row can show: reading replay bodies and headers just to drop them could exhaust the memory.
+            ->select([
+                'id', 'public_id', 'bucket', 'user_id', 'organisation_id', 'credential_public_id',
+                'key_format', 'method', 'path', 'fingerprint_version', 'status', 'status_code',
+                'body_encoding', 'request_id', 'trace_id', 'schema_version',
+                'completed_at', 'created_at', 'updated_at', 'expires_at', 'metadata',
+            ])
             ->where(static fn (Builder $builder): Builder => $builder->where('user_id', $userId)->orWhereIn('credential_public_id', $credentialPublicIds));
 
         if ($organisationId !== null) {
