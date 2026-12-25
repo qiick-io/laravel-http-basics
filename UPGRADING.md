@@ -3,6 +3,13 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## Unreleased
+
+- On the database store, a response with a replay header that is not valid UTF-8
+  is now stored with `schema_version = 2` and replayed. No migration is needed.
+  Earlier release candidates answer `idempotency_not_replayable` for these rows,
+  for example during a rolling deploy or after a rollback.
+
 ## 1.0.0-rc.5
 
 From `1.0.0-rc.4`, run `composer update qiick/laravel-http-basics`.
