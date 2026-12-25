@@ -8,7 +8,12 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
+use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
+use Qiick\HttpBasics\Idempotency\ClaimOutcomeEnum;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
+use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
+use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 use Qiick\HttpBasics\Testing\FakeCredentialBucketResolver;
 
 beforeEach(function (): void {
@@ -49,6 +54,19 @@ it('replays a header that is not valid UTF-8 byte for byte, also past the stale 
         ->and($runs)->toBe(1)
         // Earlier releases read only version 1, so they refuse this row instead of replaying base64.
         ->and((int) DB::table('idempotency_records')->value('schema_version'))->toBe(2);
+});
+
+// Base64 covers header values only. Any other response JSON cannot hold must still never free the key.
+it('seals the key when the response headers cannot be encoded', function (): void {
+    $store = app(IdempotencyStoreContract::class);
+    $scope = new IdempotencyScopeData('tenant:1', 'POST', '/api/files');
+    $fingerprint = 'v2:sha256:'.hash('sha256', 'request');
+    $claim = $store->claim($scope, 'key-1', $fingerprint, new DateTimeImmutable, idempotencyContext());
+
+    expect(fn () => $store->complete($claim, new ReplayableResponseData(201, ["x-caf\xE9" => 'value'], '{}'), new DateTimeImmutable))
+        ->toThrow(IdempotencyStoreException::class, 'Failed to persist idempotent response; sealed unreplayable.')
+        ->and($store->claim($scope, 'key-1', $fingerprint, new DateTimeImmutable('+2 minutes'), idempotencyContext())->outcome)
+        ->toBe(ClaimOutcomeEnum::NotReplayable);
 });
 
 it('keeps valid UTF-8 headers readable in the table', function (): void {

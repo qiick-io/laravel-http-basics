@@ -11,12 +11,13 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
+use JsonException;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 
 /**
  * @api Database-backed idempotency store; cache is used only for cross-request locks.
  *
- * Fail-closed on complete: a QueryException after the handler seals the row as
+ * Fail-closed on complete: a failed write or encoding after the handler seals the row as
  * completed-without-body so a retry never re-runs the handler (NotReplayable).
  */
 final class DatabaseIdempotencyStore implements IdempotencyStoreContract
@@ -252,7 +253,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
                 'body' => $hasNulByte ? base64_encode($response->body) : $response->body,
                 'body_encoding' => $hasNulByte ? self::NUL_SAFE_BODY_ENCODING : self::BODY_ENCODING,
             ]);
-        } catch (QueryException $exception) {
+        } catch (QueryException|JsonException $exception) {
             try {
                 $this->sealUnreplayable($claim, $now);
             } catch (IdempotencyStoreException $sealFailure) {
