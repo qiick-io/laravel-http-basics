@@ -396,7 +396,7 @@ final class PackageConfigValidator
     private function validateOutboundHosts(): void
     {
         $allowedHosts = $this->settings->value('request_id.outbound.allowed_hosts') ?? [];
-        $message = 'http-basics.request_id.outbound.allowed_hosts must be a list of host or host:port entries, or * for every host. A scheme, a path or a partial wildcard never matches.';
+        $message = 'http-basics.request_id.outbound.allowed_hosts must be a list of host or host:port entries, or * for every host. A scheme, a path, a trailing dot or a partial wildcard never matches.';
 
         if (! is_array($allowedHosts)) {
             throw new InvalidArgumentException($message);
@@ -422,7 +422,7 @@ final class PackageConfigValidator
             return true;
         }
 
-        if (preg_match('/\A(?:\[([^\]]+)\]|[^\s:\/?#@\[\]*\\\\]+)(?::(\d{1,5}))?\z/', $allowedHost, $matches, PREG_UNMATCHED_AS_NULL) !== 1) {
+        if (preg_match('/\A(?:\[([^\]]+)\]|[^\s:\/?#@\[\]*\\\\]+(?<!\.))(?::(\d{1,5}))?\z/', $allowedHost, $matches, PREG_UNMATCHED_AS_NULL) !== 1) {
             return false;
         }
 
@@ -443,7 +443,9 @@ final class PackageConfigValidator
             return;
         }
 
-        if (! is_array($apiRoutes) || $apiRoutes === [] || $this->settings->stringList('api_routes') !== array_values($apiRoutes)) {
+        $patterns = array_filter($this->settings->stringList('api_routes'), static fn (string $pattern): bool => trim($pattern) !== '');
+
+        if (! is_array($apiRoutes) || $apiRoutes === [] || array_values($patterns) !== array_values($apiRoutes)) {
             throw new InvalidArgumentException('http-basics.api_routes must be a non-empty list of path patterns.');
         }
     }

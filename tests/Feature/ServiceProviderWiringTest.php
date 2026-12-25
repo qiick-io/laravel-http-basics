@@ -387,6 +387,7 @@ it('refuses values that would silently switch a protection off', function (strin
     'API routes as a string' => ['http-basics.api_routes', '*', 'http-basics.api_routes must be a non-empty list of path patterns.'],
     'no API routes' => ['http-basics.api_routes', [], 'http-basics.api_routes must be a non-empty list of path patterns.'],
     'blank API route' => ['http-basics.api_routes', ['api/*', ''], 'http-basics.api_routes must be a non-empty list of path patterns.'],
+    'API route of spaces only' => ['http-basics.api_routes', ['api/*', ' '], 'http-basics.api_routes must be a non-empty list of path patterns.'],
     'API route of another type' => ['http-basics.api_routes', ['api/*', 5], 'http-basics.api_routes must be a non-empty list of path patterns.'],
 ]);
 
@@ -401,6 +402,8 @@ it('refuses outbound hosts that can never match', function (mixed $allowedHosts)
     'padded wildcard' => [[' *']],
     'scheme' => [['http://api.test']],
     'path' => [['api.test/v1']],
+    'trailing dot' => [['api.test.']],
+    'trailing dot before a port' => [['api.test.:443']],
     'port zero' => [['api.test:0']],
     'port out of range' => [['api.test:65536']],
     'port of a bracketed address out of range' => [['[::1]:65536']],

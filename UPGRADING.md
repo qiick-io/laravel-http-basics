@@ -46,6 +46,8 @@ you deploy.
   it, throttled endpoints can answer 500 under parallel requests on MySQL and
   SQLite. Tables, keys and `CACHE_STORE` stay the same. See
   [the README](./README.md#database-cache-store-for-rate-limits-opt-in).
+  Before you roll back to an earlier candidate, set the driver back to
+  `database`: the other driver does not exist there, and every cache read throws.
 
 ## 1.0.0-rc.4
 
