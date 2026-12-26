@@ -3,6 +3,31 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## 1.0.0-rc.6
+
+From `1.0.0-rc.5`, run `composer update qiick/laravel-http-basics`.
+No database migration is required. Run `php artisan http-basics:check` before
+you deploy.
+
+- On the database store, a response with a replay header that is not valid UTF-8
+  is now stored with `schema_version = 2` and replayed. No migration is needed.
+  Earlier release candidates answer `idempotency_not_replayable` for these rows,
+  for example during a rolling deploy or after a rollback.
+- Boot and `http-basics:check` now also refuse an `api_routes` entry of spaces
+  only and a `request_id.outbound.allowed_hosts` entry with a trailing dot, such
+  as `example.com.`. Remove blank entries from `api_routes` and the trailing dot
+  from hosts in `HTTP_BASICS_OUTBOUND_HOSTS`, or the app does not boot. Run
+  `php artisan http-basics:check` before you deploy: it names the key.
+- More retries now answer `409 idempotency_not_replayable` instead of running the
+  handler again: on the cache store when the record cannot be read after the
+  handler ran, and on the database store when the response headers cannot be
+  encoded.
+- If the app binds its own `CredentialBucketResolverContract`, check that it
+  returns an identifier of the credential and never the token itself. The bucket
+  is stored in clear in the record and in cache keys, and the data export returns
+  it. After you change the bucket, stored records no longer match, so a retry of
+  a request from before the change runs again.
+
 ## 1.0.0-rc.5
 
 From `1.0.0-rc.4`, run `composer update qiick/laravel-http-basics`.
@@ -39,6 +64,8 @@ you deploy.
   it, throttled endpoints can answer 500 under parallel requests on MySQL and
   SQLite. Tables, keys and `CACHE_STORE` stay the same. See
   [the README](./README.md#database-cache-store-for-rate-limits-opt-in).
+  Before you roll back to an earlier candidate, set the driver back to
+  `database`: the other driver does not exist there, and every cache read throws.
 
 ## 1.0.0-rc.4
 

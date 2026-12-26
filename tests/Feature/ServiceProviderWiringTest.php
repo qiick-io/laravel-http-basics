@@ -12,6 +12,7 @@ use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\ServiceProvider;
+use Qiick\HttpBasics\Contracts\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Contracts\DefaultLocaleResolverContract;
 use Qiick\HttpBasics\Contracts\IdempotencyErrorRendererContract;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
@@ -27,6 +28,7 @@ use Qiick\HttpBasics\Errors\ProblemDetailsErrorRenderer;
 use Qiick\HttpBasics\Idempotency\AnonymousBucketResolver;
 use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
+use Qiick\HttpBasics\Idempotency\Fingerprinter;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
@@ -38,7 +40,10 @@ use Qiick\HttpBasics\RequestId\RequestIdAcceptFromEnum;
 use Qiick\HttpBasics\RequestId\RequestIdPropagator;
 use Qiick\HttpBasics\RequestId\RequestIdResolver;
 use Qiick\HttpBasics\Security\CspModeEnum;
+use Qiick\HttpBasics\Security\SecurityHeaderBuilder;
 use Qiick\HttpBasics\Security\SecurityHeadersPolicyData;
+use Qiick\HttpBasics\Uploads\FileNameSanitizer;
+use Qiick\HttpBasics\Uploads\HardFloor;
 use Qiick\HttpBasics\Uploads\ScanResultEnum;
 use Qiick\HttpBasics\Uploads\UploadValidator;
 
@@ -382,6 +387,7 @@ it('refuses values that would silently switch a protection off', function (strin
     'API routes as a string' => ['http-basics.api_routes', '*', 'http-basics.api_routes must be a non-empty list of path patterns.'],
     'no API routes' => ['http-basics.api_routes', [], 'http-basics.api_routes must be a non-empty list of path patterns.'],
     'blank API route' => ['http-basics.api_routes', ['api/*', ''], 'http-basics.api_routes must be a non-empty list of path patterns.'],
+    'API route of spaces only' => ['http-basics.api_routes', ['api/*', ' '], 'http-basics.api_routes must be a non-empty list of path patterns.'],
     'API route of another type' => ['http-basics.api_routes', ['api/*', 5], 'http-basics.api_routes must be a non-empty list of path patterns.'],
 ]);
 
@@ -396,6 +402,8 @@ it('refuses outbound hosts that can never match', function (mixed $allowedHosts)
     'padded wildcard' => [[' *']],
     'scheme' => [['http://api.test']],
     'path' => [['api.test/v1']],
+    'trailing dot' => [['api.test.']],
+    'trailing dot before a port' => [['api.test.:443']],
     'port zero' => [['api.test:0']],
     'port out of range' => [['api.test:65536']],
     'port of a bracketed address out of range' => [['[::1]:65536']],
@@ -513,3 +521,14 @@ it('refuses a cache store that is not an Illuminate repository', function (): vo
     expect(fn () => app(IdempotencyStoreContract::class))
         ->toThrow(InvalidArgumentException::class, 'The idempotency cache store must be an Illuminate cache repository.');
 });
+
+it('shares one instance of each stateless service', function (string $service): void {
+    expect(app($service))->toBe(app($service));
+})->with([
+    SecurityHeaderBuilder::class,
+    HardFloor::class,
+    FileNameSanitizer::class,
+    UploadValidator::class,
+    AllowedOriginsResolverContract::class,
+    Fingerprinter::class,
+]);

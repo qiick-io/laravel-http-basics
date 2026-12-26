@@ -56,6 +56,8 @@ trap 'rm -f "$report" "$result"' EXIT
 file_number=0
 failed=0
 
+bash scripts/pest-mutate.sh --baseline --exclude-group=http-server
+
 while IFS= read -r source_file; do
   file_number=$((file_number + 1))
   if (( (file_number - 1) % shard_count != shard - 1 )); then
@@ -63,7 +65,7 @@ while IFS= read -r source_file; do
   fi
 
   echo "::group::Mutate ${source_file}"
-  if ! vendor/bin/pest --exclude-group=http-server \
+  if ! bash scripts/pest-mutate.sh --exclude-group=http-server \
     --mutate --everything --path="$source_file" --min="$minimum_score" \
     --ignore-min-score-on-zero-mutations \
     --no-progress --colors=never | tee "$result"; then

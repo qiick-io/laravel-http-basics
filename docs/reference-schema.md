@@ -41,13 +41,13 @@ column. [SQLite generated columns](https://www.sqlite.org/gencol.html#compatibil
 | `lease` | `varchar(255)` | Opaque owner token, currently 64 hex characters (NOT NULL) |
 | `status` | `varchar(32)`, default `in_progress` | `in_progress` / `completed` |
 | `status_code` | `smallint` null | Completed replayable responses only |
-| `headers_json` | `text` null | Allowlisted replay headers (`Idempotent-Replayed` is never stored) |
+| `headers_json` | `text` null | Allowlisted replay headers (`Idempotent-Replayed` is never stored); see `schema_version` for the value encoding |
 | `body` | `longText` null | Capped by `max_response_bytes` (request bodies use `max_body_bytes`) |
 | `body_encoding` | `varchar(16)`, default `utf-8` | `utf-8`, or `base64` for a body that contains a NUL byte. The store rejects unknown encodings on live rows |
 | `request_id` | `varchar(128)` null | `X-Request-Id` of the claiming request; null when the id does not match the request-id pattern |
 | `trace_id` | `char(32)` null, indexed | W3C trace-id, lowercase hex; empty until a trace-context module fills it (indexed now so 1.0 needs no later index on a hot table) |
 | `metadata` | Laravel `json()` null | Namespaced keys with plain values, up to 4 KiB. Limited to non-secret values and excludes `tracestate`. |
-| `schema_version` | `smallint`, default `1` | The store writes version 1 and rejects unknown versions on live rows |
+| `schema_version` | `smallint`, default `1` | 1, or 2 when `headers_json` holds base64 values because a header is not valid UTF-8. The store rejects unknown versions on live rows |
 | `completed_at` | `datetime` null | Set when the response is stored or the key sealed (UTC) |
 | `created_at`, `updated_at` | `datetime` NOT NULL | Written as UTC by PHP; no database default |
 | `expires_at` | `datetime` | Future-dated; enforced on read; index for prune |

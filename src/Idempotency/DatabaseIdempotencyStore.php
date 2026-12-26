@@ -11,17 +11,21 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
+use JsonException;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
 
 /**
  * @api Database-backed idempotency store; cache is used only for cross-request locks.
  *
- * Fail-closed on complete: a QueryException after the handler seals the row as
+ * Fail-closed on complete: a failed write or encoding after the handler seals the row as
  * completed-without-body so a retry never re-runs the handler (NotReplayable).
  */
 final class DatabaseIdempotencyStore implements IdempotencyStoreContract
 {
     private const int SCHEMA_VERSION = 1;
+
+    /** Header values are base64: JSON cannot hold bytes that are not valid UTF-8. */
+    private const int BASE64_HEADERS_SCHEMA_VERSION = 2;
 
     private const string BODY_ENCODING = 'utf-8';
 
@@ -238,15 +242,18 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
 
         // pdo_pgsql cuts a text parameter at its first NUL byte without an error.
         $hasNulByte = str_contains($response->body, "\0");
+        $hasUtf8Headers = mb_check_encoding($response->headers, 'UTF-8');
+        $headers = $hasUtf8Headers ? $response->headers : array_map(base64_encode(...), $response->headers);
 
         try {
             $updated = $this->finishInProgressRow($claim, $lease, $now, [
                 'status_code' => $response->status,
-                'headers_json' => json_encode($response->headers, JSON_THROW_ON_ERROR),
+                'schema_version' => $hasUtf8Headers ? self::SCHEMA_VERSION : self::BASE64_HEADERS_SCHEMA_VERSION,
+                'headers_json' => json_encode($headers, JSON_THROW_ON_ERROR),
                 'body' => $hasNulByte ? base64_encode($response->body) : $response->body,
                 'body_encoding' => $hasNulByte ? self::NUL_SAFE_BODY_ENCODING : self::BODY_ENCODING,
             ]);
-        } catch (QueryException $exception) {
+        } catch (QueryException|JsonException $exception) {
             try {
                 $this->sealUnreplayable($claim, $now);
             } catch (IdempotencyStoreException $sealFailure) {
@@ -433,7 +440,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      * Completes the row only while it is still in progress under this lease, so a
      * request whose stale row was taken over can never overwrite the new owner.
      *
-     * @param  array{status_code: int|null, headers_json: string|null, body: string|null, body_encoding?: string}  $payloadColumns
+     * @param  array{status_code: int|null, headers_json: string|null, body: string|null, body_encoding?: string, schema_version?: int}  $payloadColumns
      * @return int rows updated
      */
     private function finishInProgressRow(
@@ -502,8 +509,9 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         }
 
         $version = $row['schema_version'] ?? null;
+        $hasBase64Headers = in_array($version, [self::BASE64_HEADERS_SCHEMA_VERSION, (string) self::BASE64_HEADERS_SCHEMA_VERSION], true);
 
-        if (($version !== self::SCHEMA_VERSION && $version !== (string) self::SCHEMA_VERSION)
+        if ((! $hasBase64Headers && ! in_array($version, [self::SCHEMA_VERSION, (string) self::SCHEMA_VERSION], true))
             || ! in_array($row['body_encoding'] ?? null, [self::BODY_ENCODING, self::NUL_SAFE_BODY_ENCODING], true)) {
             return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
@@ -534,6 +542,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
 
         $headersJson = $row['headers_json'] ?? null;
         $decodedHeaders = is_string($headersJson) ? json_decode($headersJson, true) : null;
+        $headers = is_array($decodedHeaders) ? $this->headersValue($decodedHeaders) : [];
         $body = is_string($row['body'] ?? null) ? $row['body'] : '';
 
         if ($row['body_encoding'] === self::NUL_SAFE_BODY_ENCODING) {
@@ -544,11 +553,19 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
             }
         }
 
-        $replay = new ReplayableResponseData(
-            (int) $status,
-            is_array($decodedHeaders) ? $this->headersValue($decodedHeaders) : [],
-            $body,
-        );
+        if ($hasBase64Headers) {
+            foreach ($headers as $name => $value) {
+                $decodedValue = base64_decode($value, true);
+
+                if ($decodedValue === false) {
+                    return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
+                }
+
+                $headers[$name] = $decodedValue;
+            }
+        }
+
+        $replay = new ReplayableResponseData((int) $status, $headers, $body);
 
         return new IdempotencyClaimData(ClaimOutcomeEnum::Replay, $replay, null, $scope, $key);
     }

@@ -315,6 +315,10 @@ Route::post('/api/keys', ...)->middleware(HandleIdempotencyMiddleware::class.':r
 app()->bind(CredentialBucketResolverContract::class, MyCredentialBucketResolver::class);
 ```
 
+The bucket names the credential, for example `organisation:<uuid>:key:<uuid>`. Never
+return the token or another secret: the bucket is stored in clear in the record and in
+cache keys, and the data export returns it.
+
 | Config / env | Default | Meaning |
 | --- | --- | --- |
 | `HTTP_BASICS_IDEMPOTENCY_STORE` | `cache` | `cache` or `database` (see `docs/reference-schema.md`). |
@@ -541,7 +545,8 @@ Each target is rebuilt on the trusted origin you pass (`config('app.url')`; only
 its scheme, host and port are used), never on the request's `Host`. Its query keeps
 the page or cursor parameter and only the parameters you allow. List your filter
 and sort keys, never `withQueryString()` alone: that copies every incoming
-parameter, including signatures and tokens.
+parameter, including signatures and tokens. A nested page name such as
+`page[number]` works too; add `page` to the list to keep `page[size]`.
 
 ```php
 use Qiick\HttpBasics\Http\PaginationLinkHeaderBuilder;
