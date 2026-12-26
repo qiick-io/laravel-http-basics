@@ -225,6 +225,9 @@ return [
             /*
              * Supported components: ip, user_agent, route
              *
+             * Keep `ip`: without it every anonymous client of a route shares one
+             * bucket, and anyone who learns a key gets the stored response replayed.
+             *
              * @var list<string>
              */
             'components' => ['ip', 'user_agent', 'route'],

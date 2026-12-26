@@ -302,7 +302,8 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
   (env `HTTP_BASICS_MIGRATIONS_LOAD`) is `true`, or, while it is unset, when
   `http-basics.idempotency.store` is `database`; publish with `http-basics-migrations`
   and set the switch to `false` to own it in the product instead. Schema in
-  `docs/reference-schema.md`. Edited in place until 1.0, forward-only after.
+  `docs/reference-schema.md`. Frozen since the first release candidate: a later
+  schema change comes as a new, forward-only migration.
 
 ## Translations
 
@@ -450,5 +451,5 @@ This package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Removal in major releases.** Starting with 1.0.0, remove deprecated
   public APIs only in a major release.
 - **Pre-1.0 changes.** A minor release may include breaking changes. Record
-  every break in `UPGRADING.md` before tagging the release. Migrations become
-  forward-only at 1.0.0.
+  every break in `UPGRADING.md` before tagging the release. Migrations are
+  forward-only since the first release candidate.

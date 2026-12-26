@@ -315,6 +315,10 @@ Route::post('/api/keys', ...)->middleware(HandleIdempotencyMiddleware::class.':r
 app()->bind(CredentialBucketResolverContract::class, MyCredentialBucketResolver::class);
 ```
 
+The bucket names the credential, for example `organisation:<uuid>:key:<uuid>`. Never
+return the token or another secret: the bucket is stored in clear in the record and in
+cache keys, and the data export returns it.
+
 | Config / env | Default | Meaning |
 | --- | --- | --- |
 | `HTTP_BASICS_IDEMPOTENCY_STORE` | `cache` | `cache` or `database` (see `docs/reference-schema.md`). |
