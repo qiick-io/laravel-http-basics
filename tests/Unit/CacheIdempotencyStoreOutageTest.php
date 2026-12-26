@@ -60,15 +60,49 @@ it('never answers New when the in-progress marker was not stored', function (Clo
     }],
 ]);
 
-it('turns a failed record read in complete() and sealUnreplayable() into a store failure', function (): void {
+it('seals the key when the record cannot be read after the handler ran', function (Closure $finish): void {
     [$store, $repository, $scope] = outageCacheStore();
     $now = new DateTimeImmutable;
     $claim = $store->claim($scope, 'k', 'fp', $now, idempotencyContext());
     $repository->isGetThrowing = true;
 
-    expect(fn () => $store->complete($claim, new ReplayableResponseData(201, [], 'ok'), $now))->toThrow(IdempotencyStoreException::class)
-        ->and(fn () => $store->sealUnreplayable($claim, $now))->toThrow(IdempotencyStoreException::class);
-});
+    $finish($store, $claim, $now);
+
+    $repository->isGetThrowing = false;
+
+    // Without the seal the marker would go stale and this retry would run the handler again.
+    expect($store->claim($scope, 'k', 'fp', $now->modify('+1 hour'), idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and(isLockFree($repository, $scope, 'k'))->toBeTrue();
+})->with([
+    'complete' => [static function (CacheIdempotencyStore $store, IdempotencyClaimData $claim, DateTimeImmutable $now): void {
+        expect(fn () => $store->complete($claim, new ReplayableResponseData(201, [], 'ok'), $now))
+            ->toThrow(IdempotencyStoreException::class, 'Failed to persist idempotent response; sealed unreplayable.');
+    }],
+    'seal' => [static function (CacheIdempotencyStore $store, IdempotencyClaimData $claim, DateTimeImmutable $now): void {
+        $store->sealUnreplayable($claim, $now);
+    }],
+]);
+
+it('reports the failed read when neither the record nor the seal marker can be used', function (Closure $finish, string $message): void {
+    [$store, $repository, $scope] = outageCacheStore();
+    $now = new DateTimeImmutable;
+    $claim = $store->claim($scope, 'k', 'fp', $now, idempotencyContext());
+    $repository->isGetThrowing = true;
+    $repository->isPutRefused = static fn (string $key): bool => true;
+
+    expect(fn () => $finish($store, $claim, $now))->toThrow(IdempotencyStoreException::class, $message)
+        // Nothing durable says the handler ran, so the lock stays until lock_ttl.
+        ->and(isLockFree($repository, $scope, 'k'))->toBeFalse();
+})->with([
+    'complete' => [
+        static fn (CacheIdempotencyStore $store, IdempotencyClaimData $claim, DateTimeImmutable $now) => $store->complete($claim, new ReplayableResponseData(201, [], 'ok'), $now),
+        'Failed to persist idempotent response and to seal it unreplayable.',
+    ],
+    'seal' => [
+        static fn (CacheIdempotencyStore $store, IdempotencyClaimData $claim, DateTimeImmutable $now) => $store->sealUnreplayable($claim, $now),
+        'Failed to read idempotency marker.',
+    ],
+]);
 
 it('abandons on a best-effort basis when the cache fails, still freeing the lock', function (): void {
     [$store, $repository, $scope] = outageCacheStore();
