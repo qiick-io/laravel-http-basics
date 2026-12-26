@@ -142,6 +142,10 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             $this->failComplete($claim, $now, $exception);
         }
 
+        if ($existing === null) {
+            $this->failComplete($claim, $now, null);
+        }
+
         if (! is_array($existing) || ($existing['lease'] ?? null) !== $claim->lease) {
             throw new IdempotencyStoreException('Idempotency lease mismatch on complete.');
         }
@@ -173,12 +177,19 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
 
         $recordKey = $claim->scope->cacheKey($claim->key);
 
+        $readFailure = null;
+
         try {
             $existing = $this->read($recordKey);
         } catch (IdempotencyStoreException $exception) {
-            // The handler ran and the record cannot be read: without the marker it goes stale and a retry runs the handler again.
+            $existing = null;
+            $readFailure = $exception;
+        }
+
+        if ($existing === null) {
+            // The handler ran and its record is unreadable or gone (evicted, `cache:clear`): without the marker a retry runs the handler again.
             if (! $this->sealedKeys->mark($claim->scope, $claim->key)) {
-                throw $exception;
+                throw $readFailure ?? new IdempotencyStoreException('Failed to seal unreplayable marker.');
             }
 
             $this->releaseLock($recordKey, $claim->lease);
