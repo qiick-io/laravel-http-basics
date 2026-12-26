@@ -8,6 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.6] - 2026-12-26
+
+### Changed
+
+- **Config validation.** Boot and `http-basics:check` now also refuse an `api_routes` entry of spaces only and a `request_id.outbound.allowed_hosts` entry with a trailing dot, such as `example.com.`. Neither matched the routes or host it seems to name.
+- **Docs.** `docs/public-api.md` now says that migrations are forward-only since the first release candidate, as the README and the migration already did. The README and `CredentialBucketResolverContract` say that the bucket must name the credential and never be the secret itself, because it is stored in clear and exported. The published config explains why `idempotency.anonymous.components` should keep `ip`.
+- **Support policy.** `SECURITY.md` says how long a major version is supported. The current major version gets every fix. The previous one gets security fixes for 6 months after the next one ships, and never past the end of security support of the newest Laravel version it supports. New Laravel versions are added in minor releases.
+
+### Fixed
+
+- **Idempotency on the cache store.** When the cache could not read the record after the handler had run, the key stayed in progress, and a retry after the stale window ran the handler again. The store now writes the `:sealed` marker, as it does when the write fails, so the retry answers `idempotency_not_replayable`.
+- **Data export.** `HttpBasicsExporter` no longer reads the replay headers and bodies that it leaves out of the result, and it reads 500 records at a time. In a local test with 100,000 records of 2 KB, the peak memory fell from 680 MB to 250 MB. The rest is the returned array, which still grows with the number of records.
+- **Idempotency on the database store.** A response with a replay header that is not valid UTF-8, such as a `Location` with raw Latin-1 bytes, answered 500 after the handler had run, and a retry after the stale window ran the handler again. The store now keeps such headers as base64 (`schema_version = 2`) and replays them byte for byte.
+- **Pagination `Link` header.** A nested page or cursor name such as `page[number]` no longer gives links without the page.
+- **Upgrade guide.** The rc.5 notes say to set the cache driver back from `deadlock-retrying-database` to `database` before a rollback.
+- **Idempotency on the database store.** When the headers of a response cannot be encoded, for example because of a header name that is not valid UTF-8, the key is now sealed, so a retry never runs the handler again.
+
+### Upgrade notes
+
+- No migration is needed. Earlier release candidates answer `idempotency_not_replayable` for rows with `schema_version = 2`, for example during a rolling deploy or after a rollback.
+- Remove the trailing dot from hosts in `HTTP_BASICS_OUTBOUND_HOSTS`, and blank entries from `api_routes`. Otherwise the app does not boot. `php artisan http-basics:check` names the key.
+
 ## [1.0.0-rc.5] - 2026-12-24
 
 ### Added
@@ -557,7 +579,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.5...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.6...HEAD
+[1.0.0-rc.6]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.5...v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.2...v1.0.0-rc.3
