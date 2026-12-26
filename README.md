@@ -66,6 +66,10 @@ idempotency stores and exits with status 1 when a check fails.
 It warns when the default credential bucket resolver is still in use and
 anonymous idempotency is disabled. Installations without keyed routes can
 ignore this warning. The warning itself leaves the check successful.
+It also warns when idempotency uses the `array` or `null` cache driver, which share
+nothing between requests, and lists routes where the idempotency middleware does
+nothing because `idempotency.methods` leaves out their method. These warnings leave
+the check successful too.
 
 ### Fleet error shape (landed)
 
@@ -190,7 +194,7 @@ application code. The package reads no environment variables for security header
 
 | Config key under `http-basics` | Default | Meaning |
 | --- | --- | --- |
-| `security.x_frame_options` | `DENY` | Default `X-Frame-Options` header for web responses. |
+| `security.x_frame_options` | `DENY` | Default `X-Frame-Options` header for web responses: `DENY` or `SAMEORIGIN`. |
 | `security.referrer_policy` | `strict-origin-when-cross-origin` | Default `Referrer-Policy` header. |
 | `security.permissions_policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | Default `Permissions-Policy` header. A header already set on the response takes precedence. |
 | `security.csp.mode` | `enforce` | `enforce` / `report-only` / `both`. |
@@ -310,6 +314,10 @@ Route::post('/api/keys', ...)->middleware(HandleIdempotencyMiddleware::class.':r
 // Product bucket from server state (never request input):
 app()->bind(CredentialBucketResolverContract::class, MyCredentialBucketResolver::class);
 ```
+
+The bucket names the credential, for example `organisation:<uuid>:key:<uuid>`. Never
+return the token or another secret: the bucket is stored in clear in the record and in
+cache keys, and the data export returns it.
 
 | Config / env | Default | Meaning |
 | --- | --- | --- |
@@ -454,6 +462,12 @@ predicts the counts. Real runs forget matching database fallback seals and dispa
 the caller has a transaction on Laravel's default connection. The user's own row
 belongs to the product.
 
+The database adapter erases 250 records per transaction. If a run fails or a queue job
+times out, the committed batches stay erased and calling `erase()` again finishes the
+rest. The report and event of that second run count only the records that were left.
+Call it outside a transaction for a subject with many records: a transaction of the
+caller keeps every lock until it ends.
+
 Database records with neither a user key nor a credential UUID can contain
 personal data from requests such as sign-up or guest checkout. The database section
 of the erasure report counts only records linked to the subject by user key or
@@ -531,7 +545,8 @@ Each target is rebuilt on the trusted origin you pass (`config('app.url')`; only
 its scheme, host and port are used), never on the request's `Host`. Its query keeps
 the page or cursor parameter and only the parameters you allow. List your filter
 and sort keys, never `withQueryString()` alone: that copies every incoming
-parameter, including signatures and tokens.
+parameter, including signatures and tokens. A nested page name such as
+`page[number]` works too; add `page` to the list to keep `page[size]`.
 
 ```php
 use Qiick\HttpBasics\Http\PaginationLinkHeaderBuilder;

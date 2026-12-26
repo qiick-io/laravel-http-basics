@@ -52,6 +52,8 @@ final class PackageConfigValidator
             $this->settings->uploadPolicyResolver(...),
             $this->settings->requestIdAcceptFrom(...),
             $this->validateRequestIdAcceptPattern(...),
+            $this->validateOutboundHosts(...),
+            $this->validateApiRoutes(...),
             $this->settings->cspMode(...),
             $this->validateStrictCspProfile(...),
             $this->validateCspHashes(...),
@@ -335,6 +337,13 @@ final class PackageConfigValidator
             }
         }
 
+        $frameOptions = $this->settings->value('security.x_frame_options');
+
+        // Browsers ignore any other value, which leaves the page open to framing. A blank one takes the default.
+        if (is_string($frameOptions) && ! in_array(strtoupper($frameOptions), ['', 'DENY', 'SAMEORIGIN'], true)) {
+            yield new InvalidArgumentException('http-basics.security.x_frame_options must be DENY or SAMEORIGIN.');
+        }
+
         try {
             $reportUri = $this->settings->optionalString('security.csp.report_uri');
         } catch (InvalidArgumentException) {
@@ -380,6 +389,64 @@ final class PackageConfigValidator
 
         if (! str_starts_with($body, '\A') || ! str_ends_with($body, '\z')) {
             throw new InvalidArgumentException($message);
+        }
+    }
+
+    /** @throws InvalidArgumentException for an entry that can never match a host, which would silently stop propagation. */
+    private function validateOutboundHosts(): void
+    {
+        $allowedHosts = $this->settings->value('request_id.outbound.allowed_hosts') ?? [];
+        $message = 'http-basics.request_id.outbound.allowed_hosts must be a list of host or host:port entries, or * for every host. A scheme, a path, a trailing dot or a partial wildcard never matches.';
+
+        if (! is_array($allowedHosts)) {
+            throw new InvalidArgumentException($message);
+        }
+
+        foreach ($allowedHosts as $allowedHost) {
+            if (! is_string($allowedHost) || ! $this->canMatchOutboundHost($allowedHost)) {
+                throw new InvalidArgumentException($message);
+            }
+        }
+    }
+
+    /** Accepts what RequestIdPropagator can match. It skips a blank entry, as an unset variable gives. */
+    private function canMatchOutboundHost(string $allowedHost): bool
+    {
+        if ($allowedHost === '*') {
+            return true;
+        }
+
+        $allowedHost = trim($allowedHost);
+
+        if ($allowedHost === '' || filter_var($allowedHost, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
+            return true;
+        }
+
+        if (preg_match('/\A(?:\[([^\]]+)\]|[^\s:\/?#@\[\]*\\\\]+(?<!\.))(?::(\d{1,5}))?\z/', $allowedHost, $matches, PREG_UNMATCHED_AS_NULL) !== 1) {
+            return false;
+        }
+
+        $ipv6 = $matches[1] ?? null;
+        $port = $matches[2] ?? null;
+
+        return ($ipv6 === null || filter_var($ipv6, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false)
+            && ($port === null || ((int) $port >= 1 && (int) $port <= 65535));
+    }
+
+    /** @throws InvalidArgumentException for a value that would fall back to the default list or match no route. */
+    private function validateApiRoutes(): void
+    {
+        $apiRoutes = $this->settings->value('api_routes');
+
+        // Null takes the default list, as in every other key.
+        if ($apiRoutes === null) {
+            return;
+        }
+
+        $patterns = array_filter($this->settings->stringList('api_routes'), static fn (string $pattern): bool => trim($pattern) !== '');
+
+        if (! is_array($apiRoutes) || $apiRoutes === [] || array_values($patterns) !== array_values($apiRoutes)) {
+            throw new InvalidArgumentException('http-basics.api_routes must be a non-empty list of path patterns.');
         }
     }
 

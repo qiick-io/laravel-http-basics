@@ -55,6 +55,28 @@ it('links only prev and next for a cursor paginator, and nothing on a single pag
         ->and(PaginationLinkHeaderBuilder::build($singlePage, PAGINATION_TEST_ORIGIN))->toBeNull();
 });
 
+it('links a nested page name such as page[number] without its siblings', function (): void {
+    $paginator = (new LengthAwarePaginator(range(1, 10), 95, 10, 3, ['path' => PAGINATION_TEST_PATH, 'pageName' => 'page[number]']))
+        ->appends(['page' => ['size' => '10', 'number' => '3']]);
+
+    expect(PaginationLinkHeaderBuilder::build($paginator, PAGINATION_TEST_ORIGIN))->toBe(
+        '<https://api.example.test/api/v1/users?page%5Bnumber%5D=1>; rel="first", '
+        .'<https://api.example.test/api/v1/users?page%5Bnumber%5D=2>; rel="prev", '
+        .'<https://api.example.test/api/v1/users?page%5Bnumber%5D=4>; rel="next", '
+        .'<https://api.example.test/api/v1/users?page%5Bnumber%5D=10>; rel="last"'
+    )
+        ->and(PaginationLinkHeaderBuilder::build($paginator, PAGINATION_TEST_ORIGIN, ['page']))
+        ->toContain('<https://api.example.test/api/v1/users?page%5Bsize%5D=10&page%5Bnumber%5D=4>; rel="next"');
+});
+
+it('links a nested cursor name', function (): void {
+    $items = collect([['id' => 1], ['id' => 2], ['id' => 3]]);
+    $paginator = new CursorPaginator($items, 2, null, ['path' => PAGINATION_TEST_PATH, 'parameters' => ['id'], 'cursorName' => 'page[after]']);
+
+    expect(PaginationLinkHeaderBuilder::build($paginator, PAGINATION_TEST_ORIGIN))
+        ->toMatch('#^<https://api\.example\.test/api/v1/users\?page%5Bafter%5D=[\w-]+>; rel="next"$#');
+});
+
 it('keeps only the allowed query parameters', function (): void {
     $paginator = (new LengthAwarePaginator(range(1, 10), 20, 10, 1, ['path' => PAGINATION_TEST_PATH]))
         ->appends(['sort' => 'name', 'filter' => ['status' => 'active'], 'signature' => 'secret', 'token' => 'secret']);

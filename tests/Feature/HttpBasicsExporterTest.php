@@ -229,6 +229,42 @@ it('returns plain JSON values without lookup hashes, leases or replay content', 
         ->and(DB::table('idempotency_records')->get()->all())->toEqual($before);
 });
 
+// A subject with 100,000 records of 2 KB needed 730 MB, because the export read the bodies it never returns.
+it('does not read replay bodies or headers, and fills every exported column', function (): void {
+    seedExportRow([
+        'organisation_id' => (string) Str::uuid(),
+        'credential_public_id' => (string) Str::uuid(),
+    ]);
+    DB::enableQueryLog();
+
+    $rows = app(HttpBasicsExporter::class)->export('user-1', (string) Str::uuid())['idempotency_records']['rows'];
+
+    expect($rows[0])->not->toContain(null)
+        ->and(DB::getQueryLog()[0]['query'])->not->toMatch('/\*|\b(?:body|headers_json|key_hash|fingerprint|lease)\b/');
+});
+
+it('exports a subject with more records than one page, in id order', function (): void {
+    $seeded = seedExportRow();
+    $paths = array_map(static fn (int $number): string => '/items/'.$number, range(1, 500));
+
+    foreach (array_chunk($paths, 100) as $chunk) {
+        DB::table('idempotency_records')->insert(array_map(static fn (string $path): array => [
+            ...$seeded,
+            'public_id' => (string) Str::uuid7(),
+            'key_hash' => hash('sha256', $path),
+            'path' => $path,
+        ], $chunk));
+    }
+
+    seedExportRow(['user_id' => 'other', 'path' => '/other']);
+    DB::enableQueryLog();
+
+    $rows = app(HttpBasicsExporter::class)->export('user-1', (string) Str::uuid())['idempotency_records']['rows'];
+
+    expect(array_column($rows, 'path'))->toBe(['/items', ...$paths])
+        ->and(array_column(DB::getQueryLog(), 'query'))->toHaveCount(2)->each->toContain('limit 500');
+});
+
 it('refuses malformed subject and organisation identifiers', function (string $argument, mixed $value): void {
     $exporter = app(HttpBasicsExporter::class);
     $userPublicId = (string) Str::uuid();

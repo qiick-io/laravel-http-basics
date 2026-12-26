@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use Qiick\HttpBasics\Contracts\UploadPolicyResolverContract;
+use Qiick\HttpBasics\Errors\ErrorCodeEnum;
 use Qiick\HttpBasics\Uploads\ConfigUploadPolicyResolver;
 use Qiick\HttpBasics\Uploads\MismatchModeEnum;
+use Qiick\HttpBasics\Uploads\UploadRejectedException;
 
 it('resolves the files context with restrictive defaults from config', function (): void {
     /** @var array{uploads: array{contexts: array<string, mixed>, magic_signatures: array<string, mixed>}} $config */
@@ -66,6 +68,8 @@ it('rejects mistyped upload config at boot and names the key', function (string 
     'context entry' => ['http-basics.uploads.contexts.files', 'not-a-policy'],
     'invalid maximum' => ['http-basics.uploads.contexts.files.max_bytes', 'unlimited'],
     'overflowing limit' => ['http-basics.uploads.contexts.files.max_bytes', (string) PHP_INT_MAX.'0'],
+    'negative maximum' => ['http-basics.uploads.contexts.files.max_bytes', -1],
+    'negative maximum string' => ['http-basics.uploads.contexts.files.max_bytes', '-1'],
     'fractional ratio' => ['http-basics.uploads.contexts.files.max_uncompressed_ratio', 5.5],
     'archive maximum' => ['http-basics.uploads.contexts.files.max_uncompressed_bytes', false],
     'extension allowlist' => ['http-basics.uploads.contexts.files.allowed_extensions', ['png' => true]],
@@ -107,4 +111,17 @@ it('keeps explicit nullable allowlists, integer limits and magic overrides', fun
         ->and($barePolicy->allowsArchives())->toBeFalse()
         ->and($barePolicy->maxUncompressedBytes())->toBeNull()
         ->and($barePolicy->magicSignatures())->toBe([]);
+});
+
+it('refuses blank names in upload contexts, lists and signatures', function (array $contexts, array $magic, string $message): void {
+    expect(fn () => new ConfigUploadPolicyResolver($contexts, $magic))->toThrow(InvalidArgumentException::class, $message);
+})->with([
+    'context without a name' => [['' => []], [], 'http-basics.uploads.contexts must map context names to policy arrays.'],
+    'blank extension' => [['files' => ['allowed_extensions' => ['png', '  ']]], [], 'http-basics.uploads.contexts.files.allowed_extensions must be a list of strings.'],
+    'signature without an extension' => [[], ['' => ['8950']], 'http-basics.uploads.magic_signatures must map extensions to lists of signatures.'],
+]);
+
+it('rejects an upload with 422 unless the caller names another status', function (): void {
+    expect((new UploadRejectedException(ErrorCodeEnum::UploadForbiddenType, 'Blocked.'))->getStatusCode())->toBe(422)
+        ->and((new UploadRejectedException(ErrorCodeEnum::UploadForbiddenType, 'Too large.', 413))->getStatusCode())->toBe(413);
 });

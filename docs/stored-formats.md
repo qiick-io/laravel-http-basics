@@ -37,13 +37,20 @@ Parsed field and file entries retain their order, including within nested arrays
 Changing that order changes the fingerprint. When a raw body is available, its
 bytes must also match, so reordering fields in an encoded body can cause a
 payload mismatch even if the application parses the same field values.
+A JSON integer outside the 64-bit range has the same fingerprint as a string with the
+same digits: `{"amount":12345678901234567890}` and `{"amount":"12345678901234567890"}`
+match, so a retry that switches between the two replays the stored response instead
+of answering a payload mismatch.
 The prefix prevents a match with non-JSON requests fingerprinted by earlier betas.
 
 ## Database row and body
 
 The database store writes `schema_version = 1` and `body_encoding = 'utf-8'`. A
 body that contains a NUL byte is written as base64 with `body_encoding = 'base64'`,
-because PostgreSQL text columns cannot hold that byte. A live row with any other
+because PostgreSQL text columns cannot hold that byte. When a replay header is not
+valid UTF-8, which JSON cannot hold, the row gets `schema_version = 2` and every value
+in `headers_json` is base64. Releases that read only version 1 refuse such a row
+instead of replaying encoded headers. A live row with any other
 version or encoding answers `idempotency_not_replayable` before its payload is read
 or its lease can be taken over. The cache store enforces the replay record's payload
 version separately.

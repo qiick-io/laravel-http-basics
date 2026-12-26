@@ -196,7 +196,7 @@ The package also uses role nouns of its own next to the fleet's (`Resolver`,
 
 ## Config keys
 
-- `api_routes` shares route patterns across locale, errors, idempotency and security headers.
+- `api_routes` (a non-empty list) shares route patterns across locale, errors, idempotency and security headers.
 
 Every key below sits under `http-basics.` in `config/http-basics.php`; the published
 file documents each one.
@@ -210,13 +210,13 @@ file documents each one.
 - `request_id.accept_pattern`
 - `request_id.accept_from`
 - `request_id.trust_wildcard_proxies`
-- `request_id.outbound.allowed_hosts`
+- `request_id.outbound.allowed_hosts` (`host`, `host:port`, or `*` for every host)
 - `locale.supported`
 - `locale.cookie`
 - `locale.fallback`
 - `locale.max_header_bytes`
 - `locale.max_languages`
-- `security.x_frame_options`
+- `security.x_frame_options` (`DENY` or `SAMEORIGIN`)
 - `security.referrer_policy`
 - `security.permissions_policy`
 - `security.csp.mode`
@@ -302,7 +302,8 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
   (env `HTTP_BASICS_MIGRATIONS_LOAD`) is `true`, or, while it is unset, when
   `http-basics.idempotency.store` is `database`; publish with `http-basics-migrations`
   and set the switch to `false` to own it in the product instead. Schema in
-  `docs/reference-schema.md`. Edited in place until 1.0, forward-only after.
+  `docs/reference-schema.md`. Frozen since the first release candidate: a later
+  schema change comes as a new, forward-only migration.
 
 ## Translations
 
@@ -394,6 +395,10 @@ with a `Z` suffix. Fractional seconds are truncated and absent timestamps are
 The `metadata` member is therefore one compact JSON string (the stored object,
 nested objects and arrays included) or `null`: decode it to read its keys.
 
+The exporter reads 500 records at a time and never reads replay headers or bodies.
+It still returns every row in one array, so its memory use grows with the number of
+stored records of the subject: about 250 MB for 100,000 of them.
+
 Every store is `observed`: this package stores operational metadata, not data the
 person provided under consent or contract. Rows come in `id` order. Full rows are
 returned when the record's `user_id` is the subject, or when it has no `user_id`
@@ -446,5 +451,5 @@ This package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Removal in major releases.** Starting with 1.0.0, remove deprecated
   public APIs only in a major release.
 - **Pre-1.0 changes.** A minor release may include breaking changes. Record
-  every break in `UPGRADING.md` before tagging the release. Migrations become
-  forward-only at 1.0.0.
+  every break in `UPGRADING.md` before tagging the release. Migrations are
+  forward-only since the first release candidate.

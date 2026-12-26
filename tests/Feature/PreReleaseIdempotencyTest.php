@@ -60,7 +60,8 @@ it('fails closed independently on unknown row versions and body encodings', func
     $this->postJson('/api/pre-release', [], $headers)->assertCreated()->assertJsonPath('run', 2)
         ->assertHeader('Idempotent-Replayed', 'true');
 })->with([
-    'version' => [['schema_version' => 2]],
+    'version' => [['schema_version' => 3]],
+    'headers that are not valid base64' => [['schema_version' => 2]],
     'encoding' => [['body_encoding' => 'gzip']],
     'body that is not valid base64' => [['body_encoding' => 'base64']],
 ]);
