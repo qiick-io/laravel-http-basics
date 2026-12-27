@@ -11,6 +11,7 @@ use Illuminate\Console\Command;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\Store;
+use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\Router;
@@ -156,6 +157,11 @@ final class CheckHttpBasicsCommand extends Command
             }
 
             $this->warnIfCacheNotShared($cache->getStore(), $resource);
+
+            // Both adapters use cache for locks and seals, even when records are in the database.
+            if ($storeName === null || $storeName === $this->getLaravel()->make(ConfigRepository::class)->get('cache.default')) {
+                $this->warn(OutputFormatter::escape("{$resource} uses the application default cache. cache:clear and optimize:clear can remove idempotency state. Set HTTP_BASICS_IDEMPOTENCY_CACHE_STORE to a dedicated store with separate backing storage."));
+            }
 
             // Both idempotency adapters use cache, including for locks and seals.
             $cache->get('http-basics:check:'.Str::uuid());

@@ -32,6 +32,17 @@ it('reports a healthy cache-backed configuration', function (): void {
         ->assertSuccessful();
 });
 
+it('warns when Laravel cache clears can affect the idempotency store', function (?string $storeName): void {
+    config(['cache.default' => 'array', 'http-basics.idempotency.cache_store' => $storeName]);
+
+    $this->artisan('http-basics:check')
+        ->expectsOutputToContain('uses the application default cache. cache:clear and optimize:clear can remove idempotency state.')
+        ->assertSuccessful();
+})->with([
+    'implicit default' => [null],
+    'explicit default' => ['array'],
+]);
+
 it('warns when keyed requests have no default idempotency bucket and keeps the check successful', function (): void {
     $this->artisan('http-basics:check')
         ->expectsOutputToContain('No idempotency bucket resolver is configured and anonymous idempotency is disabled.')
@@ -171,6 +182,7 @@ it('does not warn about a shared cache store, or about the array store in tests'
 
     $this->artisan('http-basics:check')
         ->doesntExpectOutputToContain('shares no locks')
+        ->doesntExpectOutputToContain('uses the application default cache')
         ->assertSuccessful();
 })->with([
     'file in production' => ['file', 'production'],

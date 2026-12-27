@@ -322,12 +322,13 @@ cache keys, and the data export returns it.
 | Config / env | Default | Meaning |
 | --- | --- | --- |
 | `HTTP_BASICS_IDEMPOTENCY_STORE` | `cache` | `cache` or `database` (see `docs/reference-schema.md`). |
+| `HTTP_BASICS_IDEMPOTENCY_CACHE_STORE` | Application default | Named cache store for both adapters. In deployed apps, use a dedicated store with isolated backing storage. |
 | `HTTP_BASICS_IDEMPOTENCY_TTL_SECONDS` | `86400` | Completed record TTL from completion time, up to 24 hours. Must be greater than `lock_ttl_seconds` so the record outlives the active lock. |
 | `HTTP_BASICS_IDEMPOTENCY_LOCK_TTL_SECONDS` | `60` | Must be positive and greater than `max_handler_seconds`. Sets `Retry-After` on 409 conflicts. |
 | `HTTP_BASICS_IDEMPOTENCY_MAX_HANDLER_SECONDS` | `55` | Positive handler budget. A route override must be below the lock TTL and at most the stale window. |
 | `HTTP_BASICS_IDEMPOTENCY_STALE_AFTER_SECONDS` | `60` | Positive window before an in-flight claim can be recovered. Must cover the handler budget. Sets `Retry-After` on 503 responses. |
 | `idempotency.key_format` | `uuid` | `uuid` or `sf-string`. Both read the RFC 9651 String of draft-ietf-httpapi-idempotency-key-header-09 (`"8e03…"`, quotes and `\"` / `\\` escapes removed before storage) or the same key bare; `uuid` then requires a UUID. |
-| `idempotency.anonymous.enabled` | `false` | Public writes via HMAC bucket (`ip`, `user_agent`, `route`). |
+| `idempotency.anonymous.enabled` | `false` | Public writes via HMAC bucket. The components must include `ip`. `user_agent` and `route` are optional. |
 | `HTTP_BASICS_IDEMPOTENCY_ANON_SECRET` | — | Required ≥32 bytes when anon is enabled. |
 
 Refusals use fleet JSON (`message` + `error`): `idempotency_key_required`,
@@ -367,6 +368,23 @@ store checks the lease and writes the record in separate operations. When a
 stale claim is taken over between those operations, an old claimant can
 overwrite the replacement. Both stores require a shared cache for locks across
 workers.
+
+#### Deploying with idempotency
+
+For writes that must survive application cache clears, use the database adapter
+and a dedicated shared cache for locks and seals. When using the cache adapter,
+the dedicated cache also holds the replay records. Define a store such as
+`idempotency` in `config/cache.php` and set
+`HTTP_BASICS_IDEMPOTENCY_CACHE_STORE=idempotency`. Give it backing storage that
+the application's default store cannot flush, such as a separate persistent
+Redis database or a separate database cache table and lock table. A different
+cache prefix on the same Redis database does not isolate a flush.
+
+Run `php artisan http-basics:check` before deploying. It warns if the configured
+cache store is unset or matches the application's default store. Keep the
+idempotency store out of deployment cache-clearing commands. While still using
+the default store, avoid `cache:clear` and use `optimize:clear --except=cache`
+when clearing Laravel's bootstrap caches.
 
 **4xx responses are stored and replayed too**, except 429. This includes a 403 or 422
 that the handler throws. A retry with the same key gets the same response until the
@@ -501,8 +519,9 @@ In an application with Laravel Boost, run `php artisan boost:install` and select
 | Outbound leak | Allowlist decides at send time from the real URI; cross-host/port redirects strip `X-Request-Id`; caller-supplied header wins (no duplicate). |
 | Cross-credential replay | Server-side credential bucket + owner lease; unique `(bucket, key_hash)`; never a request-controlled bucket. |
 | Digest change | `key_hash` and fingerprints name their version and algorithm (`v2:sha256:…`); a form this release cannot read is never replayed nor re-run, and an erased key keeps a tombstone until it expires ([docs/stored-formats.md](docs/stored-formats.md)). |
-| Anonymous bucket | Best-effort de-duplication, **not** an identity boundary; HMAC secret rotatable with an expiry drain (rotation invalidates anon records, see [docs/stored-formats.md](docs/stored-formats.md)); depends on TrustProxies. |
+| Anonymous bucket | Best-effort de-duplication, **not** an identity boundary. The bucket requires `ip`, which depends on TrustProxies. List the actual reverse proxies so client-supplied forwarding headers cannot set the address. Rotate the HMAC secret with an expiry drain (see [docs/stored-formats.md](docs/stored-formats.md)). |
 | Secret replay | Route `replayable=false` + header deny-list + text/JSON only; API-key issuance must be non-replayable. |
+| Deployment cache flush | `cache:clear` and `optimize:clear` flush the default store. A retry can execute again if its replay record or seal is lost. For production configuration, see [Deploying with idempotency](#deploying-with-idempotency). |
 | Retry storms / double execution | 409 while lock held; lease-conditional complete. A cache store that evicts or loses the in-progress marker or the `:sealed` entry (an LRU cache under memory pressure, a restart without persistence) lets a retry run the handler again: use a shared, persistent cache (Redis with persistence and no eviction of these keys) or the database store for idempotency. Config requires `max_handler_seconds` **strictly less than** store `lock_ttl_seconds` so a route cannot claim a handler budget that outlives the lock. Soft overrun remains possible: `max_handler_seconds` is checked **after** `$next` returns, so a hung or wall-clock-skewed handler can still hold the request past lock expiry; once the lock and `stale_after` elapse, another worker may claim `New` (crash-recovery takeover by design). Bound handlers and keep lock TTL above real p99 latency. |
 | Cache poisoning | `Vary: Accept-Language` whenever Accept-Language was read on an API route; authenticated responses documented `Cache-Control: private`. |
 | Proxy trust | Same configured proxies as TrustProxies, evaluated independently of middleware order / request static state. |
