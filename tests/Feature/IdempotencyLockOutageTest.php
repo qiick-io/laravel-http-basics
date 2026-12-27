@@ -11,6 +11,7 @@ declare(strict_types=1);
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Qiick\HttpBasics\Contracts\IdempotencyStoreContract;
@@ -21,6 +22,7 @@ use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
 use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 use Qiick\HttpBasics\Idempotency\SealedKeyMarker;
+use Qiick\HttpBasics\Tests\Support\FaultyCacheRepository;
 use Qiick\HttpBasics\Tests\Support\FaultyLockStore;
 
 beforeEach(function (): void {
@@ -136,3 +138,56 @@ it('answers a sealed key at once, even while another request holds its lock', fu
 
     expect($store->claim($scope, 'k', 'fp', new DateTimeImmutable, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable);
 })->with(['cache', 'database']);
+
+it('never hides the outcome of a replacement behind a late seal', function (string $kind, string $finish, bool $isReplacementCompleted): void {
+    $cache = new FaultyCacheRepository(new ArrayStore);
+    $store = $kind === 'cache'
+        ? new CacheIdempotencyStore($cache, 3600, 30, 5)
+        : new DatabaseIdempotencyStore(DB::connection(), $cache, 'idempotency_records', 3600, 30, 5);
+    $scope = new IdempotencyScopeData('b', 'POST', '/x');
+    $now = new DateTimeImmutable;
+    $claim = $store->claim($scope, 'k', 'fp', $now, idempotencyContext());
+
+    // The first claimant finds no record (cache) or cannot write its row (database), and falls back to the marker.
+    $isWriteFailing = $kind === 'database';
+    $cache->forget($scope->cacheKey('k'));
+    DB::connection()->beforeExecuting(static function (string $query, array $bindings) use (&$isWriteFailing): void {
+        if ($isWriteFailing && str_starts_with($query, 'update')) {
+            throw new QueryException('testing', $query, $bindings, new RuntimeException('database write failed'));
+        }
+    });
+
+    // Right before the marker lands, its lock runs out and another request takes the key over.
+    $hasTakenOver = false;
+    $cache->isPutThrowing = function (string $key) use (&$hasTakenOver, &$isWriteFailing, $store, $scope, $now, $isReplacementCompleted): bool {
+        if (! $hasTakenOver && str_ends_with($key, ':sealed')) {
+            $hasTakenOver = true;
+            $isWriteFailing = false;
+            $this->travel(31)->seconds();
+            $takeover = $now->modify('+31 seconds');
+            $replacement = $store->claim($scope, 'k', 'fp', $takeover, idempotencyContext());
+
+            if ($isReplacementCompleted) {
+                $store->complete($replacement, new ReplayableResponseData(201, [], 'replacement'), $takeover);
+            }
+        }
+
+        return false;
+    };
+
+    if ($finish === 'complete') {
+        expect(fn () => $store->complete($claim, new ReplayableResponseData(201, [], 'late'), $now))->toThrow(IdempotencyStoreException::class, 'sealed unreplayable');
+    } else {
+        $store->sealUnreplayable($claim, $now);
+    }
+
+    expect($hasTakenOver)->toBeTrue()
+        ->and($cache->get($scope->cacheKey('k').':sealed'))->toBeTrue();
+
+    $this->travel(31)->seconds();
+    $retry = $store->claim($scope, 'k', 'fp', $now->modify('+62 seconds'), idempotencyContext());
+
+    // A replacement that died leaves the seal in charge: the first handler did run.
+    expect($retry->outcome)->toBe($isReplacementCompleted ? ClaimOutcomeEnum::Replay : ClaimOutcomeEnum::NotReplayable)
+        ->and($retry->replay?->body)->toBe($isReplacementCompleted ? 'replacement' : null);
+})->with(['cache', 'database'])->with(['complete', 'seal'])->with(['replacement completed' => true, 'replacement died' => false]);

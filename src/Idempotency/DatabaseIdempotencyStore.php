@@ -67,16 +67,17 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
             return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
-        if ($this->sealedKeys->isMarked($scope, $key)) {
-            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
-        }
-
         // A live completed row answers before contending for the lock.
         $existing = $this->findRow($scope->bucket, $key);
         $settled = $this->settledClaim($existing, $fingerprint, $scope, $key, $now);
 
         if ($settled !== null) {
             return $settled;
+        }
+
+        // After the row: a late seal of an earlier claimant never hides a completed replacement.
+        if ($this->sealedKeys->isMarked($scope, $key)) {
+            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         $lease = bin2hex(random_bytes(32));
@@ -114,17 +115,15 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         IdempotencyContextData $context,
         string $lease,
     ): IdempotencyClaimData {
-        $sealed = $this->sealedKeys->isMarked($scope, $key);
         $existing = $this->findRow($scope->bucket, $key);
-
-        if ($sealed) {
-            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
-        }
-
         $settled = $this->settledClaim($existing, $fingerprint, $scope, $key, $now);
 
         if ($settled !== null) {
             return $settled;
+        }
+
+        if ($this->sealedKeys->isMarked($scope, $key)) {
+            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         if ($existing !== null && $this->isInFlight($existing, $now)) {

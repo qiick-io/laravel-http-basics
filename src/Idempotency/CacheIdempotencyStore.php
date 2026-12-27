@@ -50,10 +50,6 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
-        if ($this->sealedKeys->isMarked($scope, $key)) {
-            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
-        }
-
         $recordKey = $scope->cacheKey($key);
         $existing = $this->liveRecord($recordKey, $now);
 
@@ -63,6 +59,11 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             if ($completed !== null) {
                 return $completed;
             }
+        }
+
+        // After the record: a late seal of an earlier claimant never hides a completed replacement.
+        if ($this->sealedKeys->isMarked($scope, $key)) {
+            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         $lease = bin2hex(random_bytes(32));
@@ -303,20 +304,19 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         string $fingerprint,
         DateTimeImmutable $now,
     ): ?IdempotencyClaimData {
+        $existing = $this->liveRecord($scope->cacheKey($key), $now);
+        $completed = $existing === null ? null : $this->claimFromCompleted($existing, $fingerprint, $scope, $key);
+
+        if ($completed !== null) {
+            return $completed;
+        }
+
         if ($this->sealedKeys->isMarked($scope, $key)) {
             return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
-        $existing = $this->liveRecord($scope->cacheKey($key), $now);
-
         if ($existing === null) {
             return null;
-        }
-
-        $completed = $this->claimFromCompleted($existing, $fingerprint, $scope, $key);
-
-        if ($completed !== null) {
-            return $completed;
         }
 
         // An in-progress claim younger than stale_after belongs to a live worker; one
