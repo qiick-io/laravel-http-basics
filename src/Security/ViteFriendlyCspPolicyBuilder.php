@@ -18,6 +18,8 @@ use Qiick\HttpBasics\Contracts\CspPolicyBuilderContract;
  */
 final class ViteFriendlyCspPolicyBuilder implements CspPolicyBuilderContract
 {
+    private const MAX_PORT = 65535;
+
     /**
      * @param  CspNonceProviderContract|null  $nonces  set: a strict script-src around the request nonce
      * @param  list<string>  $scriptHashes  `sha256-…` / `sha384-…` / `sha512-…` sources for inline scripts
@@ -96,7 +98,8 @@ final class ViteFriendlyCspPolicyBuilder implements CspPolicyBuilderContract
     }
 
     /**
-     * The http(s) origin of the Vite dev server URL, or none for anything else.
+     * The hot file is untrusted header input. Match the authority up to the
+     * path, query or fragment so a permissive URL parser cannot hide bad syntax.
      *
      * @return list<string>
      */
@@ -106,12 +109,20 @@ final class ViteFriendlyCspPolicyBuilder implements CspPolicyBuilderContract
             return [];
         }
 
-        $parts = parse_url($url);
+        $pattern = '~\A(?<origin>https?://(?:[A-Za-z0-9.-]+|\[(?<ipv6>[0-9A-Fa-f:.]+)\])(?::(?<port>[0-9]{1,5}))?)(?=[/?#]|\z)~';
 
-        if (! is_array($parts) || ! isset($parts['host']) || ! in_array($parts['scheme'] ?? null, ['http', 'https'], true)) {
+        if (preg_match($pattern, $url, $matches, PREG_UNMATCHED_AS_NULL) !== 1) {
             return [];
         }
 
-        return [$parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '')];
+        if ($matches['ipv6'] !== null && filter_var($matches['ipv6'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            return [];
+        }
+
+        if ($matches['port'] !== null && ((int) $matches['port'] === 0 || (int) $matches['port'] > self::MAX_PORT)) {
+            return [];
+        }
+
+        return [$matches['origin']];
     }
 }
