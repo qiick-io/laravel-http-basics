@@ -15,6 +15,21 @@ it('fails boot when anonymous idempotency is enabled without a long enough secre
     expect(fn () => $provider->boot())->toThrow(InvalidArgumentException::class);
 });
 
+it('requires the ip component at boot only when anonymous idempotency is enabled', function (): void {
+    config([
+        'http-basics.idempotency.anonymous.enabled' => false,
+        'http-basics.idempotency.anonymous.secret' => str_repeat('s', 32),
+        'http-basics.idempotency.anonymous.components' => ['route', 'user_agent'],
+    ]);
+
+    bootProvider();
+    expect(app(HandleIdempotencyMiddleware::class))->toBeInstanceOf(HandleIdempotencyMiddleware::class);
+
+    config(['http-basics.idempotency.anonymous.enabled' => true]);
+
+    expect(bootProvider(...))->toThrow(InvalidArgumentException::class, 'http-basics.idempotency.anonymous.components must include ip');
+});
+
 it('fails boot when lock ttl is shorter than max handler seconds', function (): void {
     config()->set('http-basics.idempotency.lock_ttl_seconds', 10);
     config()->set('http-basics.idempotency.max_handler_seconds', 20);
