@@ -3,6 +3,17 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## Upcoming upload and security header changes
+
+- The upload hard floor now rejects shell, Python, Perl, Ruby, DOS batch and
+  JavaScript MIME types, as well as position-independent executables. These
+  types are refused even in an open upload context because the filename alone
+  cannot identify executable content.
+- The Vite CSP builder now ignores malformed development origins from the hot
+  file because the host is included in CSP source lists. If your dev server is
+  no longer included in the policy, regenerate the hot file with an HTTP(S)
+  URL using an ASCII hostname or an IP address (with brackets for IPv6).
+
 ## 1.0.0-rc.6
 
 From `1.0.0-rc.5`, run `composer update qiick/laravel-http-basics`.
