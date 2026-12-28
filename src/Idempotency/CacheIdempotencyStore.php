@@ -50,10 +50,6 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
-        if ($this->sealedKeys->isMarked($scope, $key)) {
-            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
-        }
-
         $recordKey = $scope->cacheKey($key);
         $existing = $this->liveRecord($recordKey, $now);
 
@@ -63,6 +59,11 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             if ($completed !== null) {
                 return $completed;
             }
+        }
+
+        // After the record: a late seal of an earlier claimant never hides a completed replacement.
+        if ($this->sealedKeys->isMarked($scope, $key)) {
+            return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
         $lease = bin2hex(random_bytes(32));
@@ -142,6 +143,10 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             $this->failComplete($claim, $now, $exception);
         }
 
+        if ($existing === null) {
+            $this->failComplete($claim, $now, null);
+        }
+
         if (! is_array($existing) || ($existing['lease'] ?? null) !== $claim->lease) {
             throw new IdempotencyStoreException('Idempotency lease mismatch on complete.');
         }
@@ -173,12 +178,19 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
 
         $recordKey = $claim->scope->cacheKey($claim->key);
 
+        $readFailure = null;
+
         try {
             $existing = $this->read($recordKey);
         } catch (IdempotencyStoreException $exception) {
-            // The handler ran and the record cannot be read: without the marker it goes stale and a retry runs the handler again.
+            $existing = null;
+            $readFailure = $exception;
+        }
+
+        if ($existing === null) {
+            // The handler ran and its record is unreadable or gone (evicted, `cache:clear`): without the marker a retry runs the handler again.
             if (! $this->sealedKeys->mark($claim->scope, $claim->key)) {
-                throw $exception;
+                throw $readFailure ?? new IdempotencyStoreException('Failed to seal unreplayable marker.');
             }
 
             $this->releaseLock($recordKey, $claim->lease);
@@ -292,20 +304,19 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         string $fingerprint,
         DateTimeImmutable $now,
     ): ?IdempotencyClaimData {
+        $existing = $this->liveRecord($scope->cacheKey($key), $now);
+        $completed = $existing === null ? null : $this->claimFromCompleted($existing, $fingerprint, $scope, $key);
+
+        if ($completed !== null) {
+            return $completed;
+        }
+
         if ($this->sealedKeys->isMarked($scope, $key)) {
             return new IdempotencyClaimData(ClaimOutcomeEnum::NotReplayable, null, null, $scope, $key);
         }
 
-        $existing = $this->liveRecord($scope->cacheKey($key), $now);
-
         if ($existing === null) {
             return null;
-        }
-
-        $completed = $this->claimFromCompleted($existing, $fingerprint, $scope, $key);
-
-        if ($completed !== null) {
-            return $completed;
         }
 
         // An in-progress claim younger than stale_after belongs to a live worker; one

@@ -13,7 +13,9 @@ use Illuminate\Cache\Repository;
  * Without it the record stays "in progress", goes stale, and a retry takes it
  * over and runs the handler a second time. A small separate cache entry often
  * still lands when the record write failed (a database outage behind a working
- * cache, a response too large for one cache item), and claim() checks it first.
+ * cache, a response too large for one cache item). claim() checks it after a
+ * completed record: the marker names no lease, so it may come from an earlier
+ * claimant whose key another request has taken over and completed since.
  */
 final class SealedKeyMarker
 {
