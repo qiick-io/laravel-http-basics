@@ -190,6 +190,7 @@ return [
         'store' => env('HTTP_BASICS_IDEMPOTENCY_STORE', 'cache'),
         // Turn off when the product owns the database pruning schedule.
         'schedule' => true,
+        // In deployed apps, use a shared store whose backend is isolated from application cache flushes.
         'cache_store' => env('HTTP_BASICS_IDEMPOTENCY_CACHE_STORE'),
         'database' => [
             'connection' => env('HTTP_BASICS_IDEMPOTENCY_CONNECTION'),
@@ -223,7 +224,7 @@ return [
             'enabled' => false,
             'secret' => env('HTTP_BASICS_IDEMPOTENCY_ANON_SECRET'),
             /*
-             * Supported components: ip, user_agent, route
+             * Required when enabled: ip. Optional: user_agent, route.
              *
              * Keep `ip`: without it every anonymous client of a route shares one
              * bucket, and anyone who learns a key gets the stored response replayed.

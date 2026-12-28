@@ -105,6 +105,27 @@ it('uses scheme and host alone when the dev server URL has no port', function ()
     expect(viteCspWith('http://vite.test'))->toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval' http://vite.test;");
 });
 
+it('keeps a bracketed IPv6 development origin and its port', function (): void {
+    expect(viteCspWith('http://[::1]:5173/@vite/client'))->toContain('http://[::1]:5173;');
+});
+
+it('keeps a development origin with the maximum port', function (): void {
+    expect(viteCspWith('http://localhost:65535'))->toContain('http://localhost:65535;');
+});
+
+it('keeps invalid Vite origins out of every CSP directive', function (string $url): void {
+    expect(viteCspWith($url))->toBe(viteCspWith(null));
+})->with([
+    'directive delimiter in host' => ['http://vite.test;'],
+    'space in host' => ['http://vite test'],
+    'invalid IP literal' => ['http://[invalid]:5173'],
+    'malformed IPv6' => ['http://[::1::2]:5173'],
+    'empty port' => ['http://vite.test:'],
+    'non-decimal port' => ['http://vite.test:443.5'],
+    'zero port' => ['http://vite.test:0'],
+    'out of range port' => ['http://vite.test:65536'],
+]);
+
 it('adds no origin for a dev server URL without a host or with another scheme', function (mixed $url): void {
     expect(viteCspWith($url))->toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval';");
 })->with([

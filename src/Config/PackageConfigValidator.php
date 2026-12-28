@@ -158,7 +158,12 @@ final class PackageConfigValidator
         $components = $settings->value('idempotency.anonymous.components');
 
         try {
-            self::normalizeAnonymousComponents(is_array($components) ? $settings->stringList('idempotency.anonymous.components') : []);
+            $normalized = self::normalizeAnonymousComponents(is_array($components) ? $settings->stringList('idempotency.anonymous.components') : []);
+
+            // Without the IP, unrelated clients can share the same anonymous bucket.
+            if (! in_array('ip', $normalized, true)) {
+                yield new InvalidArgumentException('http-basics.idempotency.anonymous.components must include ip when anonymous idempotency is enabled.');
+            }
         } catch (InvalidArgumentException $exception) {
             yield $exception;
         }
