@@ -3,6 +3,18 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## 1.0.0-rc.8
+
+From `1.0.0-rc.7`, run `composer update qiick/laravel-http-basics`.
+No configuration changes or database migrations are required. Run
+`php artisan http-basics:check` before you deploy.
+
+Product middleware can now call the public
+[`VaryHeaderMerger::add()`](./docs/public-api.md#qiickhttpbasicshttp) with
+a response's header bag and a request header field name. Existing callers can
+keep the same call. The method trims the supplied field name and leaves the
+response untouched if it is blank.
+
 ## 1.0.0-rc.7
 
 From `1.0.0-rc.6`, run `composer update qiick/laravel-http-basics`.

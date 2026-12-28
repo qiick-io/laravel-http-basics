@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.8] - 2026-12-28
+
+### Added
+
+- **Response `Vary` header.** Product middleware can call `VaryHeaderMerger::add()` to add a field name while preserving the existing entries across all `Vary` lines. It deduplicates entries case-insensitively, trims the new field name and ignores blank input (#182).
+
+### Upgrade notes
+
+- No configuration changes or migrations are required. Run `php artisan http-basics:check` before deploying. See [UPGRADING](./UPGRADING.md#100-rc8).
+
 ## [1.0.0-rc.7] - 2026-12-28
 
 ### Security
@@ -594,7 +604,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.7...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.8...HEAD
+[1.0.0-rc.8]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.7...v1.0.0-rc.8
 [1.0.0-rc.7]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.6...v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.5...v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.4...v1.0.0-rc.5

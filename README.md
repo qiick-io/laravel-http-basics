@@ -528,8 +528,19 @@ In an application with Laravel Boost, run `php artisan boost:install` and select
 
 ## API response headers (opt-in)
 
-Three helpers for REST APIs. Nothing is registered globally: a product adds them
-to the routes that need them.
+Products opt in to these helpers in their routes and middleware.
+
+### `Vary`
+
+Use `VaryHeaderMerger::add()` in response middleware when the response varies
+with a request header. It combines existing `Vary` lines into one and keeps
+each field name once, comparing them case-insensitively.
+
+```php
+use Qiick\HttpBasics\Http\VaryHeaderMerger;
+
+VaryHeaderMerger::add($response->headers, 'Accept-Language');
+```
 
 ### Deprecation and Sunset
 
