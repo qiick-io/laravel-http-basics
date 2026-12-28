@@ -39,6 +39,28 @@ function configurePreReleaseDatabase(): void
     $migration->up();
 }
 
+it('preserves replay records in a dedicated store when the default cache is cleared', function (): void {
+    config([
+        'cache.default' => 'array',
+        'cache.stores.idempotency' => ['driver' => 'array'],
+        'http-basics.idempotency.cache_store' => 'idempotency',
+    ]);
+    $runs = 0;
+    Route::post('/api/pre-release', function () use (&$runs) {
+        return response()->json(['run' => ++$runs], 201);
+    })->middleware(HandleIdempotencyMiddleware::class);
+    $headers = ['Idempotency-Key' => (string) Str::uuid()];
+
+    $this->postJson('/api/pre-release', [], $headers)->assertCreated();
+    Cache::store('array')->put('deploy-test', true);
+    $this->artisan('cache:clear')->assertSuccessful();
+    expect(Cache::store('array')->has('deploy-test'))->toBeFalse();
+
+    $this->postJson('/api/pre-release', [], $headers)->assertCreated()
+        ->assertHeader('Idempotent-Replayed', 'true')->assertJsonPath('run', 1);
+    expect($runs)->toBe(1);
+});
+
 it('fails closed independently on unknown row versions and body encodings', function (array $columns): void {
     configurePreReleaseDatabase();
     $runs = 0;
