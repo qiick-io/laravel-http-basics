@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Contracts\Validation\ValidationRule;
-use Qiick\HttpBasics\Http\VaryHeader;
+use Qiick\HttpBasics\Http\VaryHeaderMerger;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 
 /*
@@ -53,8 +53,8 @@ it('lists every @api class in docs/public-api.md, and nothing else', function ()
     expect($listedClasses)->toBe($apiClasses);
 });
 
-it('preserves the VaryHeader public method signature', function (): void {
-    $method = new ReflectionMethod(VaryHeader::class, 'add');
+it('preserves the VaryHeaderMerger public method signature', function (): void {
+    $method = new ReflectionMethod(VaryHeaderMerger::class, 'add');
     $parameters = array_map(
         static fn (ReflectionParameter $parameter): string => $parameter->getType().' $'.$parameter->getName(),
         $method->getParameters(),
