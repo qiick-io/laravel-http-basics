@@ -83,6 +83,60 @@ it('seals the key when the record cannot be read after the handler ran', functio
     }],
 ]);
 
+it('seals the key when the record is gone after the handler ran', function (Closure $finish): void {
+    [$store, $repository, $scope] = outageCacheStore();
+    $now = new DateTimeImmutable;
+    $claim = $store->claim($scope, 'k', 'fp', $now, idempotencyContext());
+    // `cache:clear` during a deploy, or an eviction, while the handler runs.
+    $repository->forget($scope->cacheKey('k'));
+
+    $finish($store, $claim, $now);
+
+    // The client was told to retry: without the seal that retry would run the handler again.
+    expect($store->claim($scope, 'k', 'fp', $now->modify('+59 minutes'), idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::NotReplayable)
+        ->and(isLockFree($repository, $scope, 'k'))->toBeTrue();
+})->with([
+    'complete' => [static function (CacheIdempotencyStore $store, IdempotencyClaimData $claim, DateTimeImmutable $now): void {
+        expect(fn () => $store->complete($claim, new ReplayableResponseData(201, [], 'ok'), $now))
+            ->toThrow(IdempotencyStoreException::class, 'Failed to persist idempotent response; sealed unreplayable.');
+    }],
+    'seal' => [static function (CacheIdempotencyStore $store, IdempotencyClaimData $claim, DateTimeImmutable $now): void {
+        $store->sealUnreplayable($claim, $now);
+    }],
+]);
+
+it('keeps the lock when the record is gone and the seal marker cannot be written', function (): void {
+    [$store, $repository, $scope] = outageCacheStore();
+    $now = new DateTimeImmutable;
+    $claim = $store->claim($scope, 'k', 'fp', $now, idempotencyContext());
+    $repository->forget($scope->cacheKey('k'));
+    $repository->isPutRefused = static fn (string $key): bool => true;
+
+    expect(fn () => $store->sealUnreplayable($claim, $now))->toThrow(IdempotencyStoreException::class, 'Failed to seal unreplayable marker.')
+        ->and(isLockFree($repository, $scope, 'k'))->toBeFalse();
+});
+
+it('leaves the record of another claim alone when the lease no longer matches', function (Closure $finish, string $message): void {
+    [$store, $repository, $scope] = outageCacheStore();
+    $now = new DateTimeImmutable;
+    $store->claim($scope, 'k', 'fp', $now, idempotencyContext());
+    $record = $repository->get($scope->cacheKey('k'));
+
+    expect(fn () => $finish($store, new IdempotencyClaimData(ClaimOutcomeEnum::New, null, 'taken-over', $scope, 'k'), $now))
+        ->toThrow(IdempotencyStoreException::class, $message)
+        ->and($repository->get($scope->cacheKey('k')))->toBe($record)
+        ->and($store->claim($scope, 'k', 'fp', $now, idempotencyContext())->outcome)->toBe(ClaimOutcomeEnum::Conflict);
+})->with([
+    'complete' => [
+        static fn (CacheIdempotencyStore $store, IdempotencyClaimData $claim, DateTimeImmutable $now) => $store->complete($claim, new ReplayableResponseData(201, [], 'ok'), $now),
+        'Idempotency lease mismatch on complete.',
+    ],
+    'seal' => [
+        static fn (CacheIdempotencyStore $store, IdempotencyClaimData $claim, DateTimeImmutable $now) => $store->sealUnreplayable($claim, $now),
+        'Idempotency lease mismatch on seal.',
+    ],
+]);
+
 it('reports the failed read when neither the record nor the seal marker can be used', function (Closure $finish, string $message): void {
     [$store, $repository, $scope] = outageCacheStore();
     $now = new DateTimeImmutable;
