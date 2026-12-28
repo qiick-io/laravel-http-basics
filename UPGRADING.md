@@ -15,6 +15,12 @@ a response's header bag and a request header field name. Existing callers can
 keep the same call. The method trims the supplied field name and leaves the
 response untouched if it is blank.
 
+Both idempotency stores now look for a completed response before checking the
+seal. If reading the record for a sealed key fails, the request returns
+`503 idempotency_unavailable` with `Retry-After`. The same failure returned
+`409 idempotency_not_replayable` in rc.7. Clients can retry after the indicated
+delay using the same key.
+
 ## 1.0.0-rc.7
 
 From `1.0.0-rc.6`, run `composer update qiick/laravel-http-basics`.
