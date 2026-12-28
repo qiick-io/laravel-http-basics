@@ -71,6 +71,13 @@ internal unless this documentation explicitly supports direct construction.
 - `PaginationLinkHeaderBuilder` (class)
 - `SetDeprecationHeadersMiddleware` (class)
 - `ThrottleRequestsWithRateLimitHeadersMiddleware` (class)
+- `VaryHeaderMerger` (class)
+
+`VaryHeaderMerger::add(ResponseHeaderBag $headers, string $token): void` adds a
+header field name such as `Accept-Language` to a response's `Vary` header.
+It updates the header bag in place, combines existing `Vary` lines into one
+and deduplicates tokens case-insensitively. It trims the supplied field name
+and leaves the header untouched if it is blank.
 
 ### `Qiick\HttpBasics\Idempotency`
 
