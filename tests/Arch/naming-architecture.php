@@ -43,5 +43,6 @@ return [
         'HardFloor' => 'Domain term for the extensions no upload policy can allow.',
         'IdempotencyRecord' => 'Eloquent model: a bare domain noun.',
         'PackageConfig' => 'Internal typed reader of the package config.',
+        'VaryHeader' => 'Named after the HTTP header it updates.',
     ],
 ];

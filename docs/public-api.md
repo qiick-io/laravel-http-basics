@@ -71,6 +71,12 @@ internal unless this documentation explicitly supports direct construction.
 - `PaginationLinkHeaderBuilder` (class)
 - `SetDeprecationHeadersMiddleware` (class)
 - `ThrottleRequestsWithRateLimitHeadersMiddleware` (class)
+- `VaryHeader` (class)
+
+`VaryHeader::add(ResponseHeaderBag $headers, string $token): void` adds a
+header field name such as `Accept-Language` to a response's `Vary` header.
+It updates the header bag in place, combines existing `Vary` lines into one
+and deduplicates tokens case-insensitively.
 
 ### `Qiick\HttpBasics\Idempotency`
 
@@ -188,6 +194,7 @@ fails when this table and the public entries of that file differ.
 | `UploadPolicyContract::allowsSvg()`, `allowsArchives()` and the `allows_svg`, `allows_archives` context keys | They read as a yes/no question without an `is`, `has`, `can` or `should` prefix, and products already implement the interface. |
 | `LocaleResolutionData::$didReadAcceptLanguage` | `did` states a past fact that `has` would blur. |
 | `ReplayHeaderSanitizer::responseHasDeniedHeaders()` | The subject comes first so the call reads as a sentence. |
+| `VaryHeader` | Named after the HTTP header it updates. |
 | Boolean config keys (`migrations.load`, `request_id.trust_wildcard_proxies`, `security.csp.nonce`, `security.hsts.include_subdomains`, `security.hsts.preload`, `security.baseline_on_api_routes`, `idempotency.require_json`, `idempotency.anonymous.enabled`) | Config keys follow Laravel's config style (`enabled`, imperative verbs), and operators already publish this file. |
 
 The package also uses role nouns of its own next to the fleet's (`Resolver`,

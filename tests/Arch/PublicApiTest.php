@@ -1,7 +1,10 @@
 <?php
 
 declare(strict_types=1);
+
 use Illuminate\Contracts\Validation\ValidationRule;
+use Qiick\HttpBasics\Http\VaryHeader;
+use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 
 /*
  * docs/public-api.md is the frozen 1.0 surface: every class, interface and enum in
@@ -48,6 +51,20 @@ it('lists every @api class in docs/public-api.md, and nothing else', function ()
     sort($listedClasses);
 
     expect($listedClasses)->toBe($apiClasses);
+});
+
+it('preserves the VaryHeader public method signature', function (): void {
+    $method = new ReflectionMethod(VaryHeader::class, 'add');
+    $parameters = array_map(
+        static fn (ReflectionParameter $parameter): string => $parameter->getType().' $'.$parameter->getName(),
+        $method->getParameters(),
+    );
+
+    expect($method->isPublic())->toBeTrue()
+        ->and($method->isStatic())->toBeTrue()
+        ->and($method->getNumberOfRequiredParameters())->toBe(2)
+        ->and($parameters)->toBe([ResponseHeaderBag::class.' $headers', 'string $token'])
+        ->and((string) $method->getReturnType())->toBe('void');
 });
 
 it('keeps API interfaces, response data, exceptions and rules in their named roles', function (): void {
