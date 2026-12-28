@@ -3,6 +3,32 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## 1.0.0-rc.7
+
+From `1.0.0-rc.6`, run `composer update qiick/laravel-http-basics`.
+No database migration is required. Run `php artisan http-basics:check` before
+you deploy.
+
+- `php artisan http-basics:check` now warns when idempotency uses the default
+  cache. Laravel's `cache:clear` and `optimize:clear` can erase its retry state.
+  Configure a dedicated store with isolated backing storage and use the database
+  adapter where replay records must survive cache clears. Before changing
+  either store, let in-flight writes finish and drain existing retry keys for
+  `ttl_seconds` after the last write. See [Deploying with idempotency](./README.md#deploying-with-idempotency).
+- When anonymous idempotency is enabled, boot and `http-basics:check` now
+  reject a components list without `ip`. Include it so clients on the same route
+  do not all share a single bucket. Adding it changes the bucket and makes existing
+  anonymous keys unreachable. Let in-flight anonymous writes finish and drain
+  their retry keys before switching, as with a secret rotation.
+- The upload hard floor now rejects shell, Python, Perl, Ruby, DOS batch and
+  JavaScript MIME types, as well as position-independent executables. These
+  types are refused even in an open upload context because the filename alone
+  cannot identify executable content.
+- The Vite CSP builder now ignores malformed development origins from the hot
+  file because the host is included in CSP source lists. If your dev server is
+  no longer included in the policy, regenerate the hot file with an HTTP(S)
+  URL using an ASCII hostname or an IP address (with brackets for IPv6).
+
 ## 1.0.0-rc.6
 
 From `1.0.0-rc.5`, run `composer update qiick/laravel-http-basics`.

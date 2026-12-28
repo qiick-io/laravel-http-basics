@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.7] - 2026-12-28
+
+### Security
+
+- **Idempotency cache.** `http-basics:check` warns when idempotency uses the application default cache, because `cache:clear` and `optimize:clear` can erase its locks, seals and records. The README explains how to use a dedicated store and switch safely (#178).
+- **Anonymous idempotency.** When `idempotency.anonymous.enabled` is on, boot and `http-basics:check` refuse an `idempotency.anonymous.components` list without `ip`. Without it, every anonymous client of a route shares one bucket (#178).
+- **Upload hard floor.** Shell, Python, Perl, Ruby, DOS batch and JavaScript MIME types and position-independent executables are now refused in every upload context, open ones included (#177).
+- **Vite CSP.** `ViteFriendlyCspPolicyBuilder` adds a development origin from the hot file only when it is a valid `http` or `https` origin with an ASCII host name or IP address and a port from 1 to 65535. Malformed origins are left out of the policy (#177).
+
+### Upgrade notes
+
+- No migration is needed. Run `php artisan http-basics:check` before you deploy.
+- With anonymous idempotency on, add `ip` to `idempotency.anonymous.components`, or the app does not boot. This changes the bucket, so let in-flight anonymous writes finish and their keys expire first, as for a secret rotation.
+- Set `HTTP_BASICS_IDEMPOTENCY_CACHE_STORE` to a dedicated store when the check warns. Drain retry keys for `ttl_seconds` before you switch.
+
 ## [1.0.0-rc.6] - 2026-12-26
 
 ### Changed
@@ -579,7 +594,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.6...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.7...HEAD
+[1.0.0-rc.7]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.6...v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.5...v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.3...v1.0.0-rc.4
