@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Errors;
 
+use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Exceptions\BackedEnumCaseNotFoundException;
+use Illuminate\Support\Facades\Config;
 use JsonException;
 use Qiick\HttpBasics\Contracts\ErrorCodeResolverContract;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
@@ -55,7 +58,7 @@ final class ExceptionErrorCodeAugmenter
         };
 
         if ($fleetResponse !== null) {
-            $this->normalizeMissingModelMessage($fleetResponse, $exception);
+            $this->normalizeBindingNotFoundMessage($fleetResponse, $exception);
             $fleetResponse = $this->augmentor->augment($fleetResponse, $errorCode);
 
             return $this->problemDetails?->fromFleetJson($fleetResponse, $errorCode, $request) ?? $fleetResponse;
@@ -71,12 +74,13 @@ final class ExceptionErrorCodeAugmenter
         return $this->problemDetails->fromFleetJson($bodylessResponse, $errorCode, $request);
     }
 
-    /** Laravel may copy model names and IDs into its default 404 message. */
-    private function normalizeMissingModelMessage(JsonResponse $response, \Throwable $exception): void
+    /** Older Laravel versions expose model or enum details in default binding 404s. */
+    private function normalizeBindingNotFoundMessage(JsonResponse $response, \Throwable $exception): void
     {
         $cause = $exception instanceof NotFoundHttpException ? $exception->getPrevious() : $exception;
 
-        if ($response->getStatusCode() !== Response::HTTP_NOT_FOUND || ! $cause instanceof ModelNotFoundException) {
+        if ($response->getStatusCode() !== Response::HTTP_NOT_FOUND
+            || (! $cause instanceof ModelNotFoundException && ! $cause instanceof BackedEnumCaseNotFoundException)) {
             return;
         }
 
@@ -84,6 +88,12 @@ final class ExceptionErrorCodeAugmenter
 
         // A product can provide its own public message for the missing resource.
         if (! is_array($payload) || ($payload['message'] ?? null) !== $cause->getMessage()) {
+            return;
+        }
+
+        $config = Config::getFacadeRoot();
+
+        if ($config instanceof ConfigRepository && $config->get('app.debug')) {
             return;
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Errors;
 
+use Illuminate\Routing\Exceptions\BackedEnumCaseNotFoundException;
 use Qiick\HttpBasics\Contracts\ErrorCodeResolverContract;
 use Qiick\HttpBasics\Idempotency\IdempotencyRejectionException;
 use Qiick\HttpBasics\Uploads\UploadRejectedException;
@@ -42,7 +43,7 @@ final class FrameworkErrorCodeResolver implements ErrorCodeResolverContract
             return ErrorCodeEnum::Forbidden;
         }
 
-        if (is_a($exception, 'Illuminate\\Database\\Eloquent\\ModelNotFoundException')) {
+        if ($exception instanceof BackedEnumCaseNotFoundException || is_a($exception, 'Illuminate\\Database\\Eloquent\\ModelNotFoundException')) {
             return ErrorCodeEnum::NotFound;
         }
 

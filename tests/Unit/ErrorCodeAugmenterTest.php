@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Exceptions\BackedEnumCaseNotFoundException;
 use Qiick\HttpBasics\Errors\ApiRouteJson;
 use Qiick\HttpBasics\Errors\ErrorCodeAugmenter;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
@@ -76,13 +77,14 @@ it('augments only API route JSON through the exception callback', function (): v
     expect($untouched->getData(true))->not->toHaveKey('error');
 });
 
-it('uses a public message for framework model 404s in either format', function (bool $shouldRenderProblem): void {
+it('uses a public message for framework binding 404s in either format', function (bool $shouldRenderProblem, Throwable $exception): void {
+    config()->set('app.debug', false);
+
     $callback = ExceptionErrorCodeAugmenter::callback(
         new FrameworkErrorCodeResolver,
         new ApiRouteClassifier(['api/*']),
         $shouldRenderProblem ? new ProblemDetailsErrorRenderer(new JsonErrorRenderer) : null,
     );
-    $exception = (new ModelNotFoundException)->setModel('Widget', [7]);
     $wrappedException = new NotFoundHttpException($exception->getMessage(), $exception);
     $request = Request::create('/api/widgets/7');
     $messageKey = $shouldRenderProblem ? 'detail' : 'message';
@@ -101,7 +103,10 @@ it('uses a public message for framework model 404s in either format', function (
 
     $custom = $callback(new JsonResponse(['message' => 'Widget unavailable.'], 404), $wrappedException, $request);
     expect($custom->getData(true)[$messageKey])->toBe('Widget unavailable.');
-})->with(['fleet' => [false], 'problem details' => [true]]);
+})->with(['fleet' => [false], 'problem details' => [true]])->with([
+    'missing model' => [(new ModelNotFoundException)->setModel('Widget', [7])],
+    'missing enum case' => [new BackedEnumCaseNotFoundException('App\\Enums\\WidgetStatus', 'missing')],
+]);
 
 it('E3 builds a machine-door JSON gate callback without an Accept header', function (): void {
     $when = ApiRouteJson::whenCallback(['api/*', 'mcp', 'mcp/*']);
