@@ -8,7 +8,7 @@
 | Latest pre-release | Fixed in the next pre-release (not a supported line) | none |
 | Older pre-releases and untagged `develop` | No: upgrade to the latest release | ended |
 
-<!-- When a new major ships, add a row for the previous one with "Yes, security fixes only" and its end date (YYYY-MM-DD). -->
+> **Maintainers:** When a new major ships, add a row for the previous one with "Yes, security fixes only" and its end date (YYYY-MM-DD).
 
 One major line supports several Laravel versions for as long as that is easy:
 today Laravel 12 and 13. Laravel 14 is added in a minor release when it ships.
