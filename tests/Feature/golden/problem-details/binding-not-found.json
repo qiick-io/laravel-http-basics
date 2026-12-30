@@ -5,7 +5,7 @@
         "type": "about:blank",
         "title": "Not Found",
         "status": 404,
-        "detail": "No query results for model [Widget] 7",
+        "detail": "Not Found",
         "error": "not_found"
     }
 }
