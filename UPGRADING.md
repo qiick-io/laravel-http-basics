@@ -3,6 +3,13 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## Unreleased
+
+API 404 responses rendered by `ExceptionErrorCodeAugmenter` use `Not Found`
+when Laravel supplies Eloquent's default missing-model message. This applies to
+`message` in fleet JSON and `detail` in Problem Details. Match on the stable
+`not_found` code in clients that previously matched the exception text.
+
 ## 1.0.0-rc.8
 
 From `1.0.0-rc.7`, run `composer update qiick/laravel-http-basics`.
