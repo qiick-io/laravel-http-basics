@@ -673,7 +673,12 @@ boot on any origin containing `*`, any `allowed_origins_patterns` entry, and
 wildcards: `https://*.example.com` is forbidden with credentials, so list each
 origin (`https://app.example.com`, `https://admin.example.com`), or return them
 per request from the resolver. The check always runs at boot; there is no
-switch to turn it off. The middleware applies the origin guard again on every
+switch to turn it off. Boot also refuses Fruitcake's camelCase keys
+(`allowedOrigins`, `allowedOriginsPatterns`, `allowedMethods`, `allowedHeaders`,
+`exposedHeaders`, `supportsCredentials`, `maxAge`), with or without credentials:
+Fruitcake reads them before the snake_case keys, so they would bypass these checks.
+Use the snake_case keys Laravel publishes. The middleware removes the camelCase keys
+for each request and applies the origin guard again on every
 credentialed request, to resolver output and to config alike. Resolver
 responses get `Vary: Origin`, merged into every existing `Vary` line; a shared
 cache in front must honour it.

@@ -10,8 +10,10 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use PDOException;
 use Qiick\HttpBasics\Erasure\OrganisationScopeUnsupportedException;
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
+use RuntimeException;
 use stdClass;
 
 /**
@@ -38,10 +40,14 @@ final class HttpBasicsExporter
      *
      * @throws InvalidArgumentException for malformed subject arguments
      * @throws OrganisationScopeUnsupportedException when the cache-only store cannot filter by organisation
+     * @throws RuntimeException when the database fails; the message names only the exception class and code
      */
     public function export(
+        #[\SensitiveParameter]
         string $userId,
+        #[\SensitiveParameter]
         string $userPublicId,
+        #[\SensitiveParameter]
         array $publicIds = [],
         ?string $organisationId = null,
     ): array {
@@ -74,12 +80,21 @@ final class HttpBasicsExporter
 
         $rows = [];
 
-        // Pages follow the id, so the order is reproducible on every engine.
-        foreach ($query->lazyById(self::CHUNK_SIZE) as $row) {
-            $values = $this->rowValues($row);
-            $rows[] = $this->isOwnedBySubject($values, $userId)
-                ? $this->exportRow($values)
-                : $this->referenceRow($values);
+        try {
+            // Pages follow the id, so the order is reproducible on every engine.
+            foreach ($query->lazyById(self::CHUNK_SIZE) as $row) {
+                $values = $this->rowValues($row);
+                $rows[] = $this->isOwnedBySubject($values, $userId)
+                    ? $this->exportRow($values)
+                    : $this->referenceRow($values);
+            }
+        } catch (PDOException $exception) {
+            // Query exceptions embed the bindings (user id, public UUIDs). Keep only the class and code, never chain.
+            throw new RuntimeException(sprintf(
+                'Failed to export database idempotency records (%s, code %s).',
+                $exception::class,
+                (string) $exception->getCode(),
+            ));
         }
 
         return $this->stores($rows);

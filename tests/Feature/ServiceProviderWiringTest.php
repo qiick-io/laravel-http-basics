@@ -177,7 +177,8 @@ it('wires the idempotency helpers from config', function (): void {
 
     expect(wiredProperty(app(IdempotencyKeyValidator::class), 'format'))->toBe(IdempotencyKeyFormatEnum::SfString)
         ->and(wiredProperty(app(IdempotencyKeyValidator::class), 'maxLength'))->toBe(64)
-        ->and(wiredProperty(app(AnonymousBucketResolver::class), 'secret'))->toBe('  untrimmed-secret  ')
+        ->and(app(AnonymousBucketResolver::class)->bucket(Request::create('/items', 'POST')))
+        ->toBe((new AnonymousBucketResolver('  untrimmed-secret  ', ['route', 'ip']))->bucket(Request::create('/items', 'POST')))
         ->and(wiredProperty(app(AnonymousBucketResolver::class), 'components'))->toBe(['route', 'ip'])
         ->and(wiredProperty(app(ReplayHeaderSanitizer::class), 'replayAllowlist'))->toBe(['Content-Type'])
         ->and(wiredProperty(app(ReplayHeaderSanitizer::class), 'deniedHeaders'))->toBe(['X-Secret'])
@@ -190,7 +191,8 @@ it('wires the idempotency helpers from config', function (): void {
 it('treats an unusable anonymous secret as empty and rejects unusable upload maps', function (): void {
     config(['http-basics.idempotency.anonymous.secret' => null]);
 
-    expect(wiredProperty(app(AnonymousBucketResolver::class), 'secret'))->toBe('');
+    expect(app(AnonymousBucketResolver::class)->bucket(Request::create('/items', 'POST')))
+        ->toBe((new AnonymousBucketResolver('', wiredProperty(app(AnonymousBucketResolver::class), 'components')))->bucket(Request::create('/items', 'POST')));
 
     config(['http-basics.uploads.contexts' => 'files']);
     expect(fn () => app(UploadPolicyResolverContract::class))

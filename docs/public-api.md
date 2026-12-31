@@ -7,8 +7,10 @@ change in any release. `tests/Arch/PublicApiTest.php` fails when a class is neit
 
 ## Classes, interfaces and enums
 
-The public contract covers class names, public methods and enum cases with their
-backing values. Constructors used by the provider for container wiring are
+The public contract covers class names, public methods, public constants with
+their values, public properties of the readonly data classes (`ErasureReport`,
+`RequestIdData`, `IdempotencyContextData` and the other `*Data` classes listed
+below), and enum cases with their backing values. Constructors used by the provider for container wiring are
 internal unless this documentation explicitly supports direct construction.
 
 ### `Qiick\HttpBasics\Cache`
@@ -165,6 +167,25 @@ and leaves the header untouched if it is blank.
 - `assertIdempotentReplay()`
 - `assertNoSensitiveBucketData()`
 
+### Public constants
+
+| Constant | Value |
+| --- | --- |
+| `Cache\DeadlockRetryingDatabaseStore::DRIVER` | `deadlock-retrying-database` |
+| `Erasure\HttpBasicsEraser::DELETE`, `ANONYMISE` | `delete`, `anonymise` |
+| `Idempotency\AnonymousBucketResolver::BUCKET_PREFIX` | `v1:anonymous:hmac-sha256:` |
+| `Idempotency\Fingerprinter::VERSION` | `2` |
+| `Idempotency\HandleIdempotencyMiddleware::HEADER` | `Idempotency-Key` |
+| `Idempotency\HandleIdempotencyMiddleware::DEFAULT_REPLAY_HEADER` | `Idempotent-Replayed` |
+| `Idempotency\IdempotencyRecord::TABLE_NAME` | `idempotency_records` |
+| `Idempotency\IdempotencyScopeData::KEY_HASH_PREFIX` | `v2:sha256:` |
+| `RequestId\RequestIdData::HEADER` | `X-Request-Id` |
+| `RequestId\RequestIdData::PATTERN` | the anchored request id pattern |
+| `RequestId\RequestIdResolver::VISIBLE_CONTEXT_KEY` | `request_id` |
+
+The request attribute constants are listed under
+[Request attributes and Context keys](#request-attributes-and-context-keys).
+
 ### Removed beta names
 
 The names before the 1.0 naming pass are removed before the first stable tag; the
@@ -312,10 +333,28 @@ response. See the [handler budget decision](decisions/2026-11-27-idempotency-han
   `docs/reference-schema.md`. Frozen since the first release candidate: a later
   schema change comes as a new, forward-only migration.
 
+## Request attributes and Context keys
+
+The product sets the first two before `HandleIdempotencyMiddleware` runs; the package
+sets the others. Use the constants, not the strings.
+
+| Constant | Name | Set by | Holds |
+| --- | --- | --- | --- |
+| `HandleIdempotencyMiddleware::CREDENTIAL_PUBLIC_ID_ATTRIBUTE` | `http_basics.credential_public_id` | product | the credential UUID stored on the record |
+| `HandleIdempotencyMiddleware::ORGANISATION_ID_ATTRIBUTE` | `http_basics.organisation_id` | product | the organisation UUID stored on the record |
+| `SecurityHeaderBuilder::KEEP_RESPONSE_CSP_ATTRIBUTE` | `http_basics.keep_response_csp` | product | `true` keeps a CSP the response already set |
+| `RequestCspNonceProvider::ATTRIBUTE` | `http_basics.csp_nonce` | package | the request's CSP nonce |
+| `LocaleNegotiator::ATTRIBUTE` | `http_basics.locale` | package | the `LocaleResolutionData` of the request |
+| `RequestIdResolver::VISIBLE_CONTEXT_KEY` | `request_id` (Laravel `Context`) | package | the request id that logs and queued jobs carry |
+
 ## Translations
 
 - `http-basics::idempotency.*`: one line per refusal code, shipped in `en` and `it`;
   products override them through the `http-basics-lang` publish tag.
+- `http-basics::errors.titles.<code>`: the RFC 9457 `title` that
+  `ProblemDetailsErrorRenderer` sends for an error code. The package ships no lines;
+  a product adds them in `lang/vendor/http-basics/<locale>/errors.php` under `titles`.
+  Without a line the problem response has no `title`.
 
 ## Wire formats
 

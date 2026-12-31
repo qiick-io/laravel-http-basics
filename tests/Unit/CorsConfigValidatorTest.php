@@ -29,7 +29,7 @@ it('rejects the camelCase credentials alias that Fruitcake prefers', function ()
         'supports_credentials' => false,
         'supportsCredentials' => true,
         'allowed_origins' => ['https://app.example.com'],
-    ]))->toThrow(InvalidArgumentException::class, 'cors.supportsCredentials is not accepted; set cors.supports_credentials to a boolean.');
+    ]))->toThrow(InvalidArgumentException::class, 'cors.supportsCredentials is not accepted; use cors.supports_credentials.');
 });
 
 it('rejects non-string origins and invalid concrete origins', function (): void {
@@ -92,4 +92,12 @@ it('rejects a credentialed allowed_headers wildcard, which Fruitcake turns into 
             'allowed_origins' => ['https://app.example.com'],
             'allowed_headers' => 'not-a-list',
         ])['allowed_headers'])->toBe('not-a-list');
+});
+
+it('treats a missing supports_credentials as off, as Laravel publishes it', function (): void {
+    expect((new CorsConfigValidator)->validate([
+        'allowed_origins' => ['*'],
+        'allowed_origins_patterns' => ['#.*#'],
+        'allowed_headers' => ['*'],
+    ])['allowed_origins'])->toBe(['*']);
 });

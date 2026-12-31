@@ -5,6 +5,8 @@ declare(strict_types=1);
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Qiick\HttpBasics\Idempotency\AnonymousBucketResolver;
+use Symfony\Component\VarDumper\Cloner\VarCloner;
+use Symfony\Component\VarDumper\Dumper\CliDumper;
 
 use function Qiick\HttpBasics\Testing\assertNoSensitiveBucketData;
 
@@ -112,4 +114,34 @@ it('treats unknown components as empty parts', function (): void {
     expect($resolver->bucket($request))->toBe(
         'v1:anonymous:hmac-sha256:'.hash_hmac('sha256', "203.0.113.10\n", $secret),
     );
+});
+
+it('keeps the secret out of every dump and export format', function (): void {
+    $secret = str_repeat('s', 32).'-dump-probe';
+    $resolver = new AnonymousBucketResolver($secret, ['ip', 'route']);
+
+    ob_start();
+    var_dump($resolver);
+    $varDump = (string) ob_get_clean();
+
+    $cloner = new VarCloner;
+    $varDumper = (string) (new CliDumper)->dump($cloner->cloneVar($resolver), true);
+
+    foreach ([
+        'var_dump' => $varDump,
+        'print_r' => print_r($resolver, true),
+        'var_export' => var_export($resolver, true),
+        'VarDumper' => $varDumper,
+        'json_encode' => (string) json_encode((array) $resolver),
+    ] as $format => $output) {
+        expect($output)->not->toContain($secret, $format);
+    }
+});
+
+it('keeps the secret on a clone and refuses serialization', function (): void {
+    $resolver = new AnonymousBucketResolver(str_repeat('s', 32), ['route']);
+    $request = Request::create('/items', 'POST');
+
+    expect((clone $resolver)->bucket($request))->toBe($resolver->bucket($request))
+        ->and(fn () => serialize($resolver))->toThrow(Exception::class, "Serialization of 'SensitiveParameterValue' is not allowed");
 });
