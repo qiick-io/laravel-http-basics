@@ -3,6 +3,20 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## 1.0.0-rc.10
+
+From `1.0.0-rc.9`, run `composer update qiick/laravel-http-basics`.
+No database migrations are required. Run `php artisan http-basics:check`
+before you deploy.
+
+The provider now refuses to boot when `config/cors.php` holds a camelCase key
+(`allowedOrigins`, `allowedOriginsPatterns`, `allowedMethods`, `allowedHeaders`,
+`exposedHeaders`, `supportsCredentials` or `maxAge`). Rename each one to the
+snake_case key Laravel publishes; the error message names the key to use.
+
+`AnonymousBucketResolver` can no longer be serialized. Build it from the container
+instead of caching or queueing an instance.
+
 ## 1.0.0-rc.9
 
 From `1.0.0-rc.8`, run `composer update qiick/laravel-http-basics`.

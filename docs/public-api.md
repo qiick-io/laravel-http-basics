@@ -10,7 +10,8 @@ change in any release. `tests/Arch/PublicApiTest.php` fails when a class is neit
 The public contract covers class names, public methods, public constants with
 their values, public properties of the readonly data classes (`ErasureReport`,
 `RequestIdData`, `IdempotencyContextData` and the other `*Data` classes listed
-below), and enum cases with their backing values. Constructors used by the provider for container wiring are
+below), and enum cases with their backing values; members tagged `@internal` are
+not part of the contract. Constructors used by the provider for container wiring are
 internal unless this documentation explicitly supports direct construction.
 
 ### `Qiick\HttpBasics\Cache`
