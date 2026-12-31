@@ -18,6 +18,8 @@ final class CorsConfigValidator
 {
     /**
      * Fruitcake's camelCase option names, mapped to the snake_case key Laravel publishes.
+     *
+     * @internal Mirrors the third-party library and grows with it; not part of the public API.
      */
     public const array CAMEL_CASE_ALIASES = [
         'allowedOrigins' => 'allowed_origins',

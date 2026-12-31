@@ -311,3 +311,18 @@ it('keeps the subject identifiers out of a database error', function (): void {
             ->and($exception->getPrevious())->toBeNull();
     }
 });
+
+it('keeps subject identifiers out of stack traces of export and erase', function (string $class, string $method, array $parameters): void {
+    $sensitive = array_values(array_map(
+        static fn (ReflectionParameter $parameter): string => $parameter->getName(),
+        array_filter(
+            (new ReflectionMethod($class, $method))->getParameters(),
+            static fn (ReflectionParameter $parameter): bool => $parameter->getAttributes(SensitiveParameter::class) !== [],
+        ),
+    ));
+
+    expect($sensitive)->toBe($parameters);
+})->with([
+    'export' => [HttpBasicsExporter::class, 'export', ['userId', 'userPublicId', 'publicIds']],
+    'erase' => [HttpBasicsEraser::class, 'erase', ['userId', 'userPublicId', 'publicIds', 'identifiers']],
+]);

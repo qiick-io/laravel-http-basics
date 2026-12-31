@@ -65,10 +65,14 @@ final class HttpBasicsEraser
      * @throws OrganisationScopeUnsupportedException when the cache-only store cannot filter by organisation
      */
     public function erase(
+        #[\SensitiveParameter]
         string $userId,
+        #[\SensitiveParameter]
         string $userPublicId,
         string $mode,
+        #[\SensitiveParameter]
         array $publicIds = [],
+        #[\SensitiveParameter]
         array $identifiers = [],
         ?string $organisationId = null,
         bool $dryRun = false,

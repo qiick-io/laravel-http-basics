@@ -43,8 +43,11 @@ final class HttpBasicsExporter
      * @throws RuntimeException when the database fails; the message names only the exception class and code
      */
     public function export(
+        #[\SensitiveParameter]
         string $userId,
+        #[\SensitiveParameter]
         string $userPublicId,
+        #[\SensitiveParameter]
         array $publicIds = [],
         ?string $organisationId = null,
     ): array {

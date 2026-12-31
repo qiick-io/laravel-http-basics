@@ -172,7 +172,6 @@ and leaves the header untouched if it is blank.
 | Constant | Value |
 | --- | --- |
 | `Cache\DeadlockRetryingDatabaseStore::DRIVER` | `deadlock-retrying-database` |
-| `Cors\CorsConfigValidator::CAMEL_CASE_ALIASES` | Fruitcake's camelCase CORS keys, each mapped to its snake_case key; boot refuses every one |
 | `Erasure\HttpBasicsEraser::DELETE`, `ANONYMISE` | `delete`, `anonymise` |
 | `Idempotency\AnonymousBucketResolver::BUCKET_PREFIX` | `v1:anonymous:hmac-sha256:` |
 | `Idempotency\Fingerprinter::VERSION` | `2` |
