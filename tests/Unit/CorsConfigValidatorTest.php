@@ -93,3 +93,11 @@ it('rejects a credentialed allowed_headers wildcard, which Fruitcake turns into 
             'allowed_headers' => 'not-a-list',
         ])['allowed_headers'])->toBe('not-a-list');
 });
+
+it('treats a missing supports_credentials as off, as Laravel publishes it', function (): void {
+    expect((new CorsConfigValidator)->validate([
+        'allowed_origins' => ['*'],
+        'allowed_origins_patterns' => ['#.*#'],
+        'allowed_headers' => ['*'],
+    ])['allowed_origins'])->toBe(['*']);
+});

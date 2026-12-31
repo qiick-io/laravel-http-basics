@@ -146,7 +146,7 @@ it('purges credentialed patterns when the resolver overrides the origins', funct
         ->and($response['headers']['access-control-allow-origin'] ?? null)->toBe('https://app.example.com');
 });
 
-it('fails provider boot on every camelCase alias Fruitcake prefers', function (string $alias, mixed $value): void {
+it('fails provider boot on every camelCase alias Fruitcake prefers', function (string $alias, mixed $value, string $key): void {
     // Final review probe: a valid snake_case config plus one alias passed boot and reflected any origin.
     config()->set('cors.supports_credentials', true);
     config()->set('cors.allowed_origins', ['https://app.example.com']);
@@ -157,16 +157,16 @@ it('fails provider boot on every camelCase alias Fruitcake prefers', function (s
 
     expect(fn () => $provider->boot())->toThrow(
         InvalidArgumentException::class,
-        'cors.'.$alias.' is not accepted; use cors.'.CorsConfigValidator::CAMEL_CASE_ALIASES[$alias].'.',
+        'cors.'.$alias.' is not accepted; use cors.'.$key.'.',
     );
 })->with([
-    'allowedOrigins' => ['allowedOrigins', ['*']],
-    'allowedOriginsPatterns' => ['allowedOriginsPatterns', ['#.*#']],
-    'allowedMethods' => ['allowedMethods', ['*']],
-    'allowedHeaders' => ['allowedHeaders', ['*']],
-    'exposedHeaders' => ['exposedHeaders', ['*']],
-    'supportsCredentials' => ['supportsCredentials', true],
-    'maxAge' => ['maxAge', 86400],
+    'allowedOrigins' => ['allowedOrigins', ['*'], 'allowed_origins'],
+    'allowedOriginsPatterns' => ['allowedOriginsPatterns', ['#.*#'], 'allowed_origins_patterns'],
+    'allowedMethods' => ['allowedMethods', ['*'], 'allowed_methods'],
+    'allowedHeaders' => ['allowedHeaders', ['*'], 'allowed_headers'],
+    'exposedHeaders' => ['exposedHeaders', ['*'], 'exposed_headers'],
+    'supportsCredentials' => ['supportsCredentials', true, 'supports_credentials'],
+    'maxAge' => ['maxAge', 86400, 'max_age'],
 ]);
 
 it('does not reflect evil origins through camelCase aliases added after boot', function (array $cors): void {

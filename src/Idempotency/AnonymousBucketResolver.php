@@ -21,16 +21,11 @@ final class AnonymousBucketResolver
     public const string BUCKET_PREFIX = 'v1:anonymous:hmac-sha256:';
 
     /**
-     * The secret lives outside the instance, so no dump can reach it: VarDumper and
-     * var_export read private properties through an array cast, which
-     * `__debugInfo()` does not cover. A dump shows only the empty handle.
-     *
-     * @var \WeakMap<object, string>|null
+     * PHP's own wrapper hides the value from every dump: var_dump, print_r,
+     * var_export, VarDumper and array casts, which read private properties and
+     * bypass `__debugInfo()`. It also refuses serialization. A clone shares it.
      */
-    private static ?\WeakMap $secrets = null;
-
-    /** Key into {@see self::$secrets}; a clone shares it and so keeps the secret. */
-    private readonly object $secretHandle;
+    private readonly \SensitiveParameterValue $secret;
 
     /**
      * @param  list<'ip'|'user_agent'|'route'>  $components
@@ -40,9 +35,7 @@ final class AnonymousBucketResolver
         string $secret,
         private array $components,
     ) {
-        $this->secretHandle = new \stdClass;
-        self::$secrets ??= new \WeakMap;
-        self::$secrets[$this->secretHandle] = $secret;
+        $this->secret = new \SensitiveParameterValue($secret);
     }
 
     public function bucket(Request $request): string
@@ -61,8 +54,8 @@ final class AnonymousBucketResolver
         }
 
         $material = implode("\n", $parts);
-        // An unserialized copy has a new handle and no secret: refuse rather than key with ''.
-        $secret = self::$secrets[$this->secretHandle] ?? throw new \LogicException('The anonymous bucket secret is not available; build the resolver through its constructor.');
+        /** @var string $secret set from a string in the constructor */
+        $secret = $this->secret->getValue();
 
         return self::BUCKET_PREFIX.hash_hmac('sha256', $material, $secret);
     }

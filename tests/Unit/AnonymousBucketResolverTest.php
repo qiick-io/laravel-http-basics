@@ -132,20 +132,16 @@ it('keeps the secret out of every dump and export format', function (): void {
         'print_r' => print_r($resolver, true),
         'var_export' => var_export($resolver, true),
         'VarDumper' => $varDumper,
-        'serialize' => serialize($resolver),
         'json_encode' => (string) json_encode((array) $resolver),
     ] as $format => $output) {
         expect($output)->not->toContain($secret, $format);
     }
 });
 
-it('keeps the secret on a clone and refuses an unserialized copy', function (): void {
+it('keeps the secret on a clone and refuses serialization', function (): void {
     $resolver = new AnonymousBucketResolver(str_repeat('s', 32), ['route']);
     $request = Request::create('/items', 'POST');
 
-    expect((clone $resolver)->bucket($request))->toBe($resolver->bucket($request));
-
-    $copy = unserialize(serialize($resolver));
-
-    expect(fn () => $copy->bucket($request))->toThrow(LogicException::class);
+    expect((clone $resolver)->bucket($request))->toBe($resolver->bucket($request))
+        ->and(fn () => serialize($resolver))->toThrow(Exception::class, "Serialization of 'SensitiveParameterValue' is not allowed");
 });

@@ -20,16 +20,21 @@ final class CorsConfigValidator
      * Fruitcake's camelCase option names, mapped to the snake_case key Laravel publishes.
      *
      * @internal Mirrors the third-party library and grows with it; not part of the public API.
+     *
+     * @return array<string, string>
      */
-    public const array CAMEL_CASE_ALIASES = [
-        'allowedOrigins' => 'allowed_origins',
-        'allowedOriginsPatterns' => 'allowed_origins_patterns',
-        'allowedMethods' => 'allowed_methods',
-        'allowedHeaders' => 'allowed_headers',
-        'exposedHeaders' => 'exposed_headers',
-        'supportsCredentials' => 'supports_credentials',
-        'maxAge' => 'max_age',
-    ];
+    public static function camelCaseAliases(): array
+    {
+        return [
+            'allowedOrigins' => 'allowed_origins',
+            'allowedOriginsPatterns' => 'allowed_origins_patterns',
+            'allowedMethods' => 'allowed_methods',
+            'allowedHeaders' => 'allowed_headers',
+            'exposedHeaders' => 'exposed_headers',
+            'supportsCredentials' => 'supports_credentials',
+            'maxAge' => 'max_age',
+        ];
+    }
 
     public function __construct(
         private OriginNormalizer $originNormalizer = new OriginNormalizer,
@@ -43,7 +48,7 @@ final class CorsConfigValidator
     {
         // Fruitcake reads each camelCase alias before its snake_case key, so an
         // unvalidated alias would decide origins, headers or credentials on its own.
-        foreach (self::CAMEL_CASE_ALIASES as $alias => $key) {
+        foreach (self::camelCaseAliases() as $alias => $key) {
             if (array_key_exists($alias, $cors)) {
                 throw new \InvalidArgumentException(sprintf('cors.%s is not accepted; use cors.%s.', $alias, $key));
             }

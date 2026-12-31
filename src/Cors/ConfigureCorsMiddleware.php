@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
  * `allowed_origins_patterns` entry are dropped, whichever branch produced the origin list.
  * `cors.supports_credentials` is written back as a real boolean before HandleCors, because
  * Fruitcake would coerce the string `false` to true. Every camelCase alias in
- * {@see CorsConfigValidator::CAMEL_CASE_ALIASES} is removed for the request: Fruitcake
+ * {@see CorsConfigValidator::camelCaseAliases()} is removed for the request: Fruitcake
  * prefers those keys, so one added after boot would bypass the guard. Sets `Vary: Origin`
  * when the resolver overwrote the list, because the ACAO then depends on the request.
  * Origin enforcement (API-key gates) stays in the product (externa).
@@ -44,7 +44,7 @@ final class ConfigureCorsMiddleware
         $originalCredentials = config('cors.supports_credentials');
         $cors = config('cors');
         $originalCamelCaseAliases = is_array($cors)
-            ? array_intersect_key($cors, CorsConfigValidator::CAMEL_CASE_ALIASES)
+            ? array_intersect_key($cors, CorsConfigValidator::camelCaseAliases())
             : [];
 
         try {
@@ -109,7 +109,7 @@ final class ConfigureCorsMiddleware
             return;
         }
 
-        config(['cors' => array_diff_key($cors, CorsConfigValidator::CAMEL_CASE_ALIASES) + $aliases]);
+        config(['cors' => array_diff_key($cors, CorsConfigValidator::camelCaseAliases()) + $aliases]);
     }
 
     /**
