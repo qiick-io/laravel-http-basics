@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.9] - 2026-12-31
+
+### Changed
+
+- **Project governance.** The governance and contribution guides document maintainer responsibilities and private reporting. The code of conduct includes the full Contributor Covenant 2.1.
+
+### Security
+
+- With debug disabled, API 404 responses use `Not Found` in fleet JSON and Problem Details for Laravel's default missing-model and missing-enum-case messages, keeping model names, IDs and enum class names out of the public response (#187).
+
+### Upgrade notes
+
+- From `1.0.0-rc.8`, run `composer update qiick/laravel-http-basics`. No configuration changes or migrations are required. Run `php artisan http-basics:check` before you deploy. See [UPGRADING](./UPGRADING.md#100-rc9).
+
+- With `app.debug` off, fleet JSON `message` and Problem Details `detail` now say `Not Found` for Laravel's default missing-model and missing-enum-case 404s instead of echoing model names, IDs or enum class names. Clients that matched on the diagnostic text should match on the `not_found` code instead.
+
 ## [1.0.0-rc.8] - 2026-12-28
 
 ### Added
@@ -611,7 +627,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.8...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.9...HEAD
+[1.0.0-rc.9]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.8...v1.0.0-rc.9
 [1.0.0-rc.8]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.7...v1.0.0-rc.8
 [1.0.0-rc.7]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.6...v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.5...v1.0.0-rc.6
