@@ -24,9 +24,23 @@ final class AnonymousBucketResolver
      * @param  list<'ip'|'user_agent'|'route'>  $components
      */
     public function __construct(
+        #[\SensitiveParameter]
         private string $secret,
         private array $components,
     ) {}
+
+    /**
+     * Dumps and debuggers show the components, never the HMAC secret.
+     *
+     * @return array{secret: string, components: list<'ip'|'user_agent'|'route'>}
+     */
+    public function __debugInfo(): array
+    {
+        return [
+            'secret' => '[REDACTED]',
+            'components' => $this->components,
+        ];
+    }
 
     public function bucket(Request $request): string
     {

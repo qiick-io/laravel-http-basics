@@ -113,3 +113,16 @@ it('treats unknown components as empty parts', function (): void {
         'v1:anonymous:hmac-sha256:'.hash_hmac('sha256', "203.0.113.10\n", $secret),
     );
 });
+
+it('keeps the secret out of dumps', function (): void {
+    $secret = str_repeat('s', 32).'-dump-probe';
+    $resolver = new AnonymousBucketResolver($secret, ['ip', 'route']);
+
+    ob_start();
+    var_dump($resolver);
+    $dump = (string) ob_get_clean();
+
+    expect($dump)->not->toContain($secret)->toContain('[REDACTED]')
+        ->and(print_r($resolver, true))->not->toContain($secret)
+        ->and($resolver->__debugInfo())->toBe(['secret' => '[REDACTED]', 'components' => ['ip', 'route']]);
+});

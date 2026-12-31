@@ -293,3 +293,21 @@ it('returns an empty cache-only export and refuses an organisation filter', func
     expect(fn () => $exporter->export('user-1', $userPublicId, [], (string) Str::uuid()))
         ->toThrow(OrganisationScopeUnsupportedException::class);
 });
+
+it('keeps the subject identifiers out of a database error', function (): void {
+    Schema::dropIfExists('idempotency_records');
+    $userPublicId = (string) Str::uuid();
+    $credentialPublicId = (string) Str::uuid();
+
+    try {
+        app(HttpBasicsExporter::class)->export('user-4711', $userPublicId, [$credentialPublicId]);
+        $this->fail('The export did not fail.');
+    } catch (RuntimeException $exception) {
+        expect($exception->getMessage())
+            ->toStartWith('Failed to export database idempotency records (Illuminate\Database\QueryException, code ')
+            ->not->toContain('user-4711')
+            ->not->toContain($userPublicId)
+            ->not->toContain($credentialPublicId)
+            ->and($exception->getPrevious())->toBeNull();
+    }
+});

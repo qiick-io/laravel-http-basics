@@ -11,11 +11,24 @@ namespace Qiick\HttpBasics\Cors;
  * any `allowed_origins_patterns` entry as a reflector, and echoes every requested
  * header for `allowed_headers: ['*']`; all three are rejected here.
  * Concrete origins are normalised through {@see OriginNormalizer}.
- * `supportsCredentials` is refused: Fruitcake prefers that alias over the
- * snake_case key this validator checks.
+ * Every camelCase alias Fruitcake reads (`allowedOrigins`, `supportsCredentials`, ...)
+ * is refused: Fruitcake prefers it over the snake_case key this validator checks.
  */
 final class CorsConfigValidator
 {
+    /**
+     * Fruitcake's camelCase option names, mapped to the snake_case key Laravel publishes.
+     */
+    public const array CAMEL_CASE_ALIASES = [
+        'allowedOrigins' => 'allowed_origins',
+        'allowedOriginsPatterns' => 'allowed_origins_patterns',
+        'allowedMethods' => 'allowed_methods',
+        'allowedHeaders' => 'allowed_headers',
+        'exposedHeaders' => 'exposed_headers',
+        'supportsCredentials' => 'supports_credentials',
+        'maxAge' => 'max_age',
+    ];
+
     public function __construct(
         private OriginNormalizer $originNormalizer = new OriginNormalizer,
     ) {}
@@ -26,10 +39,12 @@ final class CorsConfigValidator
      */
     public function validate(array $cors): array
     {
-        // Fruitcake reads supportsCredentials before supports_credentials, so an
-        // unvalidated camelCase alias would decide credentials on its own.
-        if (array_key_exists('supportsCredentials', $cors)) {
-            throw new \InvalidArgumentException('cors.supportsCredentials is not accepted; set cors.supports_credentials to a boolean.');
+        // Fruitcake reads each camelCase alias before its snake_case key, so an
+        // unvalidated alias would decide origins, headers or credentials on its own.
+        foreach (self::CAMEL_CASE_ALIASES as $alias => $key) {
+            if (array_key_exists($alias, $cors)) {
+                throw new \InvalidArgumentException(sprintf('cors.%s is not accepted; use cors.%s.', $alias, $key));
+            }
         }
 
         // Null is treated as off, matching Laravel's published cors.php default.

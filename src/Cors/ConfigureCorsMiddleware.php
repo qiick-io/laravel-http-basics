@@ -19,9 +19,9 @@ use Symfony\Component\HttpFoundation\Response;
  * every credentialed request re-applies the guard here: wildcard origins and every
  * `allowed_origins_patterns` entry are dropped, whichever branch produced the origin list.
  * `cors.supports_credentials` is written back as a real boolean before HandleCors, because
- * Fruitcake would coerce the string `false` to true. The camelCase alias
- * `supportsCredentials` is removed for the request: Fruitcake prefers that key
- * and boot does not validate it. Sets `Vary: Origin`
+ * Fruitcake would coerce the string `false` to true. Every camelCase alias in
+ * {@see CorsConfigValidator::CAMEL_CASE_ALIASES} is removed for the request: Fruitcake
+ * prefers those keys, so one added after boot would bypass the guard. Sets `Vary: Origin`
  * when the resolver overwrote the list, because the ACAO then depends on the request.
  * Origin enforcement (API-key gates) stays in the product (externa).
  */
@@ -43,8 +43,9 @@ final class ConfigureCorsMiddleware
         $originalOriginPatterns = config('cors.allowed_origins_patterns');
         $originalCredentials = config('cors.supports_credentials');
         $cors = config('cors');
-        $isCamelCaseCredentialsPresent = is_array($cors) && array_key_exists('supportsCredentials', $cors);
-        $originalCamelCaseCredentials = $isCamelCaseCredentialsPresent ? $cors['supportsCredentials'] : null;
+        $originalCamelCaseAliases = is_array($cors)
+            ? array_intersect_key($cors, CorsConfigValidator::CAMEL_CASE_ALIASES)
+            : [];
 
         try {
             return $this->handleWithRequestOrigins($request, $next);
@@ -54,7 +55,7 @@ final class ConfigureCorsMiddleware
                 'cors.allowed_origins_patterns' => $originalOriginPatterns,
                 'cors.supports_credentials' => $originalCredentials,
             ]);
-            $this->restoreCamelCaseCredentials($isCamelCaseCredentialsPresent, $originalCamelCaseCredentials);
+            $this->replaceCamelCaseAliases($originalCamelCaseAliases);
         }
     }
 
@@ -67,7 +68,7 @@ final class ConfigureCorsMiddleware
         // `false` becomes true, so HandleCors must see a real boolean.
         $shouldSupportCredentials = config('cors.supports_credentials') === true;
         config(['cors.supports_credentials' => $shouldSupportCredentials]);
-        $this->restoreCamelCaseCredentials(false, null);
+        $this->replaceCamelCaseAliases([]);
         $resolvedOrigins = $this->origins->origins($request);
         $didOverride = $resolvedOrigins !== null;
 
@@ -96,9 +97,11 @@ final class ConfigureCorsMiddleware
     }
 
     /**
-     * Fruitcake prefers `supportsCredentials` over the snake_case key Laravel publishes.
+     * Fruitcake prefers the camelCase aliases over the snake_case keys Laravel publishes.
+     *
+     * @param  array<mixed, mixed>  $aliases  the aliases to leave in place; every other alias is removed
      */
-    private function restoreCamelCaseCredentials(bool $isCamelCaseCredentialsPresent, mixed $originalCamelCaseCredentials): void
+    private function replaceCamelCaseAliases(array $aliases): void
     {
         $cors = config('cors');
 
@@ -106,13 +109,7 @@ final class ConfigureCorsMiddleware
             return;
         }
 
-        if ($isCamelCaseCredentialsPresent) {
-            $cors['supportsCredentials'] = $originalCamelCaseCredentials;
-        } else {
-            unset($cors['supportsCredentials']);
-        }
-
-        config(['cors' => $cors]);
+        config(['cors' => array_diff_key($cors, CorsConfigValidator::CAMEL_CASE_ALIASES) + $aliases]);
     }
 
     /**
