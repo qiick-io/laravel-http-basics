@@ -3,7 +3,11 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
-## Unreleased
+## 1.0.0-rc.9
+
+From `1.0.0-rc.8`, run `composer update qiick/laravel-http-basics`.
+No configuration changes or database migrations are required. Run
+`php artisan http-basics:check` before you deploy.
 
 With `app.debug` off, API 404 responses rendered by `ExceptionErrorCodeAugmenter`
 use `Not Found` for Laravel's default missing-model and missing-enum-case
