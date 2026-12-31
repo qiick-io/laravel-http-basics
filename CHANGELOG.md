@@ -8,6 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.10] - 2026-12-31
+
+### Changed
+
+- **Public API page.** `docs/public-api.md` names the public constants, the request attributes and the `request_id` Context key, the public properties of the data classes, and the `http-basics::errors.titles.<code>` translation group.
+
+### Security
+
+- **CORS camelCase keys.** The provider now refuses to boot when `config/cors.php` holds any camelCase key Fruitcake reads before its snake_case key (`allowedOrigins`, `allowedOriginsPatterns`, `allowedMethods`, `allowedHeaders`, `exposedHeaders`, `supportsCredentials`, `maxAge`). Before, only `supportsCredentials` was refused, so `allowedOrigins: ['*']` or `allowedOriginsPatterns: ['#.*#']` passed boot and reflected any origin with credentials. `ConfigureCorsMiddleware` also removes every camelCase key for the request, so the resolver's origins reach `HandleCors`.
+- **Data export errors.** `HttpBasicsExporter::export()` replaces a database error with a `RuntimeException` that names only the exception class and code, so the user id and public UUIDs in the query bindings no longer reach logs.
+- **Anonymous idempotency secret.** `AnonymousBucketResolver` marks the secret `#[\SensitiveParameter]` and keeps it in PHP's `SensitiveParameterValue`, so `var_dump()`, `print_r()`, `var_export()`, `dump()` and `dd()` no longer show it, and serializing the resolver throws.
+- **Subject identifiers in stack traces.** `HttpBasicsExporter::export()` and `HttpBasicsEraser::erase()` mark the user id and the public and free-text identifiers `#[\SensitiveParameter]`.
+
+### Upgrade notes
+
+- Rename any camelCase key in `config/cors.php` to its snake_case form (`allowedOrigins` to `allowed_origins`, and so on) before you upgrade: the app no longer boots with one. The error message names the key to use.
+
 ## [1.0.0-rc.9] - 2026-12-31
 
 ### Changed
@@ -627,7 +644,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.9...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.10...HEAD
+[1.0.0-rc.10]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.9...v1.0.0-rc.10
 [1.0.0-rc.9]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.8...v1.0.0-rc.9
 [1.0.0-rc.8]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.7...v1.0.0-rc.8
 [1.0.0-rc.7]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.6...v1.0.0-rc.7
