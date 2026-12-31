@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace Qiick\HttpBasics\Errors;
 
+use Illuminate\Contracts\Config\Repository as ConfigRepository;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Exceptions\BackedEnumCaseNotFoundException;
+use Illuminate\Support\Facades\Config;
 use JsonException;
 use Qiick\HttpBasics\Contracts\ErrorCodeResolverContract;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Symfony\Component\HttpFoundation\JsonResponse as SymfonyJsonResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * @api Builds the respond() callback that augments API route JSON ≥400 with `error`.
@@ -53,6 +58,7 @@ final class ExceptionErrorCodeAugmenter
         };
 
         if ($fleetResponse !== null) {
+            $this->normalizeBindingNotFoundMessage($fleetResponse, $exception);
             $fleetResponse = $this->augmentor->augment($fleetResponse, $errorCode);
 
             return $this->problemDetails?->fromFleetJson($fleetResponse, $errorCode, $request) ?? $fleetResponse;
@@ -66,6 +72,34 @@ final class ExceptionErrorCodeAugmenter
         $bodylessResponse = new JsonResponse([], $response->getStatusCode(), $this->headersWithoutBodyFraming($response));
 
         return $this->problemDetails->fromFleetJson($bodylessResponse, $errorCode, $request);
+    }
+
+    /** Older Laravel versions expose model or enum details in default binding 404s. */
+    private function normalizeBindingNotFoundMessage(JsonResponse $response, \Throwable $exception): void
+    {
+        $cause = $exception instanceof NotFoundHttpException ? $exception->getPrevious() : $exception;
+
+        if ($response->getStatusCode() !== Response::HTTP_NOT_FOUND
+            || (! $cause instanceof ModelNotFoundException && ! $cause instanceof BackedEnumCaseNotFoundException)) {
+            return;
+        }
+
+        $payload = $response->getData(true);
+
+        // A product can provide its own public message for the missing resource.
+        if (! is_array($payload) || ($payload['message'] ?? null) !== $cause->getMessage()) {
+            return;
+        }
+
+        $config = Config::getFacadeRoot();
+
+        if ($config instanceof ConfigRepository && $config->get('app.debug')) {
+            return;
+        }
+
+        $payload['message'] = 'Not Found';
+        $response->setData($payload);
+        $response->headers->remove('Content-Length');
     }
 
     /** Reuse the fleet JSON pipeline without carrying the original body's length. */

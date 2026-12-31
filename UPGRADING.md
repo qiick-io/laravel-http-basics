@@ -3,6 +3,22 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## 1.0.0-rc.9
+
+From `1.0.0-rc.8`, run `composer update qiick/laravel-http-basics`.
+No configuration changes or database migrations are required. Run
+`php artisan http-basics:check` before you deploy.
+
+With `app.debug` off, API 404 responses rendered by `ExceptionErrorCodeAugmenter`
+use `Not Found` for Laravel's default missing-model and missing-enum-case
+messages. This applies to `message` in fleet JSON and `detail` in Problem
+Details. With debug on, Laravel's original diagnostic message is preserved.
+Clients can continue to match on the stable `not_found` code.
+
+To send a custom public message, throw a `NotFoundHttpException` with that
+message or return it from a Laravel exception render callback. Use public text
+that differs from the original binding exception message.
+
 ## 1.0.0-rc.8
 
 From `1.0.0-rc.7`, run `composer update qiick/laravel-http-basics`.

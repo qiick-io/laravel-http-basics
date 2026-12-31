@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
@@ -24,6 +25,12 @@ use Qiick\HttpBasics\Contracts\ProblemInstanceResolverContract;
 use Qiick\HttpBasics\Errors\ApiRouteJson;
 use Qiick\HttpBasics\Errors\ExceptionErrorCodeAugmenter;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
+
+/** Supplies a real backed enum for Laravel's route binding. */
+enum GoldenWidgetStatusEnum: string
+{
+    case Published = 'published';
+}
 
 /**
  * Wires the handler the way the README tells a product to.
@@ -41,6 +48,8 @@ function problemDetailsApp(): void
     Route::get('api/unauthenticated', static fn () => throw new AuthenticationException);
     Route::get('api/forbidden', static fn () => throw new AuthorizationException);
     Route::get('api/widgets/7', static fn () => throw (new ModelNotFoundException)->setModel('Widget', [7]));
+    Route::get('api/widgets/status/{status}', static fn (GoldenWidgetStatusEnum $status) => $status->value)
+        ->middleware(SubstituteBindings::class);
     Route::get('api/items', static fn () => 'ok');
     Route::get('api/throttled', static fn () => throw new ThrottleRequestsException('Too Many Attempts.', null, ['Retry-After' => '60']));
     Route::get('api/teapot', static fn () => abort(418));
@@ -81,13 +90,30 @@ it('renders every exception as problem details on an API route', function (strin
     'authentication' => ['GET', 'api/unauthenticated', 'unauthenticated'],
     'authorization' => ['GET', 'api/forbidden', 'forbidden'],
     'unknown route' => ['GET', 'api/missing', 'not-found'],
-    'missing model' => ['GET', 'api/widgets/7', 'model-not-found'],
+    'missing model' => ['GET', 'api/widgets/7', 'binding-not-found'],
+    'missing enum case' => ['GET', 'api/widgets/status/missing', 'binding-not-found'],
     'wrong method' => ['POST', 'api/items', 'method-not-allowed'],
     'throttled' => ['GET', 'api/throttled', 'too-many-requests'],
     'other client error' => ['GET', 'api/teapot', 'http-error'],
     'unexpected exception' => ['GET', 'api/crash', 'server-error'],
     'product response with its own code' => ['GET', 'api/locked', 'product-error-code'],
     'idempotency refusal' => ['POST', 'api/orders', 'idempotency-key-required'],
+]);
+
+it('keeps binding diagnostics when app debug is enabled', function (string $format, string $messageKey): void {
+    problemDetailsApp();
+    config()->set('http-basics.errors.format', $format);
+    config()->set('app.debug', true);
+
+    $this->getJson('api/widgets/7')->assertNotFound()
+        ->assertJsonPath($messageKey, 'No query results for model [Widget] 7')
+        ->assertJsonPath('error', 'not_found');
+    $this->getJson('api/widgets/status/missing')->assertNotFound()
+        ->assertJsonPath($messageKey, 'Case [missing] not found on Backed Enum ['.GoldenWidgetStatusEnum::class.'].')
+        ->assertJsonPath('error', 'not_found');
+})->with([
+    'fleet' => ['fleet', 'message'],
+    'problem details' => ['problem_details', 'detail'],
 ]);
 
 it('turns an HTML error page on an API route into problem details', function (): void {
