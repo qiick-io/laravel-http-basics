@@ -12,11 +12,12 @@ use Qiick\HttpBasics\Contracts\AllowedOriginsResolverContract;
 use Qiick\HttpBasics\Cors\ConfigureCorsMiddleware;
 use Qiick\HttpBasics\Cors\CorsConfigValidator;
 use Qiick\HttpBasics\Cors\CorsHeaderCatalog;
+use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
 
 /**
  * @return array{status: int, headers: array<string, string>, body: string, corsConfigDuringRequest: array<string, mixed>}
  */
-function corsPreflight(array $corsConfig, string $origin, ?AllowedOriginsResolverContract $resolver = null): array
+function corsPreflight(array $corsConfig, string $origin, ?AllowedOriginsResolverContract $resolver = null, ?string $requestedHeaders = null): array
 {
     config()->set('cors', array_merge([
         'paths' => ['api/*'],
@@ -40,10 +41,11 @@ function corsPreflight(array $corsConfig, string $origin, ?AllowedOriginsResolve
     );
     $handleCors = app(HandleCors::class);
 
-    $request = Request::create('http://localhost/api/items', 'OPTIONS', server: [
+    $request = Request::create('http://localhost/api/items', 'OPTIONS', server: array_filter([
         'HTTP_ORIGIN' => $origin,
         'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST',
-    ]);
+        'HTTP_ACCESS_CONTROL_REQUEST_HEADERS' => $requestedHeaders,
+    ], static fn (?string $value): bool => $value !== null));
 
     // What HandleCors read: the middleware puts the configured lists back afterwards.
     $corsConfigDuringRequest = [];
@@ -142,4 +144,63 @@ it('purges credentialed patterns when the resolver overrides the origins', funct
 
     expect($response['corsConfigDuringRequest']['allowed_origins_patterns'])->toBe([])
         ->and($response['headers']['access-control-allow-origin'] ?? null)->toBe('https://app.example.com');
+});
+
+it('fails provider boot on every camelCase alias Fruitcake prefers', function (string $alias, mixed $value, string $key): void {
+    // Final review probe: a valid snake_case config plus one alias passed boot and reflected any origin.
+    config()->set('cors.supports_credentials', true);
+    config()->set('cors.allowed_origins', ['https://app.example.com']);
+    config()->set('cors.'.$alias, $value);
+
+    /** @var HttpBasicsServiceProvider $provider */
+    $provider = $this->app->getProvider(HttpBasicsServiceProvider::class);
+
+    expect(fn () => $provider->boot())->toThrow(
+        InvalidArgumentException::class,
+        'cors.'.$alias.' is not accepted; use cors.'.$key.'.',
+    );
+})->with([
+    'allowedOrigins' => ['allowedOrigins', ['*'], 'allowed_origins'],
+    'allowedOriginsPatterns' => ['allowedOriginsPatterns', ['#.*#'], 'allowed_origins_patterns'],
+    'allowedMethods' => ['allowedMethods', ['*'], 'allowed_methods'],
+    'allowedHeaders' => ['allowedHeaders', ['*'], 'allowed_headers'],
+    'exposedHeaders' => ['exposedHeaders', ['*'], 'exposed_headers'],
+    'supportsCredentials' => ['supportsCredentials', true, 'supports_credentials'],
+    'maxAge' => ['maxAge', 86400, 'max_age'],
+]);
+
+it('does not reflect evil origins through camelCase aliases added after boot', function (array $cors): void {
+    $response = corsPreflight(array_merge(['allowed_origins' => ['https://app.example.com']], $cors), 'https://evil.com');
+
+    expect($response['headers']['access-control-allow-origin'] ?? null)->not->toBe('https://evil.com')
+        ->and(config('cors'))->toHaveKeys(array_keys($cors));
+})->with([
+    'allowedOrigins *' => [['allowedOrigins' => ['*']]],
+    'allowedOrigins evil' => [['allowedOrigins' => ['https://evil.com']]],
+    'allowedOriginsPatterns' => [['allowedOriginsPatterns' => ['#.*#']]],
+    'supportsCredentials with allowedOrigins' => [['supports_credentials' => false, 'supportsCredentials' => true, 'allowedOrigins' => ['*']]],
+]);
+
+it('does not echo every requested header through a camelCase allowedHeaders alias', function (): void {
+    $response = corsPreflight(
+        ['allowed_origins' => ['https://app.example.com'], 'allowed_headers' => ['Content-Type'], 'allowedHeaders' => ['*']],
+        'https://app.example.com',
+        requestedHeaders: 'authorization, x-evil',
+    );
+
+    expect(strtolower($response['headers']['access-control-allow-headers'] ?? ''))->not->toContain('x-evil');
+});
+
+it('lets the resolver origins reach HandleCors when a camelCase allowedOrigins alias is set', function (): void {
+    $resolver = new class implements AllowedOriginsResolverContract
+    {
+        public function origins(Request $request): ?array
+        {
+            return [];
+        }
+    };
+
+    $response = corsPreflight(['allowedOrigins' => ['https://evil.com']], 'https://evil.com', $resolver);
+
+    expect($response['headers']['access-control-allow-origin'] ?? null)->toBeNull();
 });

@@ -21,7 +21,7 @@ final class SecurityHeaderBuilder
      * Request attribute (`true`) that lets a response's own CSP headers stand under the
      * strict profile. Set it only on the route that needs a different policy.
      */
-    public const KEEP_RESPONSE_CSP_ATTRIBUTE = 'http_basics.keep_response_csp';
+    public const string KEEP_RESPONSE_CSP_ATTRIBUTE = 'http_basics.keep_response_csp';
 
     public function __construct(
         private CspPolicyBuilderContract $cspPolicyBuilder,

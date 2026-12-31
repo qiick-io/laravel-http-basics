@@ -21,12 +21,22 @@ final class AnonymousBucketResolver
     public const string BUCKET_PREFIX = 'v1:anonymous:hmac-sha256:';
 
     /**
+     * PHP's own wrapper hides the value from every dump: var_dump, print_r,
+     * var_export, VarDumper and array casts, which read private properties and
+     * bypass `__debugInfo()`. It also refuses serialization. A clone shares it.
+     */
+    private readonly \SensitiveParameterValue $secret;
+
+    /**
      * @param  list<'ip'|'user_agent'|'route'>  $components
      */
     public function __construct(
-        private string $secret,
+        #[\SensitiveParameter]
+        string $secret,
         private array $components,
-    ) {}
+    ) {
+        $this->secret = new \SensitiveParameterValue($secret);
+    }
 
     public function bucket(Request $request): string
     {
@@ -44,7 +54,9 @@ final class AnonymousBucketResolver
         }
 
         $material = implode("\n", $parts);
+        /** @var string $secret set from a string in the constructor */
+        $secret = $this->secret->getValue();
 
-        return self::BUCKET_PREFIX.hash_hmac('sha256', $material, $this->secret);
+        return self::BUCKET_PREFIX.hash_hmac('sha256', $material, $secret);
     }
 }

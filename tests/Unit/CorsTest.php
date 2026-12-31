@@ -80,7 +80,7 @@ it('fails provider boot when the camelCase credentials alias is set', function (
 
     expect(fn () => $provider->boot())->toThrow(
         InvalidArgumentException::class,
-        'cors.supportsCredentials is not accepted; set cors.supports_credentials to a boolean.',
+        'cors.supportsCredentials is not accepted; use cors.supports_credentials.',
     );
 });
 
