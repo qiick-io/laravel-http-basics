@@ -192,7 +192,7 @@ it('leaves a foreign marker and its lock alone on abandon', function (): void {
         ->and(isLockFree($repository, $scope, 'k'))->toBeFalse();
 });
 
-it('keeps the cache error as the cause of a failed marker write', function (): void {
+it('omits the backend cause of a failed marker write because it can contain the lease', function (): void {
     [$store, $repository, $scope] = outageCacheStore();
     $repository->isPutThrowing = static fn (string $key): bool => true;
 
@@ -200,6 +200,7 @@ it('keeps the cache error as the cause of a failed marker write', function (): v
         $store->claim($scope, 'k', 'fp', new DateTimeImmutable, idempotencyContext());
         $this->fail('The marker write failure must be reported.');
     } catch (IdempotencyStoreException $exception) {
-        expect($exception->getPrevious()?->getMessage())->toBe('cache write failed');
+        expect($exception->getMessage())->toBe('Failed to write idempotency marker.')
+            ->and($exception->getPrevious())->toBeNull();
     }
 });

@@ -35,6 +35,7 @@ final class Fingerprinter
      * @throws PayloadTooLargeException When the body exceeds maxBytes.
      */
     public function fingerprint(
+        #[\SensitiveParameter]
         Request $request,
         int $maxBytes,
         string $acceptLanguageSuffix = '',
@@ -72,8 +73,14 @@ final class Fingerprinter
      *
      * @throws JsonException|PayloadTooLargeException
      */
-    private function nonJsonBody(Request $request, string $rawBody, string $mediaType, int $maxBytes): string
-    {
+    private function nonJsonBody(
+        #[\SensitiveParameter]
+        Request $request,
+        #[\SensitiveParameter]
+        string $rawBody,
+        string $mediaType,
+        int $maxBytes,
+    ): string {
         $fields = $request->request->all();
         $fieldBytes = $fields === [] ? 0 : strlen(serialize($fields));
         $remainingBytes = $maxBytes - $fieldBytes;
@@ -186,7 +193,7 @@ final class Fingerprinter
         return 'v'.self::VERSION.':sha256:';
     }
 
-    private function canonicalQueryString(Request $request): string
+    private function canonicalQueryString(#[\SensitiveParameter] Request $request): string
     {
         $raw = $request->server->get('QUERY_STRING');
 
@@ -319,7 +326,7 @@ final class Fingerprinter
     /**
      * @throws JsonException
      */
-    private function canonicalJsonBody(string $rawBody): string
+    private function canonicalJsonBody(#[\SensitiveParameter] string $rawBody): string
     {
         if ($rawBody === '') {
             return '';

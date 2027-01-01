@@ -33,7 +33,7 @@ final class IdempotencyKeyValidator
         return $this->format;
     }
 
-    public function isValid(?string $key): bool
+    public function isValid(#[\SensitiveParameter] ?string $key): bool
     {
         return $this->canonicalKey($key) !== null;
     }
@@ -44,7 +44,7 @@ final class IdempotencyKeyValidator
      * is unquoted and unescaped in both modes, so `"abc"` and `abc` are the same key;
      * a uuid key must still be a UUID once unquoted.
      */
-    public function canonicalKey(?string $headerValue): ?string
+    public function canonicalKey(#[\SensitiveParameter] ?string $headerValue): ?string
     {
         // An empty key fails every pattern below.
         if ($headerValue === null) {
@@ -67,7 +67,7 @@ final class IdempotencyKeyValidator
      * The content of a quoted sf-string with `\"` and `\\` unescaped, or null when the
      * value is not one.
      */
-    private function unquoted(string $headerValue): ?string
+    private function unquoted(#[\SensitiveParameter] string $headerValue): ?string
     {
         if (preg_match(self::QUOTED_SF_STRING_PATTERN, $headerValue, $matches) !== 1) {
             return null;

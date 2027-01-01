@@ -36,13 +36,13 @@ final readonly class IdempotencyScopeData
         public string $path,
     ) {}
 
-    public function cacheKey(string $key): string
+    public function cacheKey(#[\SensitiveParameter] string $key): string
     {
         return 'http-basics:v1:'.$this->bucket.':'.hash('sha256', $key);
     }
 
     /** @internal The database `key_hash` of a key. */
-    public static function keyHash(string $key): string
+    public static function keyHash(#[\SensitiveParameter] string $key): string
     {
         return self::KEY_HASH_PREFIX.hash('sha256', $key);
     }
