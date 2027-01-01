@@ -57,6 +57,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
 
     public function claim(
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
         string $fingerprint,
         DateTimeImmutable $now,
@@ -109,10 +110,12 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      */
     private function claimUnderLock(
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
         string $fingerprint,
         DateTimeImmutable $now,
         IdempotencyContextData $context,
+        #[\SensitiveParameter]
         string $lease,
     ): IdempotencyClaimData {
         $existing = $this->findRow($scope->bucket, $key);
@@ -149,6 +152,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
     private function claimedColumns(
         IdempotencyScopeData $scope,
         string $fingerprint,
+        #[\SensitiveParameter]
         string $lease,
         DateTimeImmutable $utcNow,
         IdempotencyContextData $context,
@@ -193,11 +197,14 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      */
     private function writeClaim(
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
         string $fingerprint,
         DateTimeImmutable $now,
         IdempotencyContextData $context,
+        #[\SensitiveParameter]
         string $lease,
+        #[\SensitiveParameter]
         ?array $existing,
     ): bool {
         // A takeover of an expired tombstone gives the row its bucket and key back.
@@ -227,13 +234,16 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
                     'body' => null,
                     'completed_at' => null,
                 ]) === 1;
-        } catch (QueryException $exception) {
-            throw new IdempotencyStoreException('Failed to write idempotency marker.', previous: $exception);
+        } catch (QueryException) {
+            // Query exceptions can include interpolated bindings, including the lease.
+            throw new IdempotencyStoreException('Failed to write idempotency marker.');
         }
     }
 
     public function complete(
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
+        #[\SensitiveParameter]
         ReplayableResponseData $response,
         DateTimeImmutable $now,
     ): void {
@@ -252,17 +262,15 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
                 'body' => $hasNulByte ? base64_encode($response->body) : $response->body,
                 'body_encoding' => $hasNulByte ? self::NUL_SAFE_BODY_ENCODING : self::BODY_ENCODING,
             ]);
-        } catch (QueryException|JsonException $exception) {
+        } catch (QueryException|JsonException) {
             try {
                 $this->sealUnreplayable($claim, $now);
             } catch (IdempotencyStoreException $sealFailure) {
                 throw new IdempotencyStoreException('Failed to persist idempotent response and to seal it unreplayable.', previous: $sealFailure);
             }
 
-            throw new IdempotencyStoreException(
-                'Failed to persist idempotent response; sealed unreplayable.',
-                previous: $exception,
-            );
+            // The database exception can also include the original response bytes.
+            throw new IdempotencyStoreException('Failed to persist idempotent response; sealed unreplayable.');
         }
 
         if ($updated !== 1) {
@@ -276,7 +284,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      * Marks the row completed with a null status_code, the "handler ran, response
      * not stored" marker that {@see settledClaim()} answers with NotReplayable.
      */
-    public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void
+    public function sealUnreplayable(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         $lease = $this->leaseToFinish($claim, 'Cannot seal a claim that is not new.');
 
@@ -286,10 +294,10 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
                 'headers_json' => null,
                 'body' => null,
             ]);
-        } catch (QueryException $exception) {
+        } catch (QueryException) {
             // The row stays in progress; the cache marker keeps a stale takeover from re-running.
             if (! $this->sealedKeys->mark($claim->scope, $claim->key)) {
-                throw new IdempotencyStoreException('Failed to seal unreplayable marker.', previous: $exception);
+                throw new IdempotencyStoreException('Failed to seal unreplayable marker.');
             }
 
             $this->releaseLock($claim->scope, $claim->key, $lease);
@@ -305,7 +313,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         $this->releaseLock($claim->scope, $claim->key, $lease);
     }
 
-    public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void
+    public function abandon(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         // Nothing of ours to clear: skip the database round trip entirely.
         if ($claim->outcome !== ClaimOutcomeEnum::New || $claim->lease === null || $claim->lease === '') {
@@ -336,7 +344,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         return $utcNow->setTimestamp($utcNow->getTimestamp() + $this->ttlSeconds);
     }
 
-    private function lockKey(IdempotencyScopeData $scope, string $key): string
+    private function lockKey(IdempotencyScopeData $scope, #[\SensitiveParameter] string $key): string
     {
         return $scope->cacheKey($key).self::LOCK_SUFFIX;
     }
@@ -346,12 +354,17 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      *
      * @throws IdempotencyStoreException when the lock backend fails
      */
-    private function acquireLock(IdempotencyScopeData $scope, string $key, string $owner): bool
-    {
+    private function acquireLock(
+        IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
+        string $key,
+        #[\SensitiveParameter]
+        string $owner,
+    ): bool {
         try {
             return $this->locks->lock($this->lockKey($scope, $key), $this->lockTtlSeconds, $owner)->get() === true;
-        } catch (\Throwable $exception) {
-            throw new IdempotencyStoreException('Failed to acquire idempotency lock.', previous: $exception);
+        } catch (\Throwable) {
+            throw new IdempotencyStoreException('Failed to acquire idempotency lock.');
         }
     }
 
@@ -359,8 +372,13 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      * Best effort: an unreleased lock runs out after lock_ttl_seconds, and failing to
      * release it must not turn finished work into an error.
      */
-    private function releaseLock(IdempotencyScopeData $scope, string $key, string $owner): void
-    {
+    private function releaseLock(
+        IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
+        string $key,
+        #[\SensitiveParameter]
+        string $owner,
+    ): void {
         try {
             $this->locks->restoreLock($this->lockKey($scope, $key), $owner)->release();
         } catch (\Throwable) {
@@ -375,15 +393,17 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      *
      * @throws IdempotencyStoreException when the read fails
      */
-    private function findRow(string $bucket, string $key): ?array
+    private function findRow(string $bucket, #[\SensitiveParameter] string $key): ?array
     {
+        $keyHash = IdempotencyScopeData::keyHash($key);
+
         try {
             $row = $this->connection->table($this->table)
-                ->where(static fn (Builder $query): Builder => $query->where('bucket', $bucket)->where('key_hash', IdempotencyScopeData::keyHash($key)))
-                ->orWhere(static fn (Builder $query): Builder => $query->whereNull('bucket')->whereIn('key_hash', IdempotencyScopeData::tombstoneHashes($bucket, IdempotencyScopeData::keyHash($key))))
+                ->where(static fn (Builder $query): Builder => $query->where('bucket', $bucket)->where('key_hash', $keyHash))
+                ->orWhere(static fn (Builder $query): Builder => $query->whereNull('bucket')->whereIn('key_hash', IdempotencyScopeData::tombstoneHashes($bucket, $keyHash)))
                 ->first();
-        } catch (QueryException $exception) {
-            throw new IdempotencyStoreException('Failed to read idempotency marker.', previous: $exception);
+        } catch (QueryException) {
+            throw new IdempotencyStoreException('Failed to read idempotency marker.');
         }
 
         return is_object($row) ? get_object_vars($row) : null;
@@ -414,15 +434,15 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
                 ->where('expires_at', '>', $this->utc($now));
 
             return $unreadable->exists() || $erased->exists();
-        } catch (QueryException $exception) {
-            throw new IdempotencyStoreException('Failed to read idempotency marker.', previous: $exception);
+        } catch (QueryException) {
+            throw new IdempotencyStoreException('Failed to read idempotency marker.');
         }
     }
 
     /**
      * @throws IdempotencyStoreException when the claim does not own a lease
      */
-    private function leaseToFinish(IdempotencyClaimData $claim, string $notNewMessage): string
+    private function leaseToFinish(#[\SensitiveParameter] IdempotencyClaimData $claim, string $notNewMessage): string
     {
         if ($claim->outcome !== ClaimOutcomeEnum::New) {
             throw new IdempotencyStoreException($notNewMessage);
@@ -443,9 +463,12 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      * @return int rows updated
      */
     private function finishInProgressRow(
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
+        #[\SensitiveParameter]
         string $lease,
         DateTimeImmutable $now,
+        #[\SensitiveParameter]
         array $payloadColumns,
     ): int {
         $utcNow = $this->utc($now);
@@ -466,7 +489,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
     /**
      * @param  array<mixed>  $row
      */
-    private function isExpired(array $row, DateTimeImmutable $now): bool
+    private function isExpired(#[\SensitiveParameter] array $row, DateTimeImmutable $now): bool
     {
         $expiresAt = $this->timestampValue($row['expires_at'] ?? null);
 
@@ -478,7 +501,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      *
      * @param  array<mixed>  $row
      */
-    private function isInFlight(array $row, DateTimeImmutable $now): bool
+    private function isInFlight(#[\SensitiveParameter] array $row, DateTimeImmutable $now): bool
     {
         if (($row['status'] ?? null) !== 'in_progress') {
             return false;
@@ -497,9 +520,11 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      * @param  array<mixed>|null  $row
      */
     private function settledClaim(
+        #[\SensitiveParameter]
         ?array $row,
         string $fingerprint,
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
         DateTimeImmutable $now,
     ): ?IdempotencyClaimData {
@@ -573,7 +598,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      * @param  array<mixed, mixed>  $headers
      * @return array<string, string>
      */
-    private function headersValue(array $headers): array
+    private function headersValue(#[\SensitiveParameter] array $headers): array
     {
         $normalized = [];
 

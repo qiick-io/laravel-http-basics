@@ -40,6 +40,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
 
     public function claim(
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
         string $fingerprint,
         DateTimeImmutable $now,
@@ -92,8 +93,13 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     }
 
     /** Without a stored marker nothing proves the claim: never let the handler run. */
-    private function storeMarker(string $recordKey, string $fingerprint, string $lease, DateTimeImmutable $now): void
-    {
+    private function storeMarker(
+        string $recordKey,
+        string $fingerprint,
+        #[\SensitiveParameter]
+        string $lease,
+        DateTimeImmutable $now,
+    ): void {
         $marker = [
             // Payload format version, as schema_version is for the database row.
             'v' => self::PAYLOAD_VERSION,
@@ -104,13 +110,10 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             'expires_at' => $now->getTimestamp() + $this->ttlSeconds,
         ];
 
-        $cause = null;
-
         try {
             $isStored = $this->cache->put($recordKey, $marker, $this->ttlSeconds);
-        } catch (\Throwable $exception) {
+        } catch (\Throwable) {
             $isStored = false;
-            $cause = $exception;
         }
 
         if ($isStored) {
@@ -119,11 +122,14 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
 
         $this->releaseLock($recordKey, $lease);
 
-        throw new IdempotencyStoreException('Failed to write idempotency marker.', previous: $cause);
+        // The backend cause can contain the marker, including its lease.
+        throw new IdempotencyStoreException('Failed to write idempotency marker.');
     }
 
     public function complete(
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
+        #[\SensitiveParameter]
         ReplayableResponseData $response,
         DateTimeImmutable $now,
     ): void {
@@ -139,12 +145,12 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
 
         try {
             $existing = $this->read($recordKey);
-        } catch (IdempotencyStoreException $exception) {
-            $this->failComplete($claim, $now, $exception);
+        } catch (IdempotencyStoreException) {
+            $this->failComplete($claim, $now);
         }
 
         if ($existing === null) {
-            $this->failComplete($claim, $now, null);
+            $this->failComplete($claim, $now);
         }
 
         if (! is_array($existing) || ($existing['lease'] ?? null) !== $claim->lease) {
@@ -155,18 +161,18 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
 
         try {
             $written = $this->cache->put($recordKey, $payload, $this->ttlSeconds);
-        } catch (\Throwable $exception) {
-            $this->failComplete($claim, $now, $exception);
+        } catch (\Throwable) {
+            $this->failComplete($claim, $now);
         }
 
         if ($written === false) {
-            $this->failComplete($claim, $now, null);
+            $this->failComplete($claim, $now);
         }
 
         $this->releaseLock($recordKey, $claim->lease);
     }
 
-    public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void
+    public function sealUnreplayable(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         if ($claim->outcome !== ClaimOutcomeEnum::New) {
             throw new IdempotencyStoreException('Cannot seal a claim that is not new.');
@@ -223,7 +229,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      *
      * @throws IdempotencyStoreException always
      */
-    private function failComplete(IdempotencyClaimData $claim, DateTimeImmutable $now, ?\Throwable $cause): never
+    private function failComplete(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): never
     {
         try {
             $this->sealUnreplayable($claim, $now);
@@ -231,10 +237,11 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
             throw new IdempotencyStoreException('Failed to persist idempotent response and to seal it unreplayable.', previous: $sealFailure);
         }
 
-        throw new IdempotencyStoreException('Failed to persist idempotent response; sealed unreplayable.', previous: $cause);
+        // The backend cause can contain the replay payload as well as the lease.
+        throw new IdempotencyStoreException('Failed to persist idempotent response; sealed unreplayable.');
     }
 
-    public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void
+    public function abandon(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         if ($claim->outcome !== ClaimOutcomeEnum::New || ! $this->hasLease($claim)) {
             return;
@@ -289,8 +296,8 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     {
         try {
             return $this->cache->get($recordKey);
-        } catch (\Throwable $exception) {
-            throw new IdempotencyStoreException('Failed to read idempotency marker.', previous: $exception);
+        } catch (\Throwable) {
+            throw new IdempotencyStoreException('Failed to read idempotency marker.');
         }
     }
 
@@ -300,6 +307,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      */
     private function settledUnderLock(
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
         string $fingerprint,
         DateTimeImmutable $now,
@@ -333,12 +341,12 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      *
      * @throws IdempotencyStoreException when the lock backend fails
      */
-    private function acquireLock(string $recordKey, string $owner): bool
+    private function acquireLock(string $recordKey, #[\SensitiveParameter] string $owner): bool
     {
         try {
             return $this->locks->lock($recordKey.self::LOCK_SUFFIX, $this->lockTtlSeconds, $owner)->get() === true;
-        } catch (\Throwable $exception) {
-            throw new IdempotencyStoreException('Failed to acquire idempotency lock.', previous: $exception);
+        } catch (\Throwable) {
+            throw new IdempotencyStoreException('Failed to acquire idempotency lock.');
         }
     }
 
@@ -346,7 +354,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      * Best effort: an unreleased lock runs out after lock_ttl_seconds, and failing to
      * release it must not turn finished work into an error.
      */
-    private function releaseLock(string $recordKey, string $owner): void
+    private function releaseLock(string $recordKey, #[\SensitiveParameter] string $owner): void
     {
         try {
             $this->locks->restoreLock($recordKey.self::LOCK_SUFFIX, $owner)->release();
@@ -358,7 +366,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     /**
      * @phpstan-assert-if-true non-empty-string $claim->lease
      */
-    private function hasLease(IdempotencyClaimData $claim): bool
+    private function hasLease(#[\SensitiveParameter] IdempotencyClaimData $claim): bool
     {
         return $claim->lease !== null && $claim->lease !== '';
     }
@@ -369,11 +377,15 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      * @return array<string, mixed>
      */
     private function completedRecord(
+        #[\SensitiveParameter]
         array $existing,
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
         DateTimeImmutable $now,
         ?int $statusCode,
+        #[\SensitiveParameter]
         ?array $headers,
+        #[\SensitiveParameter]
         ?string $body,
     ): array {
         return [
@@ -393,9 +405,11 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      * @param  array<string, mixed>  $existing
      */
     private function claimFromCompleted(
+        #[\SensitiveParameter]
         array $existing,
         string $fingerprint,
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
     ): ?IdempotencyClaimData {
         // A record from another payload version (a newer package, a rollback) cannot be
@@ -450,7 +464,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         return is_int($value) ? $value : null;
     }
 
-    private function stringValue(mixed $value): string
+    private function stringValue(#[\SensitiveParameter] mixed $value): string
     {
         return is_string($value) ? $value : '';
     }
@@ -461,7 +475,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      *
      * @return array<string, string>
      */
-    private function headersValue(mixed $headers): array
+    private function headersValue(#[\SensitiveParameter] mixed $headers): array
     {
         if (! is_array($headers)) {
             return [];

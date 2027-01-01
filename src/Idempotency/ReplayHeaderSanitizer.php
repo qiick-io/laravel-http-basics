@@ -26,7 +26,7 @@ final class ReplayHeaderSanitizer
      *
      * @return array<string, string>
      */
-    public function extract(Response $response): array
+    public function extract(#[\SensitiveParameter] Response $response): array
     {
         $denied = array_map(strtolower(...), $this->deniedHeaders);
         $allowed = array_map(strtolower(...), $this->replayAllowlist);
@@ -48,7 +48,7 @@ final class ReplayHeaderSanitizer
      * A response carrying a denied header, or any cookie, is never stored: replaying
      * it would hand one client's session or secret to the next.
      */
-    public function responseHasDeniedHeaders(Response $response): bool
+    public function responseHasDeniedHeaders(#[\SensitiveParameter] Response $response): bool
     {
         $denied = array_map(strtolower(...), $this->deniedHeaders);
 

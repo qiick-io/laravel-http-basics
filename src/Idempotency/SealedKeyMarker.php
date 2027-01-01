@@ -37,7 +37,7 @@ final class SealedKeyMarker
     /**
      * @return bool whether the marker was stored
      */
-    public function mark(IdempotencyScopeData $scope, string $key): bool
+    public function mark(IdempotencyScopeData $scope, #[\SensitiveParameter] string $key): bool
     {
         try {
             return $this->cache->put($scope->cacheKey($key).self::SUFFIX, true, $this->ttlSeconds);
@@ -51,12 +51,12 @@ final class SealedKeyMarker
      *
      * @throws IdempotencyStoreException when the cache cannot be read
      */
-    public function isMarked(IdempotencyScopeData $scope, string $key): bool
+    public function isMarked(IdempotencyScopeData $scope, #[\SensitiveParameter] string $key): bool
     {
         try {
             return $this->cache->get($scope->cacheKey($key).self::SUFFIX) === true;
-        } catch (\Throwable $exception) {
-            throw new IdempotencyStoreException('Failed to read idempotency seal.', previous: $exception);
+        } catch (\Throwable) {
+            throw new IdempotencyStoreException('Failed to read idempotency seal.');
         }
     }
 }
