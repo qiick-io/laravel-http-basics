@@ -43,10 +43,12 @@ use Qiick\HttpBasics\Idempotency\CacheIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\DatabaseIdempotencyStore;
 use Qiick\HttpBasics\Idempotency\Fingerprinter;
 use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
+use Qiick\HttpBasics\Idempotency\IdempotencyClaimData;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyFormatEnum;
 use Qiick\HttpBasics\Idempotency\IdempotencyKeyValidator;
 use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
 use Qiick\HttpBasics\Idempotency\NullCredentialBucketResolver;
+use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
 use Qiick\HttpBasics\Idempotency\ReplayHeaderSanitizer;
 use Qiick\HttpBasics\Locale\ApiRouteClassifier;
 use Qiick\HttpBasics\Locale\ConfigDefaultLocaleResolver;
@@ -69,6 +71,8 @@ use Symfony\Component\Console\Application as ConsoleApplication;
 use Symfony\Component\Console\Exception\ExceptionInterface as ConsoleException;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\VarDumper\Cloner\AbstractCloner;
+use Symfony\Component\VarDumper\VarDumper;
 
 /**
  * @api Registers the package in a Laravel app. Auto-discovered through
@@ -89,6 +93,33 @@ final class HttpBasicsServiceProvider extends ServiceProvider
         $this->registerUploads();
         $this->registerErrors();
         $this->registerIdempotency();
+        $this->registerIdempotencyDumpCasters();
+    }
+
+    private function registerIdempotencyDumpCasters(): void
+    {
+        if (! class_exists(AbstractCloner::class)) {
+            return;
+        }
+
+        $casters = [
+            IdempotencyClaimData::class => static fn (IdempotencyClaimData $claim): array => $claim->__debugInfo(),
+            ReplayableResponseData::class => static fn (ReplayableResponseData $response): array => $response->__debugInfo(),
+        ];
+        AbstractCloner::$defaultCasters = array_replace(AbstractCloner::$defaultCasters, $casters);
+
+        // Laravel can install its dump handler before package providers run. That
+        // cloner already copied the defaults, so add the casters to it as well.
+        $handler = VarDumper::setHandler(null);
+        VarDumper::setHandler($handler);
+
+        if ($handler instanceof \Closure) {
+            foreach ((new \ReflectionFunction($handler))->getClosureUsedVariables() as $capturedValue) {
+                if ($capturedValue instanceof AbstractCloner) {
+                    $capturedValue->addCasters($casters);
+                }
+            }
+        }
     }
 
     /**

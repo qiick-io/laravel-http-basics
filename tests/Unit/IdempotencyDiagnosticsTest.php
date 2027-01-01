@@ -17,9 +17,11 @@ use Qiick\HttpBasics\Idempotency\IdempotencyClaimData;
 use Qiick\HttpBasics\Idempotency\IdempotencyScopeData;
 use Qiick\HttpBasics\Idempotency\IdempotencyStoreException;
 use Qiick\HttpBasics\Idempotency\ReplayableResponseData;
+use Qiick\HttpBasics\Laravel\HttpBasicsServiceProvider;
 use Qiick\HttpBasics\Testing\InMemoryIdempotencyStore;
 use Symfony\Component\VarDumper\Cloner\VarCloner;
 use Symfony\Component\VarDumper\Dumper\CliDumper;
+use Symfony\Component\VarDumper\VarDumper;
 
 it('redacts native idempotency dumps and keeps the configured secret and fake records opaque', function (): void {
     $scope = new IdempotencyScopeData('bucket', 'POST', '/items');
@@ -48,7 +50,7 @@ it('redacts native idempotency dumps and keeps the configured secret and fake re
         $nativeDump,
         print_r($objects, true),
         var_export($opaqueObjects, true),
-        (new CliDumper)->dump((new VarCloner)->cloneVar($opaqueObjects), true),
+        (new CliDumper)->dump((new VarCloner)->cloneVar($objects), true),
     ];
 
     foreach ($dumps as $dump) {
@@ -60,7 +62,33 @@ it('redacts native idempotency dumps and keeps the configured secret and fake re
     }
 });
 
-it('preserves public idempotency fields and refuses native serialization', function (): void {
+it('redacts dump output when the handler already has a cloner at provider registration', function (): void {
+    $claim = new IdempotencyClaimData(ClaimOutcomeEnum::New, null, 'dump-lease-fixture', new IdempotencyScopeData('bucket', 'POST', '/items'), 'dump-key-fixture');
+    $response = new ReplayableResponseData(201, ['X-Token' => 'dump-header-fixture'], 'dump-body-fixture');
+    $cloner = new VarCloner([]);
+    $dumper = new CliDumper;
+    $previous = VarDumper::setHandler(static function (mixed $value) use ($cloner, $dumper): void {
+        echo $dumper->dump($cloner->cloneVar($value), true);
+    });
+
+    ob_start();
+
+    try {
+        (new HttpBasicsServiceProvider($this->app))->register();
+        dump([$claim, $response]);
+    } finally {
+        $output = ob_get_clean();
+        VarDumper::setHandler($previous);
+    }
+
+    expect($output)->toContain('IdempotencyClaimData', 'ReplayableResponseData', '201');
+
+    foreach ([$claim->key, $claim->lease, $response->headers['X-Token'], $response->body] as $secret) {
+        expect($output)->not->toContain($secret);
+    }
+});
+
+it('preserves public idempotency fields while redacting JSON and refusing native serialization', function (): void {
     $scope = new IdempotencyScopeData('bucket', 'POST', '/items');
     $store = new InMemoryIdempotencyStore;
     $now = new DateTimeImmutable;
@@ -78,13 +106,14 @@ it('preserves public idempotency fields and refuses native serialization', funct
             'scope' => $scope,
             'key' => 'fixture-key',
         ])
-        ->and(json_decode(json_encode($replayedClaim, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR))->toBe([
-            'outcome' => ClaimOutcomeEnum::Replay->value,
-            'replay' => $responseFields,
-            'lease' => null,
+        ->and(json_decode(json_encode($claim, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR))->toBe([
+            'outcome' => ClaimOutcomeEnum::New->value,
             'scope' => ['bucket' => 'bucket', 'method' => 'POST', 'path' => '/items'],
-            'key' => 'fixture-key',
-        ])->and(json_encode($store, JSON_THROW_ON_ERROR))->toBe('{}');
+        ])->and(json_decode(json_encode($replayedClaim, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR))->toBe([
+            'outcome' => ClaimOutcomeEnum::Replay->value,
+            'scope' => ['bucket' => 'bucket', 'method' => 'POST', 'path' => '/items'],
+        ])->and(json_encode($response, JSON_THROW_ON_ERROR))->toBe('{"status":201}')
+        ->and(json_encode($store, JSON_THROW_ON_ERROR))->toBe('{}');
 
     expect(fn () => serialize($claim))->toThrow(LogicException::class, 'Idempotency claims cannot be serialized.')
         ->and(fn () => serialize($response))->toThrow(LogicException::class, 'Replayable responses cannot be serialized.')
@@ -156,11 +185,11 @@ it('keeps idempotency secrets out of logs even when a query failure includes the
         $store->complete($claim, $response, new DateTimeImmutable);
         $this->fail('Expected the failed write to raise a store exception.');
     } catch (IdempotencyStoreException $exception) {
-        $logger->error($exception->getMessage(), ['exception' => $exception]);
+        $logger->error($exception->getMessage(), ['exception' => $exception, 'claim' => $claim, 'response' => $response]);
     }
 
     $logged = $handler->getRecords()[0]->formatted;
-    expect($logged)->toContain('Failed to persist idempotent response; sealed unreplayable.', 'IdempotencyStoreException');
+    expect($logged)->toContain('Failed to persist idempotent response; sealed unreplayable.', 'IdempotencyStoreException', '"status":201');
 
     foreach ([$claim->key, $claim->lease, $response->headers['X-Token'], $response->body] as $secret) {
         expect($logged)->not->toContain($secret);

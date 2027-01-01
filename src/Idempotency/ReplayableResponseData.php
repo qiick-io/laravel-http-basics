@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\Idempotency;
 /**
  * @api UTF-8 text/JSON response bytes safe to replay from the store.
  */
-final readonly class ReplayableResponseData
+final readonly class ReplayableResponseData implements \JsonSerializable
 {
     /**
      * @param  array<string, string>  $headers
@@ -24,6 +24,12 @@ final readonly class ReplayableResponseData
     public function __debugInfo(): array
     {
         return ['status' => $this->status];
+    }
+
+    /** @return array{status: int} */
+    public function jsonSerialize(): array
+    {
+        return $this->__debugInfo();
     }
 
     /** Keep replay contents out of serialized cache or queue entries. */

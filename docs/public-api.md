@@ -103,13 +103,14 @@ and leaves the header untouched if it is blank.
 - `ReplayHeaderSanitizer` (class)
 - `ReplayableResponseData` (class)
 
-Claim keys and leases, and replay headers and bodies, remain public readonly
-fields. Native `var_dump()` and `print_r()` omit those values, and `serialize()`
-throws for either DTO. JSON, casts, reflection, `var_export()`, Symfony VarDumper
-and formatters that encode the DTO directly can still read the public fields.
-Pass only safe metadata to logging context. Store failures omit raw backend
-causes, and application query and cache listeners must omit bindings and values
-from idempotency storage.
+Claim keys and leases, and replay headers and bodies, are public readonly fields.
+Native debug dumps, Symfony dumps using the provider's casters, JSON and log
+formatters that honor `JsonSerializable` use the redacted projection.
+`serialize()` throws for either DTO. Array casts, reflection and `var_export()`
+expose the public fields, so avoid those representations in diagnostics. Custom
+dump handlers with their own cloners must apply the same redaction.
+Store failures omit raw backend causes, and application query and cache
+listeners must omit bindings and values from idempotency storage.
 
 ### `Qiick\HttpBasics\Laravel`
 

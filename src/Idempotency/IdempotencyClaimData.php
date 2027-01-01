@@ -7,7 +7,7 @@ namespace Qiick\HttpBasics\Idempotency;
 /**
  * @api Outcome of a claim plus optional replay payload and opaque lease owner token.
  */
-final readonly class IdempotencyClaimData
+final readonly class IdempotencyClaimData implements \JsonSerializable
 {
     public function __construct(
         public ClaimOutcomeEnum $outcome,
@@ -25,6 +25,12 @@ final readonly class IdempotencyClaimData
     public function __debugInfo(): array
     {
         return ['outcome' => $this->outcome, 'scope' => $this->scope];
+    }
+
+    /** @return array{outcome: ClaimOutcomeEnum, scope: IdempotencyScopeData} */
+    public function jsonSerialize(): array
+    {
+        return $this->__debugInfo();
     }
 
     /** Keep claim keys and leases out of serialized cache or queue entries. */
