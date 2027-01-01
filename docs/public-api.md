@@ -103,6 +103,13 @@ and leaves the header untouched if it is blank.
 - `ReplayHeaderSanitizer` (class)
 - `ReplayableResponseData` (class)
 
+Read `IdempotencyClaimData::$key` and `::$lease` and `ReplayableResponseData::$headers`
+and `::$body` directly when working with a claim or replay. JSON and diagnostic
+output omit their values, and native PHP serialization refuses these objects.
+Store failures carry package messages without backend exceptions that could include
+leases or replay content. Configure application query and cache listeners to omit
+bindings and values from idempotency storage.
+
 ### `Qiick\HttpBasics\Laravel`
 
 - `HttpBasicsServiceProvider` (class)

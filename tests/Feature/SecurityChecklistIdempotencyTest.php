@@ -38,7 +38,7 @@ beforeEach(function (): void {
             // Another request took the record over while this handler ran.
             (function (): void {
                 foreach (array_keys($this->records) as $recordKey) {
-                    $this->records[$recordKey]['lease'] = 'taken-over';
+                    $this->records[$recordKey]['lease'] = new SensitiveParameterValue('taken-over');
                 }
             })->call(app(IdempotencyStoreContract::class));
 

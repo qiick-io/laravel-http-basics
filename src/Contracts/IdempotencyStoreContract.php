@@ -22,6 +22,7 @@ interface IdempotencyStoreContract
      */
     public function claim(
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
         string $fingerprint,
         DateTimeImmutable $now,

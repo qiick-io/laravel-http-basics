@@ -38,7 +38,7 @@ final class AnonymousBucketResolver
         $this->secret = new \SensitiveParameterValue($secret);
     }
 
-    public function bucket(Request $request): string
+    public function bucket(#[\SensitiveParameter] Request $request): string
     {
         $parts = [];
 

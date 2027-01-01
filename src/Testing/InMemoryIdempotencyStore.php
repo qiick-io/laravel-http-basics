@@ -24,7 +24,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
      * `completed` is null while the claim is in progress; a completed record without
      * a replay is sealed (the handler ran, there is nothing to replay).
      *
-     * @var array<string, array{fingerprint: string, lease: string, startedAt: int, completed: array{replay: ?ReplayableResponseData, expiresAt: int}|null}>
+     * @var array<string, array{fingerprint: string, lease: \SensitiveParameterValue, startedAt: int, completed: array{replay: ?ReplayableResponseData, expiresAt: int}|null}>
      */
     private array $records = [];
 
@@ -39,6 +39,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
 
     public function claim(
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
         string $fingerprint,
         DateTimeImmutable $now,
@@ -65,7 +66,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
         $this->lockExpiries[$recordKey] = $now->getTimestamp() + $this->lockTtlSeconds;
         $this->records[$recordKey] = [
             'fingerprint' => $fingerprint,
-            'lease' => $lease,
+            'lease' => new \SensitiveParameterValue($lease),
             'startedAt' => $now->getTimestamp(),
             'completed' => null,
         ];
@@ -91,7 +92,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
         $recordKey = $claim->scope->cacheKey($claim->key);
 
         // Only a new claim's own marker and lock are removed: anything else is a no-op.
-        if ($claim->outcome === ClaimOutcomeEnum::New && ($this->records[$recordKey]['lease'] ?? null) === $claim->lease) {
+        if ($claim->outcome === ClaimOutcomeEnum::New && ($this->records[$recordKey]['lease'] ?? null)?->getValue() === $claim->lease) {
             unset($this->records[$recordKey], $this->lockExpiries[$recordKey]);
         }
     }
@@ -117,7 +118,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
         $record = $this->records[$recordKey] ?? null;
 
         // A missing or empty lease never matches the 64-character lease of a record.
-        if ($record === null || $record['lease'] !== $claim->lease) {
+        if ($record === null || $record['lease']->getValue() !== $claim->lease) {
             throw new IdempotencyStoreException($mismatchMessage);
         }
 
@@ -135,6 +136,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
         ?ReplayableResponseData $replay,
         string $fingerprint,
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
     ): IdempotencyClaimData {
         if ($replay === null) {

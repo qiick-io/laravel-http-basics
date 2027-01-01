@@ -71,7 +71,7 @@ final class HandleIdempotencyMiddleware
         private ?string $subjectModel = null,
     ) {}
 
-    public function handle(Request $request, Closure $next, string ...$options): Response
+    public function handle(#[\SensitiveParameter] Request $request, Closure $next, string ...$options): Response
     {
         $parsed = $this->parseOptions($options);
 
@@ -86,7 +86,7 @@ final class HandleIdempotencyMiddleware
      * @param  Closure(Request): mixed  $next
      * @param  array{isKeyRequired: bool, isReplayable: bool, maxHandlerSeconds: int}  $parsedOptions
      */
-    private function handleClaimedRequest(Request $request, Closure $next, array $parsedOptions): Response
+    private function handleClaimedRequest(#[\SensitiveParameter] Request $request, Closure $next, array $parsedOptions): Response
     {
         $headerValue = $this->headerValue($request);
 
@@ -142,7 +142,7 @@ final class HandleIdempotencyMiddleware
     }
 
     /** A body the fingerprint cannot read is a rejection, except for size, which stays a 413. */
-    private function validatedFingerprint(Request $request, string $bucket, bool $isJsonRequest): string|Response
+    private function validatedFingerprint(#[\SensitiveParameter] Request $request, string $bucket, bool $isJsonRequest): string|Response
     {
         try {
             return $this->fingerprinter->fingerprint(
@@ -160,7 +160,7 @@ final class HandleIdempotencyMiddleware
     }
 
     /** The audit context is built only after every cheap rejection has passed. */
-    private function claimContext(Request $request, ?string $organisationId): IdempotencyContextData
+    private function claimContext(#[\SensitiveParameter] Request $request, ?string $organisationId): IdempotencyContextData
     {
         return new IdempotencyContextData(
             $this->keyValidator->format(),
@@ -172,8 +172,10 @@ final class HandleIdempotencyMiddleware
     }
 
     private function claimKey(
+        #[\SensitiveParameter]
         Request $request,
         IdempotencyScopeData $scope,
+        #[\SensitiveParameter]
         string $key,
         string $fingerprint,
         IdempotencyContextData $context,
@@ -189,6 +191,7 @@ final class HandleIdempotencyMiddleware
      * @param  Closure(Request): mixed  $next
      */
     private function resolveClaimOutcome(
+        #[\SensitiveParameter]
         Request $request,
         Closure $next,
         IdempotencyClaimData $claim,
@@ -280,13 +283,13 @@ final class HandleIdempotencyMiddleware
         ];
     }
 
-    private function isIdempotentMethod(Request $request): bool
+    private function isIdempotentMethod(#[\SensitiveParameter] Request $request): bool
     {
         // Symfony uppercases getMethod(); the configured methods are uppercased at boot.
         return in_array($request->getMethod(), $this->methods, true);
     }
 
-    private function headerValue(Request $request): ?string
+    private function headerValue(#[\SensitiveParameter] Request $request): ?string
     {
         // Whitespace-only keys count as missing.
         $value = trim($request->headers->get(self::HEADER) ?? '');
@@ -294,7 +297,7 @@ final class HandleIdempotencyMiddleware
         return $value === '' ? null : $value;
     }
 
-    private function isJsonRequest(Request $request): bool
+    private function isJsonRequest(#[\SensitiveParameter] Request $request): bool
     {
         $contentType = $request->headers->get('Content-Type');
 
@@ -314,7 +317,7 @@ final class HandleIdempotencyMiddleware
     }
 
     /** A trusted attribute is a UUID or nothing; a malformed one is a wiring error. */
-    private function credentialPublicId(Request $request): ?string
+    private function credentialPublicId(#[\SensitiveParameter] Request $request): ?string
     {
         $credentialPublicId = $request->attributes->get(self::CREDENTIAL_PUBLIC_ID_ATTRIBUTE);
 
@@ -342,7 +345,7 @@ final class HandleIdempotencyMiddleware
     }
 
     /** The fleet eraser's user id belongs to one configured subject model. */
-    private function authenticatedUserId(Request $request): ?string
+    private function authenticatedUserId(#[\SensitiveParameter] Request $request): ?string
     {
         $user = $request->user();
         $userId = $user instanceof Authenticatable && $user::class === $this->subjectModel
@@ -353,7 +356,7 @@ final class HandleIdempotencyMiddleware
     }
 
     /** Trusted wiring supplies an immutable UUID, which also enters the key namespace. */
-    private function organisationId(Request $request): ?string
+    private function organisationId(#[\SensitiveParameter] Request $request): ?string
     {
         $organisationId = $request->attributes->get(self::ORGANISATION_ID_ATTRIBUTE);
 
@@ -380,7 +383,7 @@ final class HandleIdempotencyMiddleware
             : $bucket;
     }
 
-    private function resolveBucket(Request $request): ?string
+    private function resolveBucket(#[\SensitiveParameter] Request $request): ?string
     {
         $bucket = $this->credentialBuckets->bucket($request);
 
@@ -396,7 +399,7 @@ final class HandleIdempotencyMiddleware
         return null;
     }
 
-    private function acceptLanguageSuffix(Request $request): string
+    private function acceptLanguageSuffix(#[\SensitiveParameter] Request $request): string
     {
         if (! $this->apiRoutes->isApiRoute($request)) {
             return '';
@@ -409,6 +412,7 @@ final class HandleIdempotencyMiddleware
     }
 
     private function executeOnce(
+        #[\SensitiveParameter]
         Request $request,
         Closure $next,
         IdempotencyClaimData $claim,
@@ -474,7 +478,7 @@ final class HandleIdempotencyMiddleware
      * Whether a response may be stored and replayed. Streams and files never get
      * here: their getContent() is false.
      */
-    private function isStorable(Response $response, string $body): bool
+    private function isStorable(#[\SensitiveParameter] Response $response, #[\SensitiveParameter] string $body): bool
     {
         if ($this->headerSanitizer->responseHasDeniedHeaders($response) || ! mb_check_encoding($body, 'UTF-8')) {
             return false;
@@ -486,7 +490,7 @@ final class HandleIdempotencyMiddleware
         return ($status >= 200 && $status < 300) || ($status >= 400 && $status < 500 && $status !== 429);
     }
 
-    private function replayResponse(Request $request, ?ReplayableResponseData $replay): Response
+    private function replayResponse(#[\SensitiveParameter] Request $request, ?ReplayableResponseData $replay): Response
     {
         if ($replay === null) {
             return $this->unavailable($request);
@@ -510,7 +514,7 @@ final class HandleIdempotencyMiddleware
     /**
      * @param  array<string, string>  $headers
      */
-    private function reject(Request $request, ErrorCodeEnum $code, int $status, array $headers = []): Response
+    private function reject(#[\SensitiveParameter] Request $request, ErrorCodeEnum $code, int $status, array $headers = []): Response
     {
         $rejection = new IdempotencyRejectionException($code, $status, $headers);
 
@@ -530,7 +534,7 @@ final class HandleIdempotencyMiddleware
         }
     }
 
-    private function unavailable(Request $request): Response
+    private function unavailable(#[\SensitiveParameter] Request $request): Response
     {
         return $this->reject(
             $request,
@@ -540,7 +544,7 @@ final class HandleIdempotencyMiddleware
         );
     }
 
-    private function ensureResponse(mixed $response): Response
+    private function ensureResponse(#[\SensitiveParameter] mixed $response): Response
     {
         if ($response instanceof Response) {
             return $response;
