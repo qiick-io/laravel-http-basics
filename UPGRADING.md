@@ -3,7 +3,11 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
-## Unreleased
+## 1.0.0-rc.11
+
+From `1.0.0-rc.10`, run `composer update qiick/laravel-http-basics`.
+No configuration changes or database migrations are required. Run
+`php artisan http-basics:check` before you deploy.
 
 Native PHP serialization throws for `IdempotencyClaimData`, `ReplayableResponseData`
 and an `InMemoryIdempotencyStore` with records. Custom stores that serialize the

@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.11] - 2027-01-01
+
+### Security
+
+- **Idempotency diagnostics.** Redact claims and replay payloads in native and Symfony debug dumps, JSON, compatible log formatters and package exception arguments. Refuse native PHP serialization of these DTOs and omit raw backend causes from store errors.
+
+### Upgrade notes
+
+- Run `composer update qiick/laravel-http-basics`, then `php artisan http-basics:check`. No configuration changes or database migrations are required.
+- Custom idempotency stores that serialize claims or replay responses must persist explicit fields in protected storage and reconstruct the DTOs when reading them. See [UPGRADING.md](UPGRADING.md#100-rc11) for the JSON and serialization changes.
+
 ## [1.0.0-rc.10] - 2026-12-31
 
 ### Changed
@@ -644,7 +655,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `composer.json` `require` entry with constraint rationale, usage,
   maintainer, license, known risk and an in-package exit plan.
 
-[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.10...HEAD
+[Unreleased]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.11...HEAD
+[1.0.0-rc.11]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.10...v1.0.0-rc.11
 [1.0.0-rc.10]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.9...v1.0.0-rc.10
 [1.0.0-rc.9]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.8...v1.0.0-rc.9
 [1.0.0-rc.8]: https://github.com/qiick-io/laravel-http-basics/compare/v1.0.0-rc.7...v1.0.0-rc.8
