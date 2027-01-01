@@ -103,12 +103,13 @@ and leaves the header untouched if it is blank.
 - `ReplayHeaderSanitizer` (class)
 - `ReplayableResponseData` (class)
 
-Read `IdempotencyClaimData::$key` and `::$lease` and `ReplayableResponseData::$headers`
-and `::$body` directly when working with a claim or replay. JSON and diagnostic
-output omit their values, and native PHP serialization refuses these objects.
-Store failures carry package messages without backend exceptions that could include
-leases or replay content. Configure application query and cache listeners to omit
-bindings and values from idempotency storage.
+Claim keys and leases, and replay headers and bodies, remain public readonly
+fields. Native `var_dump()` and `print_r()` omit those values, and `serialize()`
+throws for either DTO. JSON, casts, reflection, `var_export()`, Symfony VarDumper
+and formatters that encode the DTO directly can still read the public fields.
+Pass only safe metadata to logging context. Store failures omit raw backend
+causes, and application query and cache listeners must omit bindings and values
+from idempotency storage.
 
 ### `Qiick\HttpBasics\Laravel`
 

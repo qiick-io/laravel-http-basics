@@ -24,7 +24,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
      * `completed` is null while the claim is in progress; a completed record without
      * a replay is sealed (the handler ran, there is nothing to replay).
      *
-     * @var array<string, array{fingerprint: string, lease: \SensitiveParameterValue, startedAt: int, completed: array{replay: ?ReplayableResponseData, expiresAt: int}|null}>
+     * @var array<string, array{fingerprint: string, lease: \SensitiveParameterValue, startedAt: int, completed: array{replay: \SensitiveParameterValue, expiresAt: int}|null}>
      */
     private array $records = [];
 
@@ -50,7 +50,10 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
         $completed = $record === null ? null : $record['completed'];
 
         if ($record !== null && $completed !== null && $completed['expiresAt'] >= $now->getTimestamp()) {
-            return $this->settledClaim($record['fingerprint'], $completed['replay'], $fingerprint, $scope, $key);
+            /** @var ?ReplayableResponseData $replay */
+            $replay = $completed['replay']->getValue();
+
+            return $this->settledClaim($record['fingerprint'], $replay, $fingerprint, $scope, $key);
         }
 
         $isLocked = isset($this->lockExpiries[$recordKey]) && $this->lockExpiries[$recordKey] > $now->getTimestamp();
@@ -75,19 +78,21 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
     }
 
     public function complete(
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
+        #[\SensitiveParameter]
         ReplayableResponseData $response,
         DateTimeImmutable $now,
     ): void {
         $this->finish($claim, $now, 'Cannot complete a claim that is not new.', 'Idempotency lease mismatch on complete.', $response);
     }
 
-    public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void
+    public function sealUnreplayable(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         $this->finish($claim, $now, 'Cannot seal a claim that is not new.', 'Idempotency lease mismatch on seal.', null);
     }
 
-    public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void
+    public function abandon(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         $recordKey = $claim->scope->cacheKey($claim->key);
 
@@ -104,10 +109,12 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
      * @throws IdempotencyStoreException when the claim is not new or does not own the record
      */
     private function finish(
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
         DateTimeImmutable $now,
         string $notNewMessage,
         string $mismatchMessage,
+        #[\SensitiveParameter]
         ?ReplayableResponseData $replay,
     ): void {
         if ($claim->outcome !== ClaimOutcomeEnum::New) {
@@ -122,7 +129,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
             throw new IdempotencyStoreException($mismatchMessage);
         }
 
-        $record['completed'] = ['replay' => $replay, 'expiresAt' => $now->getTimestamp() + $this->ttlSeconds];
+        $record['completed'] = ['replay' => new \SensitiveParameterValue($replay), 'expiresAt' => $now->getTimestamp() + $this->ttlSeconds];
         $this->records[$recordKey] = $record;
         unset($this->lockExpiries[$recordKey]);
     }
@@ -133,6 +140,7 @@ final class InMemoryIdempotencyStore implements IdempotencyStoreContract
      */
     private function settledClaim(
         string $storedFingerprint,
+        #[\SensitiveParameter]
         ?ReplayableResponseData $replay,
         string $fingerprint,
         IdempotencyScopeData $scope,

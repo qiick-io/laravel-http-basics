@@ -127,7 +127,9 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     }
 
     public function complete(
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
+        #[\SensitiveParameter]
         ReplayableResponseData $response,
         DateTimeImmutable $now,
     ): void {
@@ -170,7 +172,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         $this->releaseLock($recordKey, $claim->lease);
     }
 
-    public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void
+    public function sealUnreplayable(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         if ($claim->outcome !== ClaimOutcomeEnum::New) {
             throw new IdempotencyStoreException('Cannot seal a claim that is not new.');
@@ -227,7 +229,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
      *
      * @throws IdempotencyStoreException always
      */
-    private function failComplete(IdempotencyClaimData $claim, DateTimeImmutable $now): never
+    private function failComplete(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): never
     {
         try {
             $this->sealUnreplayable($claim, $now);
@@ -239,7 +241,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
         throw new IdempotencyStoreException('Failed to persist idempotent response; sealed unreplayable.');
     }
 
-    public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void
+    public function abandon(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         if ($claim->outcome !== ClaimOutcomeEnum::New || ! $this->hasLease($claim)) {
             return;
@@ -364,7 +366,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     /**
      * @phpstan-assert-if-true non-empty-string $claim->lease
      */
-    private function hasLease(IdempotencyClaimData $claim): bool
+    private function hasLease(#[\SensitiveParameter] IdempotencyClaimData $claim): bool
     {
         return $claim->lease !== null && $claim->lease !== '';
     }
@@ -377,6 +379,7 @@ final class CacheIdempotencyStore implements IdempotencyStoreContract
     private function completedRecord(
         #[\SensitiveParameter]
         array $existing,
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
         DateTimeImmutable $now,
         ?int $statusCode,

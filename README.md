@@ -357,7 +357,9 @@ which trace) requires `HTTP_BASICS_IDEMPOTENCY_STORE=database`.
 Successful 2xx and redirect responses keep their claim even when the response
 contains a denied header, a stream, a binary body or more than the response
 size limit. Routes marked `replayable=false` require the same claim and never
-persist or replay the response payload. Use them for secret-issuing routes.
+persist or replay the response payload. The cache and database stores save eligible
+replay bodies in plain text, including credentials in response bodies. The header
+denylist only checks headers. Use `replayable=false` on credential-issuing routes.
 Retries of a sealed claim receive `409 idempotency_not_replayable`. If completing
 or sealing the record fails, the store attempts a separate `:sealed` cache marker.
 

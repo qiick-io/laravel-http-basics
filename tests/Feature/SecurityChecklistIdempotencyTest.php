@@ -175,7 +175,7 @@ it('replays with the throttle\'s current rate-limit headers, not the stored ones
         ->assertHeader('Idempotent-Replayed', 'true')
         ->assertHeader('X-RateLimit-Remaining', '0');
 
-    $stored = array_values(checklistRecords($this->store))[0]['completed']['replay'];
+    $stored = array_values(checklistRecords($this->store))[0]['completed']['replay']->getValue();
 
     expect(array_change_key_case($stored->headers))->not->toHaveKey('x-ratelimit-remaining')
         ->and($this->handlerRuns['count'])->toBe(1);

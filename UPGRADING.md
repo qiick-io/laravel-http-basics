@@ -3,6 +3,13 @@
 The first release candidate freezes the public API and schema.
 Check these notes before upgrading between betas.
 
+## Unreleased
+
+Native PHP serialization throws for `IdempotencyClaimData`, `ReplayableResponseData`
+and an `InMemoryIdempotencyStore` with records. Custom stores that serialize the
+DTOs should persist an explicit field array in protected storage and reconstruct
+the DTO when reading it. Store failures omit raw backend exception causes.
+
 ## 1.0.0-rc.10
 
 From `1.0.0-rc.9`, run `composer update qiick/laravel-http-basics`.

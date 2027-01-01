@@ -194,6 +194,7 @@ final class HandleIdempotencyMiddleware
         #[\SensitiveParameter]
         Request $request,
         Closure $next,
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
         int $maxHandlerSeconds,
         bool $isReplayable,
@@ -415,6 +416,7 @@ final class HandleIdempotencyMiddleware
         #[\SensitiveParameter]
         Request $request,
         Closure $next,
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
         int $maxHandlerSeconds,
         bool $isReplayable,
@@ -490,7 +492,7 @@ final class HandleIdempotencyMiddleware
         return ($status >= 200 && $status < 300) || ($status >= 400 && $status < 500 && $status !== 429);
     }
 
-    private function replayResponse(#[\SensitiveParameter] Request $request, ?ReplayableResponseData $replay): Response
+    private function replayResponse(#[\SensitiveParameter] Request $request, #[\SensitiveParameter] ?ReplayableResponseData $replay): Response
     {
         if ($replay === null) {
             return $this->unavailable($request);
@@ -525,7 +527,7 @@ final class HandleIdempotencyMiddleware
      * Best effort: the key goes stale on its own, and a store failure here must never
      * replace the handler's response or hide its exception.
      */
-    private function abandon(IdempotencyClaimData $claim): void
+    private function abandon(#[\SensitiveParameter] IdempotencyClaimData $claim): void
     {
         try {
             $this->store->abandon($claim, new \DateTimeImmutable);

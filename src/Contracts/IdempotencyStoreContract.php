@@ -38,7 +38,9 @@ interface IdempotencyStoreContract
      *                                   re-execute the handler).
      */
     public function complete(
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
+        #[\SensitiveParameter]
         ReplayableResponseData $response,
         DateTimeImmutable $now,
     ): void;
@@ -49,10 +51,10 @@ interface IdempotencyStoreContract
      *
      * @throws IdempotencyStoreException When the lease is missing or mismatched.
      */
-    public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void;
+    public function sealUnreplayable(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void;
 
     /**
      * Drops an in-progress marker when the lease matches (handler failure / abandon).
      */
-    public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void;
+    public function abandon(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void;
 }

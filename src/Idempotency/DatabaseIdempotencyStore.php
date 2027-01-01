@@ -241,7 +241,9 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
     }
 
     public function complete(
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
+        #[\SensitiveParameter]
         ReplayableResponseData $response,
         DateTimeImmutable $now,
     ): void {
@@ -282,7 +284,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      * Marks the row completed with a null status_code, the "handler ran, response
      * not stored" marker that {@see settledClaim()} answers with NotReplayable.
      */
-    public function sealUnreplayable(IdempotencyClaimData $claim, DateTimeImmutable $now): void
+    public function sealUnreplayable(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         $lease = $this->leaseToFinish($claim, 'Cannot seal a claim that is not new.');
 
@@ -311,7 +313,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
         $this->releaseLock($claim->scope, $claim->key, $lease);
     }
 
-    public function abandon(IdempotencyClaimData $claim, DateTimeImmutable $now): void
+    public function abandon(#[\SensitiveParameter] IdempotencyClaimData $claim, DateTimeImmutable $now): void
     {
         // Nothing of ours to clear: skip the database round trip entirely.
         if ($claim->outcome !== ClaimOutcomeEnum::New || $claim->lease === null || $claim->lease === '') {
@@ -440,7 +442,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
     /**
      * @throws IdempotencyStoreException when the claim does not own a lease
      */
-    private function leaseToFinish(IdempotencyClaimData $claim, string $notNewMessage): string
+    private function leaseToFinish(#[\SensitiveParameter] IdempotencyClaimData $claim, string $notNewMessage): string
     {
         if ($claim->outcome !== ClaimOutcomeEnum::New) {
             throw new IdempotencyStoreException($notNewMessage);
@@ -461,6 +463,7 @@ final class DatabaseIdempotencyStore implements IdempotencyStoreContract
      * @return int rows updated
      */
     private function finishInProgressRow(
+        #[\SensitiveParameter]
         IdempotencyClaimData $claim,
         #[\SensitiveParameter]
         string $lease,

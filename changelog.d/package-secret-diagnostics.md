@@ -1,3 +1,3 @@
 ### Security
 
-- **Idempotency diagnostics.** Protect claim keys, leases, replay headers and bodies in dumps, serialization, exception traces and logs. Direct property reads and persisted replay formats remain available.
+- **Idempotency diagnostics.** Redact claims and replay payloads from native debug dumps and package exception arguments. Refuse native PHP serialization of these DTOs and omit raw backend causes from store errors.
